@@ -151,7 +151,7 @@ describe('pasting multi-line text as blocks', () => {
 		expect(caretState()).toEqual([a.id, 2]);
 	});
 
-	it('mid-text, one rich block: ab|cd plus “# T\\n” becomes abTcd in the one block, the caret after T', async () => {
+	it('mid-text, one rich block: ab|cd plus “\\n# T” becomes abTcd in the one block, the caret after T', async () => {
 		// Mutation caught: the text after the caret put in a paragraph of its own when the only pasted
 		// block joined this one (offidia falls back to the block itself as the tail).
 		const ed = setup((model) => {
@@ -162,10 +162,27 @@ describe('pasting multi-line text as blocks', () => {
 		const a = ed.model.blocks()[0];
 		if (a === undefined) throw new Error('no block');
 		await focusAt(user, ed.txt(a.id), 2);
-		fire(ed.txt(a.id), textDt('# T\n'));
+		fire(ed.txt(a.id), textDt('\n# T'));
 		await tick();
 		expect(shape(ed.model)).toEqual([['p', 'abTcd', 0]]);
 		expect(caretState()).toEqual([a.id, 3]);
+	});
+
+	it('one line ending in a newline pastes as that line, its Markdown marks as typed', async () => {
+		// Mutation caught: the trailing newline read as a split (`# T` joined as a heading's text `T`, `**b**` bold);
+		// the newline itself put into the block.
+		const ed = setup((model) => {
+			model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const a = ed.model.blocks()[0];
+		if (a === undefined) throw new Error('no block');
+		await focusAt(user, ed.txt(a.id), 2);
+		const event = fire(ed.txt(a.id), textDt('# T **b**\r\n'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'ab# T **b**cd', 0]]);
 	});
 
 	it('mid-text with marks in the last line: the caret counts the shown characters, not the markup', async () => {
@@ -474,5 +491,40 @@ describe('a paste ending with a table, and the 1 MiB bound', () => {
 		expect(pasteTooLarge([refused])).toBe(false);
 		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'one' }])).toBe(false);
 		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'x'.repeat(PASTE_MAX_BYTES) }])).toBe(true);
+	});
+});
+
+describe('a paste into the title', () => {
+	it('takes the text as one line, the whitespace around each line break folded into one space', async () => {
+		// Mutation caught: only the line break replaced (`a  \n  b` landing as `a    b`); the paste left to the browser.
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		const title = ed.title();
+		await user.click(title);
+		const event = fire(title, textDt('one \t\r\n  two\nthree'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.title()).toBe('one two three');
+	});
+
+	it('refuses a text past one edit’s bytes whole, with the blocks’ paste message', async () => {
+		// Mutation caught: no size check in the title (the text going in, an update the provider refuses); another
+		// message than the blocks' paste uses; a text within the limit refused.
+		toastSpy.mockClear();
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		const title = ed.title();
+		await user.click(title);
+		const big = fire(title, textDt('é'.repeat(PASTE_MAX_BYTES / 2 + 1)));
+		expect(big.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.title()).toBe('');
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		fire(title, textDt('fits'));
+		await tick();
+		expect(ed.model.title()).toBe('fits');
+		expect(toastSpy).toHaveBeenCalledTimes(1);
 	});
 });

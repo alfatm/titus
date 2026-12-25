@@ -177,6 +177,37 @@ describe('pasted Markdown as blocks', () => {
 		]);
 	});
 
+	it('makes no table of a separator whose cells differ in number from the header', () => {
+		// Catches: the count check dropped (the short and the long separator still make a table); `!==` turned `<`
+		// (only the short one refused).
+		expect(shape(markdownToBlocks('| a | b |\n| --- |\n| x | y |')).map((s) => s[0])).toEqual(['p', 'p', 'p']);
+		expect(shape(markdownToBlocks('| a | b |\n| --- | --- | --- |\n| x | y |')).map((s) => s[0])).toEqual(['p', 'p', 'p']);
+		expect(markdownToBlocks('| a | b |\n| --- | --- |\n| x | y |').map((b) => b.type)).toEqual(['table']);
+	});
+
+	it('splits a cell at `\\\\|` and keeps a `<br>` inside a code span as text', () => {
+		// Catches: every backslash before a pipe read as its escape (`\\|` kept in one cell); the even-run check on
+		// the trailing pipe dropped (an empty cell made of it); a `<br>` in a code span split as a line break.
+		const blocks = markdownToBlocks('| a | b | c | d |\n| --- | --- | --- | --- |\n| x \\\\| y | `p<br>q` | e \\| f |');
+		expect(blocks.map((b) => b.type)).toEqual(['table']);
+		expect(grid(blocks[0])).toEqual([
+			['a', 'b', 'c', 'd'],
+			['x \\', 'y', '<code>p&lt;br&gt;q</code>', 'e | f']
+		]);
+	});
+
+	it('reads one line followed by line breaks as that line, Markdown marks and all', () => {
+		// Catches: the trailing breaks read as a split (`# x` a heading, `**b**` bold, `- y` a bullet); the trimmed
+		// line read as nothing; a line with blank lines after it in a longer text read as the line alone.
+		expect(markdownToBlocks('# x **b**\n')).toEqual([{ type: 'p', indent: 0, html: '# x **b**' }]);
+		expect(markdownToBlocks('- <y>\r\n\r\n')).toEqual([{ type: 'p', indent: 0, html: '- &lt;y&gt;' }]);
+		expect(markdownToBlocks('\n\n')).toEqual([]);
+		expect(shape(markdownToBlocks('# x\n- y\n'))).toEqual([
+			['h1', 'x', 0],
+			['bullet', 'y', 0]
+		]);
+	});
+
 	it("reads back the Markdown the exporter writes: same types, same texts, same depths", () => {
 		// Catches: the importer not undoing `mdEsc` (an escaped `\*` pasted as text); the pad read as
 		// text; the fence, the divider, the todo box or the image line not matching what the exporter

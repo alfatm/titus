@@ -120,30 +120,58 @@ function blockAt(lines: string[], i: number): Matched | null {
 	return { line: i, block: nb };
 }
 
-/** A line's cells as a pipe-table row: one leading and one trailing `|` cut, split on every `|` not after a `\`,
- * each cell trimmed. Null when the line holds no unescaped `|`. */
+/** `s` split on every `|` no backslash escapes: a `\` takes the character after it along (`\|` is a pipe in the
+ * cell, `\\|` a backslash and then a split), the pair kept as written. */
+function splitPipes(s: string): string[] {
+	const cells: string[] = [];
+	let cur = '';
+	for (let k = 0; k < s.length; k++) {
+		const ch = s.charAt(k);
+		if (ch === '\\' && k + 1 < s.length) {
+			cur += ch + s.charAt(++k);
+		} else if (ch === '|') {
+			cells.push(cur);
+			cur = '';
+		} else {
+			cur += ch;
+		}
+	}
+	cells.push(cur);
+	return cells;
+}
+
+/** A line's cells as a pipe-table row: one leading and one trailing unescaped `|` cut, split on every unescaped
+ * `|` (`splitPipes`), each cell trimmed. Null when the line holds no unescaped `|`. */
 function pipeCells(line: string): string[] | null {
 	let s = line.trim();
-	if (!/(^|[^\\])\|/.test(s)) return null;
+	if (splitPipes(s).length < 2) return null;
 	if (s.startsWith('|')) s = s.slice(1);
-	if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
-	return s.split(/(?<!\\)\|/).map((cell) => cell.trim());
+	// the trailing pipe is the row's own unless an odd run of backslashes escapes it
+	if (/(^|[^\\])(\\\\)*\|$/.test(s)) s = s.slice(0, -1);
+	return splitPipes(s).map((cell) => cell.trim());
 }
 
 /** A pipe table's separator line: `---` cells, `:` alignment marks allowed (and ignored). */
 const PIPE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
-/** A pipe-table cell's text as inline HTML: `\|` read as `|`, `<br>` as a line break kept as `<br>`, the rest
- * `mdInline`. */
+/** A pipe-table cell's text as inline HTML: `\|` read as `|`, a `<br>` outside a code span and not escaped as a
+ * line break kept as `<br>` (inside a code span it is the span's text), the rest `mdInline`. */
 function pipeCellHtml(text: string): string {
-	return text
-		.split(/(?<!\\)<br\s*\/?>/i)
-		.map((part) => mdInline(part.replace(/\\\|/g, '|')))
-		.join('<br>');
+	const parts: string[] = [];
+	let from = 0;
+	// an escape pair and a code span (as `mdInline` reads them) are stepped over whole
+	for (const hit of text.matchAll(/\\[\s\S]|``.+?``|`[^`]+`|<br\s*\/?>/gi)) {
+		if (!/^<br/i.test(hit[0])) continue;
+		parts.push(text.slice(from, hit.index));
+		from = hit.index + hit[0].length;
+	}
+	parts.push(text.slice(from));
+	return parts.map((part) => mdInline(part.replace(/\\([\s\S])/g, (m0, c: string) => (c === '|' ? '|' : m0)))).join('<br>');
 }
 
 /** The pipe table starting at line `i` (offidia's, edit-paste.js): its header line, a separator line
- * (`/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/`), and every following line `pipeCells` reads — and, as GFM,
+ * (`/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/`) of as many cells as the header (as GFM: another count makes no
+ * table), and every following line `pipeCells` reads — and, as GFM,
  * a following line with no `|` that starts no other block, as a one-cell row; a blank line ends it. The grid is
  * as wide as its widest line, short rows padded with `''`; a header of empty cells is no row, any other is row 0
  * and `hrow`. A cell's HTML is `mdInline` of its text with `\|` read as `|` and `<br>` as a line break, the break
@@ -151,6 +179,7 @@ function pipeCellHtml(text: string): string {
 function pipeTable(lines: string[], i: number): { line: number; table: TableData } | null {
 	const head = pipeCells(lines[i] ?? '');
 	if (head === null || !PIPE_SEPARATOR.test(lines[i + 1] ?? '')) return null;
+	if (pipeCells(lines[i + 1] ?? '')?.length !== head.length) return null;
 	const hrow = head.some((cell) => cell !== '');
 	const texts: string[][] = hrow ? [head] : [];
 	let j = i + 1;
@@ -205,9 +234,17 @@ function lineBlock(line: string): LineBlock | null {
 /** The text as Markdown blocks, one per line (offidia's `mdToBlocks`, edit-paste.js:39-139, without
  * the import-only `join`/`breaks`/`special` modes): line endings normalised, blank lines dropped,
  * leading indent — two spaces or one tab to a level — turned offidia's width ladder into `indent`s,
- * each block at most one deeper than the one before. */
+ * each block at most one deeper than the one before. One line followed by nothing but line breaks is that line as
+ * typed: one paragraph of its text, no Markdown read, as the same line pasted without them (offidia's one-line paste,
+ * onPaste:359, inserts the text as it is). */
 export function markdownToBlocks(text: string): NewBlock[] {
 	const lines = text.replace(/\r\n?/g, '\n').split('\n');
+	const broken = lines.length > 1;
+	while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+	if (broken && lines.length === 1) {
+		const line = (lines[0] ?? '').trim();
+		return line === '' ? [] : [{ type: 'p', indent: 0, html: esc(line) }];
+	}
 	// offidia's `widths` ladder, a tab now worth one level (two spaces): the depths the leads seen so
 	// far form, a shallower lead popping back out of them.
 	const widths: number[] = [];

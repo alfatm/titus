@@ -1,16 +1,16 @@
 // A paste of HTML from another app read as blocks: offidia's `htmlToBlocks` (import-html-blocks.js:104-331)
 // cut to the block types Titus has — headings, lists with nesting, to-dos, quotes, callouts, code with its
-// language, dividers, images, tables (D-031), colours — and `readClipboard` from its HTML step on
-// (edit-paste.js:151-160). Titus's own blocks and files are read before this, by the callers (`block-clipboard.ts`,
-// `media/paste.ts`). Out of the port, as out of Titus's model: a table past the limits (each row lands as one
-// paragraph of tab-joined cells), math, Notion's export marks, offidia's exports (captions, columns, nested `kids`
-// boxes) and its Notion-palette class names — the holes stand in `TODO.md`.
+// language, dividers, images, tables (D-031), colours, Notion's and offidia's exported boxes — and `readClipboard`
+// from its HTML step on (edit-paste.js:151-160). Titus's own blocks and files are read before this, by the callers
+// (`block-clipboard.ts`, `media/paste.ts`). What Titus's model has no place for lands as plain blocks, its text kept: a
+// table past the limits (each row one paragraph of tab-joined cells), a column list (its columns' blocks one after
+// another), a code block's caption (a paragraph below it). Math is out — the hole stands in `TODO.md`.
 
 import { CODE_LANGS } from './code-lang';
 import { filterBlock, serverId } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './model/sanitize';
-import { validColor } from './model/schema';
+import { TABLE_MAX_ROWS, validColor } from './model/schema';
 import { tableFits } from './model/table';
 import type { NewBlock, TableData } from './model/schema';
 
@@ -116,9 +116,28 @@ function nearestColor(v: string, kind: 't' | 'b'): string | null {
 	return best === null ? null : kind === 'b' ? best + '_bg' : best;
 }
 
-/** The block colour an element's `style` carries — a background first, then the text colour (offidia's
- * `colorOf` :43-51 without its Notion class names and `data-notion-highlight`, out of this port). */
+/** Notion's colour class names (`block-color-gray`, `highlight-red`, `highlight-red_background`) and offidia's
+ * (`color-red`, `text-red_bg`): the name and whether it is a background (offidia :44). */
+const CLASS_COLOR =
+	/(?:highlight|block-color|color|text)-(gray|grey|brown|orange|yellow|green|teal|blue|purple|pink|red)(_background|-background|_bg)?\b/i;
+
+/** A colour name as Notion writes it onto Titus's of the same name — `grey` is gray, Notion's inner `teal` is its
+ * green — `_bg` for a background; one Titus has not is null. */
+function namedColor(name: string, bg: boolean): string | null {
+	const lower = name.toLowerCase();
+	const base = lower === 'grey' ? 'gray' : lower === 'teal' ? 'green' : lower;
+	return validColor(base + (bg ? '_bg' : '')) ?? null;
+}
+
+/** The block colour an element carries (offidia's `colorOf` :43-51): a colour class name first, then Notion's
+ * `data-notion-highlight` (`red`, `teal_background`, as a part of a Notion page copied writes it), then the `style` —
+ * a background first, then the text colour. A name Titus has not (`default`, `cyan`) is no colour. */
 function colorOf(el: Element): string | null {
+	const cls = classOf(el).match(CLASS_COLOR);
+	if (cls !== null) return namedColor(cls[1] ?? '', cls[2] !== undefined);
+	const nh = (el.getAttribute('data-notion-highlight') ?? '').trim().match(/^([a-z]+)(_background)?$/i);
+	const fromNh = nh !== null ? namedColor(nh[1] ?? '', nh[2] !== undefined) : null;
+	if (fromNh !== null) return fromNh;
 	const st = el.getAttribute('style') ?? '';
 	const bg = st.match(/background(?:-color)?\s*:\s*([^;]+)/i);
 	const fg = st.match(/(?:^|[;\s])color\s*:\s*([^;]+)/i);
@@ -144,7 +163,8 @@ function inertDiv(): HTMLElement {
 
 /**
  * Inline nodes → HTML of allowed marks only (offidia's `inlineHtmlOf`, import-html-blocks.js:53-84,
- * without math spans, date chips and Notion's inline-code container): sites that style with attributes
+ * without math spans and date chips): Notion's inline-code container is a code span of its text, its painted ground
+ * no colour; sites that style with attributes
  * rather than tags (Google Docs) are read from the `style` — and a `font-weight: normal` on a `<b>`
  * (Google Docs' outer shell) un-bold it. Every link goes through `safeHref`; a refused one leaves text. A
  * comment's mark (D-035) is written back around its content, outside the other marks, its `style` unread; a person's
@@ -162,6 +182,11 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 		const tag = el.tagName;
 		if (tag === 'BR') {
 			s += '<br>';
+			continue;
+		}
+		if (/\bnotion-inline-code-container\b/.test(classOf(el))) {
+			const text = (el.textContent ?? '').replace(/[\t\n\r\f ]+/g, ' ');
+			if (text !== '') s += `<code>${textToHtml(text)}</code>`;
 			continue;
 		}
 		if (tag === 'IMG') {
@@ -247,7 +272,9 @@ function liftColor(inner: string): { html: string; color?: string } {
  * walked: block elements start blocks, inline ones join the paragraph being collected, lists nest into
  * `indent`s, a checkbox in a list item turns it into a to-do, a `<pre>` into code, a colour the whole
  * block carries onto the nearest of Titus's colours. A table is one table block (one past the limits lands one
- * row per paragraph, cells joined by a tab); math, Notion's marks and offidia's export columns and captions are out.
+ * row per paragraph, cells joined by a tab), its caption a paragraph above it. A figure's caption is its one
+ * picture's, or a paragraph below several; a `.callout` box is a callout with its icon and children; offidia's
+ * `.kids` box right after a block holds that block's children. Math is out.
  */
 export function htmlToBlocks(html: string): NewBlock[] {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -315,14 +342,15 @@ export function htmlToBlocks(html: string): NewBlock[] {
 			case 'BLOCKQUOTE':
 				return wrap(el, c, 'quote');
 			case 'ASIDE':
-				return wrap(el, c, 'callout');
+				return callout(el, c);
 			case 'PRE':
 				return code(el, c);
 			case 'HR':
 				emit({ type: 'divider', indent: 0 }, c);
 				return;
 			case 'IMG':
-				return image(el, c);
+				image(el, c);
+				return;
 			case 'PICTURE': {
 				const i = el.querySelector('img');
 				if (i !== null) image(i, c);
@@ -337,11 +365,28 @@ export function htmlToBlocks(html: string): NewBlock[] {
 			case 'TABLE':
 				return tableBlock(el, c);
 			case 'FIGURE': {
-				// a figure of nothing but images: each one an image block (offidia :158-163; its
-				// figcaption is out — Titus's image caption is the block's own text)
+				if (/\bcallout\b/.test(classOf(el))) return callout(el, c); // Notion's exported callout
+				// a figure of nothing but images: each one an image block (offidia :158-163); its figcaption is the
+				// caption of its one picture (Titus's image caption is the block's own text), else a paragraph below
 				const imgs = Array.from(el.querySelectorAll('img'));
 				if (imgs.length > 0 && el.querySelector('p,ul,ol,table,pre,blockquote,h1,h2,h3,h4,h5,h6') === null) {
-					for (const i of imgs) image(i, c);
+					const cap = el.querySelector('figcaption');
+					const caption = cap !== null ? inlineOf(cap) : '';
+					const placed = imgs.map((i) => image(i, c, imgs.length === 1 ? caption : ''));
+					// a caption no picture took (several, or the one dropped) is never lost
+					if (caption !== '' && !(imgs.length === 1 && placed[0] === true)) emit({ type: 'p', indent: 0, html: caption }, c);
+					return;
+				}
+				break;
+			}
+			case 'DIV': {
+				const cls = classOf(el);
+				if (/\bcallout\b/.test(cls)) return callout(el, c); // offidia's exported callout
+				// offidia's export: a `.kids` box right after a block holds its children (a toggle's are already one
+				// level in, by `details`)
+				if (/(^|\s)kids(\s|$)/.test(cls) && out.length > 0 && el.previousElementSibling !== null && el.parentElement?.tagName !== 'DETAILS') {
+					walk(el, deeper(c));
+					flush(deeper(c));
 					return;
 				}
 				break;
@@ -378,7 +423,14 @@ export function htmlToBlocks(html: string): NewBlock[] {
 			checked =
 				(box as HTMLInputElement).checked === true ||
 				box.hasAttribute('checked') ||
-				box.getAttribute('aria-checked') === 'true';
+				box.getAttribute('aria-checked') === 'true' ||
+				/\bcheckbox-on\b|(^|\s)checked(\s|$)/.test(classOf(box)); // Notion's export marks the box by class
+		} else {
+			// Notion's export with no box of its own: the item's text carries the mark (offidia :198)
+			const mark = Array.from(li.querySelectorAll('.to-do-children-checked, .to-do-children-unchecked')).find(
+				(x) => x.closest('li') === li
+			);
+			if (mark !== undefined) checked = mark.classList.contains('to-do-children-checked');
 		}
 		let kids: Node[] = Array.from(li.childNodes);
 		const scan = (): { head: Node[]; i: number } => {
@@ -423,8 +475,14 @@ export function htmlToBlocks(html: string): NewBlock[] {
 	}
 
 	/** The element's leading paragraphs joined with breaks into one `type` block, the rest of what it
-	 * holds standing as its children (offidia's `wrap`, :217-241, without its `kids` boxes). */
-	function wrap(el: Element, ctx: Ctx, type: 'quote' | 'callout'): void {
+	 * holds standing as its children, and so do the blocks of offidia's `.kids` box — its last child, or its last
+	 * child's (offidia's `wrap`, :217-241). A callout with no `given` icon takes a leading emoji as its icon. */
+	function wrap(el: Element, ctx: Ctx, type: 'quote' | 'callout', given = ''): void {
+		const isKids = (x: Element | null): boolean => x !== null && x.tagName === 'DIV' && /(^|\s)kids(\s|$)/.test(classOf(x));
+		let kidsBox = el.lastElementChild;
+		if (kidsBox !== null && !isKids(kidsBox)) kidsBox = kidsBox.lastElementChild;
+		if (!isKids(kidsBox)) kidsBox = null;
+		kidsBox?.remove();
 		const start = out.length;
 		const inside: Ctx = { indent: ctx.indent, color: null };
 		walk(el, inside);
@@ -436,8 +494,8 @@ export function htmlToBlocks(html: string): NewBlock[] {
 			texts.push(inner[k++].html);
 		}
 		let body = texts.join('<br>');
-		let icon = '';
-		if (type === 'callout') {
+		let icon = given;
+		if (type === 'callout' && icon === '') {
 			// a leading emoji is the callout's icon (offidia :233-235)
 			const m = body.match(/^(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*)\s*/u);
 			if (m !== null) {
@@ -451,6 +509,21 @@ export function htmlToBlocks(html: string): NewBlock[] {
 			o.indent = (o.indent ?? 0) + 1;
 			out.push(o);
 		}
+		if (kidsBox !== null) walkInto(Array.from(kidsBox.childNodes), deeper(ctx));
+	}
+
+	/** A callout box — `<aside>`, Notion's `<figure class="callout">`, offidia's `<div class="callout">` — as a
+	 * callout block (offidia's `callout`, :243-249): the text of its `.icon` element, when at most four characters, is
+	 * the icon, and the element goes from the text either way; the rest is `wrap`'s. */
+	function callout(el: Element, ctx: Ctx): void {
+		const ic = el.querySelector('.icon');
+		let icon = '';
+		if (ic !== null) {
+			const t = (ic.textContent ?? '').trim();
+			if (t !== '' && [...t].length <= 4) icon = t;
+			ic.remove();
+		}
+		wrap(el, ctx, 'callout', icon);
 	}
 
 	function details(el: Element, ctx: Ctx): void {
@@ -490,7 +563,8 @@ export function htmlToBlocks(html: string): NewBlock[] {
 		emit(b, ctx);
 	}
 
-	function image(el: Element, ctx: Ctx): void {
+	/** An `<img>` as an image block, `caption` its text; false when its address is none Titus reads (nothing placed). */
+	function image(el: Element, ctx: Ctx, caption = ''): boolean {
 		let src = (
 			el.getAttribute('src') ??
 			el.getAttribute('data-src') ??
@@ -499,8 +573,11 @@ export function htmlToBlocks(html: string): NewBlock[] {
 		).trim();
 		if (src.startsWith('//')) src = 'https:' + src;
 		// Titus imports no local bytes: a `data:` or any other unreadable address drops the image whole
-		if (!/^https?:/i.test(src)) return;
-		emit({ type: 'image', indent: 0, src }, ctx);
+		if (!/^https?:/i.test(src)) return false;
+		const b: NewBlock = { type: 'image', indent: 0, src };
+		if (caption !== '') b.html = caption;
+		emit(b, ctx);
+		return true;
 	}
 
 	/** A table's cell as inline HTML: its text, nested paragraphs (a table nested in it too) joined with breaks. */
@@ -538,23 +615,52 @@ export function htmlToBlocks(html: string): NewBlock[] {
 		return rows;
 	}
 
+	/** A cell's `colspan` or `rowspan` as a count from 1 to `max`; a missing, zero or unreadable one is 1. */
+	function spanOf(cell: Element, attr: 'colspan' | 'rowspan', max: number): number {
+		const n = parseInt(cell.getAttribute(attr) ?? '1', 10);
+		return Number.isFinite(n) && n > 1 ? Math.min(n, max) : 1;
+	}
+
 	/** A `<table>` as one table block (offidia's `table()`, import-html-blocks.js:290-320): its own rows, each
-	 * `td`/`th` a cell of `cellHtml`, a `colspan` of n adding min(n, 20) - 1 empty cells after it; a cell's colour
+	 * `td`/`th` a cell of `cellHtml`, a `colspan` of n adding min(n, 20) - 1 empty cells after it, a `rowspan` of n
+	 * leaving the cells under it empty in the n - 1 rows below, so no column shifts; a cell's colour
 	 * `colorOf(cell) ?? colorOf(tr)`; `hrow` when the first row is all `th` or sits in a `thead`; `hcol` when there
 	 * are two rows or more and every row's first cell is a `th`. The grid is as wide as its widest row after the
-	 * spread, short rows padded with empty cells. A table whose cells hold no text emits nothing; one past
-	 * `tableFits` emits `tableRows`' paragraphs instead. Emitted with no block colour and no widths. */
+	 * spread, short rows padded with empty cells. The table's own `<caption>` is a paragraph above it. A table whose
+	 * cells hold no text emits nothing more; one past `tableFits` emits `tableRows`' paragraphs instead. Emitted with
+	 * no block colour and no widths. */
 	function tableBlock(el: Element, ctx: Ctx): void {
+		const cap = Array.from(el.children).find((x) => x.tagName === 'CAPTION');
+		const caption = cap !== undefined ? cellHtml(cap) : '';
+		if (caption !== '') emit({ type: 'p', indent: 0, html: caption }, ctx);
 		const rows = ownRows(el);
+		// the rows still to come that a cell above covers, by column
+		const below: number[] = [];
 		const grid: TableData['rows'] = rows.map(({ tr, cells }) => {
 			const out: Array<{ html: string; color?: string }> = [];
+			const covered = (): boolean => (below[out.length] ?? 0) > 0;
+			const skipCovered = (): void => {
+				while (covered()) {
+					below[out.length] = (below[out.length] ?? 0) - 1;
+					out.push({ html: '' });
+				}
+			};
 			for (const cell of cells) {
+				skipCovered();
 				const one: { html: string; color?: string } = { html: cellHtml(cell) };
 				const color = colorOf(cell) ?? colorOf(tr);
 				if (color !== null) one.color = color;
-				out.push(one);
-				const span = parseInt(cell.getAttribute('colspan') ?? '1', 10);
-				for (let k = 1; k < Math.min(Number.isFinite(span) ? span : 1, 20); k++) out.push({ html: '' });
+				const cols = spanOf(cell, 'colspan', 20);
+				const down = spanOf(cell, 'rowspan', TABLE_MAX_ROWS) - 1;
+				for (let k = 0; k < cols; k++) {
+					if (down > 0) below[out.length] = down;
+					out.push(k === 0 ? one : { html: '' });
+				}
+			}
+			// a covered column past this row's last cell still stands empty
+			while (below.slice(out.length).some((n) => n > 0)) {
+				skipCovered();
+				if (below.slice(out.length).some((n) => n > 0) && !covered()) out.push({ html: '' });
 			}
 			return { cells: out };
 		});
