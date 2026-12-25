@@ -14,7 +14,7 @@ function para(id: string, html: string): BlockView {
 }
 
 describe('blockText', () => {
-	it('reads the text a reader sees: the html plain, a code block its own, a file its name, the rest nothing', () => {
+	it('reads the text a reader sees: the html plain, a code block its own, a file its name, the hidden nothing', () => {
 		// Mutation caught: hidden text searched; a file's name missed.
 		expect(blockText(para('a', 'a <b>b</b><br>c'))).toBe('a b\nc');
 		// A code block's text is its html's plain text — the one the model carries under `text`.
@@ -23,6 +23,20 @@ describe('blockText', () => {
 		expect(blockText({ id: 'd', type: 'divider', pos: '', indent: 0 })).toBe('');
 		expect(blockText({ id: 'i', type: 'image', pos: '', indent: 0 })).toBe('');
 		expect(blockText({ id: 'g', type: 'page', pos: '', indent: 0 })).toBe('');
+	});
+
+	it('reads captions as the server\'s index does: an image its caption, a file its name, a space, its caption', () => {
+		// Mutation caught: an image's caption skipped (the server finds it, the page does not); a file's
+		// caption skipped, put before its name, or joined without the space; a space left over when the
+		// name or the caption is empty.
+		const image: BlockView = { id: 'i', type: 'image', pos: '', indent: 0, html: 'A <b>red</b> barn' };
+		expect(blockText(image)).toBe('A red barn');
+		expect(inPageHits([image], 'barn').map((one) => one.blockId)).toEqual(['i']);
+		const file = (name: string, html: string): BlockView => ({ id: 'f', type: 'file', pos: '', indent: 0, name, html });
+		expect(blockText(file('report.pdf', 'Q3 <i>numbers</i>'))).toBe('report.pdf Q3 numbers');
+		expect(blockText(file('report.pdf', ''))).toBe('report.pdf');
+		expect(blockText(file('', 'only the caption'))).toBe('only the caption');
+		expect(inPageHits([file('report.pdf', 'Q3 numbers')], 'pdf numbers').map((one) => one.blockId)).toEqual(['f']);
 	});
 
 	it('a table of contents is not searched', () => {

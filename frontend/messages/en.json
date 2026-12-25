@@ -157,6 +157,12 @@
 	"tree_favorite_remove": "Remove from favorites",
 	"tree_load_failed": "Could not load the pages.",
 	"tree_move_failed": "Could not move the page.",
+	"tree_create_failed": "Could not create the page.",
+	"tree_duplicate_failed": "Could not duplicate the page.",
+	"tree_trash_failed": "Could not move the page to the trash.",
+	"tree_page_gone": "The page is no longer there.",
+	"tree_moved_under": "Moved under “{title}”.",
+	"tree_moved_top": "Moved to the top level.",
 	"tree_expand": "Expand",
 	"tree_collapse": "Collapse",
 
@@ -564,6 +570,7 @@
 	"history_restored": "Restored the version of {when}",
 	"history_restore_same": "The page already reads as this version.",
 	"history_restore_failed": "Could not restore the version.",
+	"history_restore_unsaved": "Nothing restored: the page's latest edits are not saved yet.",
 	"history_blocked_trashed": "This page is in the trash: its history can be read but not changed.",
 
 	"menu_no_results": "No results",

@@ -14,13 +14,19 @@ const BEFORE = 24;
 /** The code points a snippet shows from the first hit on (offidia's `at + 90`). */
 const AFTER = 90;
 
-/** The types whose kept text is out of sight, or a caption the in-page search leaves alone: nothing to search. */
-const NO_TEXT: ReadonlySet<string> = new Set(['divider', 'image', 'page', 'toc', 'breadcrumb']);
+/** The types whose kept text is out of sight: nothing to search. */
+const NO_TEXT: ReadonlySet<string> = new Set(['divider', 'page', 'toc', 'breadcrumb']);
 
-/** A block's searchable text (D-018's "What text"). */
+/** A block's searchable text (D-018's "What text"), as the server's index reads it: an image's caption is its
+ * `html`, a file reads its name, then its caption after one space — either alone when the other is empty. */
 export function blockText(view: BlockView): string {
 	if (NO_TEXT.has(view.type)) return '';
-	if (view.type === 'file') return view.name ?? '';
+	if (view.type === 'file') {
+		const name = view.name ?? '';
+		const caption = htmlToText(view.html ?? '');
+		if (name === '') return caption;
+		return caption === '' ? name : `${name} ${caption}`;
+	}
 	// A code block's text is its html's plain text, the one the model carries under `text`.
 	if (view.type === 'code') return view.text ?? '';
 	return htmlToText(view.html ?? '');

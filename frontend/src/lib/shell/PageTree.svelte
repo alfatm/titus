@@ -20,13 +20,17 @@
 	under the pointer takes the page before it (top 28%), after it (bottom 28%), or inside it (the middle),
 	shown by a drop line or the row's own highlight; the dragged page and its whole subtree are no target.
 	A release sends one `setPlace`, the new parent unfolds for the page, and the refetched tree shows where
-	it stands; a refusal says so in a line under the head and the tree still shows the server's answer. A
-	click on the tree within 300ms of a drag is the drag letting go, not a wish to open a page.
+	it stands; a page that changed parent says where it went in a toast, a new order among the same siblings
+	says nothing. A click on the tree within 300ms of a drag is the drag letting go, not a wish to open a page.
 
-	Every mutation goes through TanStack, so a failed one reaches the session gate's watcher and changes
-	nothing on screen; on success the tree query is invalidated and refetched. Trashing needs no confirm:
-	it ends in a toast naming the page and offering *Undo* — the trash keeps the whole subtree and restore
-	brings it back (D-012).
+	Every mutation goes through TanStack; on success the tree query is invalidated and refetched. A refusal
+	says so in a toast of its own words: the page gone meanwhile (`not_found`, `page_trashed`) says that and
+	reads the tree again, and an ended session says nothing here — the session gate's watcher answers it.
+	Trashing needs no confirm: it ends in a toast naming the page and offering *Undo* — the trash keeps the
+	whole subtree and restore brings it back (D-012). Trashing and restoring read Favorites and Recent again.
+
+	With the Pages section hidden the tree stays mounted with `headless`, drawing nothing: it is still the
+	page menu the Favorites and Recent rows open, its *Rename* and *Move to…* included.
 
 	The head's ↗ opens the Library on Pages and its `⋯` the section menu (`side-sections.svelte.ts`). Its
 	*Show* and *Sort* reach the top-level rows only, as offidia's `renderTree` does: *Show* draws that many
@@ -65,6 +69,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { requestTitleSelect } from '#lib/collab/title-select';
+	import { noSession } from '#lib/session/session.svelte';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { openExport } from '#lib/export/export-dialog.svelte';
 	import { copyText } from '#lib/ui/clipboard';
@@ -94,10 +99,12 @@
 	} from './tree-drag';
 	import type { DropLine, DropTarget } from './tree-drag';
 
-	/** The sections the head menu's moves walk, as the sidebar shows them; mounted alone, the ones not hidden. */
+	/** The sections the head menu's moves walk, as the sidebar shows them; mounted alone, the ones not hidden.
+	 * `headless`: the Pages section is hidden — nothing is drawn, the row menu and its popovers still stand. */
 	let {
-		shownKeys = sideSections.order.filter((key) => !sideSections.hidden(key))
-	}: { shownKeys?: readonly SectionKey[] } = $props();
+		shownKeys = sideSections.order.filter((key) => !sideSections.hidden(key)),
+		headless = false
+	}: { shownKeys?: readonly SectionKey[]; headless?: boolean } = $props();
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const favs = createQuery(() => favoritesQuery());
@@ -164,33 +171,51 @@
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 	}
 
+	/** A page trashed or restored changes what Favorites and Recent hold: both are read again. */
+	function refreshSeats(): void {
+		refreshFavorites();
+		void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
+	}
+
 	/**
-	 * `create` through TanStack, answering the new page — or null when the call failed, which is the signal
-	 * to change nothing on screen. A failure is a trace for whoever looks; there is no toast yet.
+	 * A refused tree call, said: an ended session is the session gate's watcher's to answer, so nothing
+	 * here; a page gone meanwhile (`not_found`, `page_trashed`) says so and the tree is read again;
+	 * anything else says `words`.
 	 */
+	function sayRefused(error: unknown, words: string): void {
+		if (noSession(error) !== null) return;
+		console.warn('a page tree call was refused', error);
+		const gone = error instanceof RpcError && (error.is('not_found') || error.is('page_trashed'));
+		if (gone) {
+			toast(m.tree_page_gone());
+			refreshTree();
+			return;
+		}
+		toast(words);
+	}
+
+	/** `create` through TanStack, answering the new page — or null when the call was refused, said in a toast. */
 	async function create(input: PageCreateInput): Promise<Page | null> {
 		try {
 			const created = await createPage.mutateAsync(input);
 			refreshTree();
 			return created;
 		} catch (error) {
-			console.warn('could not create a page', error);
+			sayRefused(error, m.tree_create_failed());
 			return null;
 		}
 	}
 
-	/**
-	 * `restore` through TanStack, answering the page — or null when the call failed, which is the signal
-	 * to change nothing on screen; a failed undo is a trace for whoever looks.
-	 */
+	/** `restore` through TanStack (the trash toast's *Undo*), answering the page — or null when the call was
+	 * refused, said in a toast. */
 	async function restore(id: string): Promise<Page | null> {
 		try {
 			const restored = await restorePage.mutateAsync({ id });
 			refreshTree();
-			refreshFavorites(); // a restored page returns to its seat in the member's favourites
+			refreshSeats(); // a restored page returns to its seats in Favorites and Recent
 			return restored;
 		} catch (error) {
-			console.warn('could not restore a page', error);
+			sayRefused(error, m.toast_restore_failed());
 			return null;
 		}
 	}
@@ -222,7 +247,7 @@
 	/**
 	 * *Duplicate* (offidia's `duplicatePage`): the server copies the page with the pages under it, right
 	 * after it, titled "<title> (copy)" in the member's language (D-030); the tree refetches and the copy
-	 * opens. A copy past the server's limits says so in a toast; any other failure is a trace, as `create`'s.
+	 * opens. A copy past the server's limits says so in a toast, as any other refusal does in its own words.
 	 */
 	async function duplicate(target: TreePage): Promise<void> {
 		let copy: Page;
@@ -230,7 +255,7 @@
 			copy = await copyPage.mutateAsync({ id: target.id, title: m.tree_copy_title({ title: rowTitle(target) }) });
 		} catch (error) {
 			if (error instanceof RpcError && error.is('copy_too_large')) toast(m.toast_copy_too_large());
-			else console.warn('could not duplicate a page', error);
+			else sayRefused(error, m.tree_duplicate_failed());
 			return;
 		}
 		refreshTree();
@@ -240,7 +265,7 @@
 	/**
 	 * A row's trash: the page and its whole subtree leave the tree; the page open inside them goes home.
 	 * Success says so in a toast naming the page (offidia's `trashToast`) and offering *Undo*, 7000ms of
-	 * a hand's reach; a failed one was already refused by the gate's watcher and says nothing here.
+	 * a hand's reach; a refusal says so in a toast.
 	 */
 	async function moveToTrash(target: TreePage): Promise<void> {
 		const held = subtreeIds(pages, target.id);
@@ -249,7 +274,7 @@
 		try {
 			await trashPage.mutateAsync({ id: target.id });
 		} catch (error) {
-			console.warn('could not move a page to the trash', error);
+			sayRefused(error, m.tree_trash_failed());
 			return;
 		}
 		toast(
@@ -257,7 +282,7 @@
 			{ action: { label: m.toast_undo(), run: () => void restore(target.id) } }
 		);
 		refreshTree();
-		refreshFavorites(); // a trashed page leaves the member's favourites list
+		refreshSeats(); // a trashed page leaves Favorites and Recent
 		if (openId !== null && held.has(openId)) void goto('/');
 	}
 
@@ -479,8 +504,9 @@
 	});
 
 	// While this tree stands, Ctrl+Alt+N is its head's `+` (`new-page.ts`), disabled as the `+` is while a create
-	// is on its way: a held key makes one page, not one per repeat.
+	// is on its way: a held key makes one page, not one per repeat. A headless tree has no head and takes no key.
 	$effect(() => {
+		if (headless) return;
 		const unregister = registerNewPage(() => {
 			if (!createPage.isPending) void newPage();
 		});
@@ -521,8 +547,6 @@
 	let drag: TreeDrag | null = $state(null);
 	/** When the last *started* drag let go: a click on the tree soon after is its echo. */
 	let dragEndedAt = 0;
-	/** The last move the server refused, standing under the head until the next drag starts. */
-	let moveFailed = $state(false);
 	let treeEl: HTMLDivElement | undefined = $state(undefined);
 	/** A pending body placement owns the seam until its server answer arrives. */
 	let bodyMovePending = false;
@@ -588,9 +612,8 @@
 		if (!current.started) {
 			const travel = Math.hypot(event.clientX - current.x0, event.clientY - current.y0);
 			if (travel < DRAG_START_PX) return;
-			// Started: the ghost appears, the cursor takes the grabbing tone, the old news clears.
+			// Started: the ghost appears, the cursor takes the grabbing tone.
 			current.started = true;
-			moveFailed = false;
 			document.body.classList.add('block-dragging');
 		}
 		current.x = event.clientX;
@@ -671,8 +694,10 @@
 	}
 
 	/** The place as one `setPlace` (offidia `movePageTo`): keys absent rather than null, the new parent
-	 * unfolding for the page, and the tree answering again. A refusal names itself under the head; the
-	 * tree shows what the server holds all the same. The drag and the row's menu moves all send here. */
+	 * unfolding for the page, and the tree answering again. A page that changed parent says where it went
+	 * (offidia ui-page-menu.js:138-147); a new order among the same siblings says nothing. A refusal says so
+	 * in a toast, and the tree shows what the server holds all the same. The drag and the row's menu moves
+	 * all send here. */
 	async function sendPlace(
 		id: string,
 		place: { parentId: string | null; afterId: string | null }
@@ -680,16 +705,21 @@
 		const input: PageSetPlaceInput = { id };
 		if (place.parentId !== null) input.parent_id = place.parentId;
 		if (place.afterId !== null) input.after_id = place.afterId;
+		// Read before the call: the refetched tree may already stand where the page went.
+		const before = pages.find((one) => one.id === id);
+		const parent = place.parentId === null ? undefined : pages.find((one) => one.id === place.parentId);
+		const moved = before !== undefined && (before.parentId ?? null) !== place.parentId;
+		const where = parent === undefined ? m.tree_moved_top() : m.tree_moved_under({ title: rowTitle(parent) });
 		try {
 			await placePage.mutateAsync(input);
 		} catch (error) {
-			console.warn('could not move a page', error);
-			moveFailed = true;
+			sayRefused(error, m.tree_move_failed());
 			refreshTree();
 			return false;
 		}
 		if (place.parentId !== null) folds.openAll([place.parentId]);
 		refreshTree();
+		if (moved) toast(where);
 		return true;
 	}
 
@@ -731,6 +761,7 @@
 	onDestroy(() => endDrag(false));
 </script>
 
+{#if !headless}
 <div class="side-label">
 	<span class="sl-name">{m.tree_section_pages()}</span>
 	<span class="sl-a">
@@ -762,10 +793,6 @@
 		</button>
 	</span>
 </div>
-{#if moveFailed}
-	<!-- The last move the server refused; the next drag start takes it away. -->
-	<p class="side-empty" role="alert">{m.tree_move_failed()}</p>
-{/if}
 {#if tree.isPending}
 	<!-- The answer is still on its way: the head stands alone, promising no tree and no emptiness. -->
 {:else if tree.isError}
@@ -854,6 +881,7 @@
 			<span class="tt">{m.side_more({ n: more })}</span>
 		</button>
 	{/if}
+{/if}
 {/if}
 <RenamePopover target={renaming} onclose={() => (renaming = null)} />
 {#if ghost !== null}

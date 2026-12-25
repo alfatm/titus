@@ -22,9 +22,15 @@ import { folds } from './page-tree-folds.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
+// What these tests pin is which words the tree hands the toast; the queue itself is another component's.
+const toastStub = vi.hoisted(() => vi.fn());
 
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
 vi.mock('$app/state', () => ({ page: { params: {} } }));
+vi.mock('#lib/ui/toast.svelte', async (original) => ({
+	...(await original<typeof import('#lib/ui/toast.svelte')>()),
+	toast: toastStub
+}));
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
 	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
@@ -146,6 +152,7 @@ describe('dragging a page in the tree', () => {
 		}
 		folds.openAll(['t1']);
 		pages = TREE.map((one) => ({ ...one }));
+		toastStub.mockReset();
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
 			const path = String(url);
@@ -313,9 +320,9 @@ describe('dragging a page in the tree', () => {
 		expect(reached).toBe(false); // and it never bubbled
 	});
 
-	it('a refused move names itself under the head, refetches, and clears on the next drag', async () => {
-		// Mutation caught: a failure that shows nothing, a tree not refetched after a failure, or a
-		// failure line that never leaves.
+	it('a refused move says so in a toast and refetches; a page gone meanwhile says that instead', async () => {
+		// Mutation caught: a failure that shows nothing, a tree not refetched after a failure; `not_found`
+		// told as the general words, or a refusal toasting a move that never happened.
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			// A fresh array each call: react-query notices a new answer by value, and a place call
@@ -329,18 +336,35 @@ describe('dragging a page in the tree', () => {
 		await pointer('pointermove', over.x, over.y);
 		const trees = treeCalls();
 		await pointer('pointerup', over.x, over.y);
-		await expect
-			.poll(() => document.querySelector('[role="alert"]')?.textContent?.trim())
-			.toBe(m.tree_move_failed());
+		await expect.poll(() => toastStub.mock.calls.map((call) => call[0])).toEqual([m.tree_move_failed()]);
 		await expect.poll(treeCalls).toBeGreaterThan(trees);
 		expect(rowIds()).toEqual(['t1', 'k1', 'k2', 't2']);
-		// The next drag start takes the line away; the release, over its own row, sends nothing new.
+		// The page trashed by someone else meanwhile: the toast says it is gone, and the tree is read again.
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: pages.map((one) => ({ ...one })) });
+			return envelope({ errors: [{ code: 'not_found' }] });
+		});
+		toastStub.mockReset();
 		await startDrag('t2');
-		await expect.poll(() => document.querySelector('[role="alert"]')).toBeNull();
-		const places = placeBodies().length;
-		const own = centerOf('t2');
-		await pointer('pointerup', own.x, own.y);
-		expect(placeBodies()).toHaveLength(places);
+		await pointer('pointermove', over.x, over.y);
+		const before = treeCalls();
+		await pointer('pointerup', over.x, over.y);
+		await expect.poll(() => toastStub.mock.calls.map((call) => call[0])).toEqual([m.tree_page_gone()]);
+		await expect.poll(treeCalls).toBeGreaterThan(before);
+	});
+
+	it('a page dropped under another parent says where it went; a new order among its siblings says nothing', async () => {
+		// Mutation caught: no toast after a re-parenting drop; the toast naming the old parent or the page
+		// itself; a toast after an order change that kept the parent; the top-level words for a nested drop.
+		const over = centerOf('k2');
+		await startDrag('t2');
+		await pointer('pointermove', over.x, over.y);
+		await pointer('pointerup', over.x, over.y);
+		await expect.poll(placeBodies).toStrictEqual([{ id: 't2', parent_id: 'k2' }]);
+		await expect
+			.poll(() => toastStub.mock.calls.map((call) => call[0]))
+			.toEqual([m.tree_moved_under({ title: 'Second child' })]);
 	});
 
 	it('the real mouse drags a title link onto a row and the page lands inside it', async () => {
@@ -396,6 +420,8 @@ describe('dragging a page in the tree', () => {
 		await expect.poll(placeBodies).toStrictEqual([{ id: 't1', after_id: 't2' }]);
 		await expect.poll(treeCalls).toBeGreaterThan(trees);
 		await expect.poll(() => menuBox()).toBeNull();
+		// Same parent, a new order: no word (mutation caught: every move toasting).
+		expect(toastStub).not.toHaveBeenCalled();
 	});
 
 	it('*Move to…* offers no page of the moved subtree, and Enter sends the picked one as parent', async () => {
@@ -452,5 +478,17 @@ describe('dragging a page in the tree', () => {
 		await expect.poll(placeBodies).toStrictEqual([{ id: 'k2', parent_id: 't2' }]);
 		await expect.poll(() => filterEl()).toBeNull();
 		await expect.poll(treeCalls).toBeGreaterThan(trees);
+		await expect.poll(() => toastStub.mock.calls.map((call) => call[0])).toEqual([m.tree_moved_under({ title: 'Top two' })]);
+	});
+
+	it('*Move to…* *Top level* says the page went to the top level', async () => {
+		// Mutation caught: the top-level move toasting *Moved under* (with an Untitled parent) or nothing.
+		const user = userEvent.setup();
+		await rightClick('k2');
+		await user.click(menuRow(m.tree_move_to())!);
+		await expect.poll(() => menuRow(m.tree_move_to_top()) !== null).toBe(true);
+		await user.click(menuRow(m.tree_move_to_top())!);
+		await expect.poll(placeBodies).toStrictEqual([{ id: 'k2', after_id: 't2' }]);
+		await expect.poll(() => toastStub.mock.calls.map((call) => call[0])).toEqual([m.tree_moved_top()]);
 	});
 });

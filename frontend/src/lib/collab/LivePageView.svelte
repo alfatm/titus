@@ -634,6 +634,13 @@
 		font-family: var(--font);
 	}
 
+	/* What this tab's connection is doing is no part of the page on paper. */
+	@media print {
+		.status {
+			display: none;
+		}
+	}
+
 	.sign-in {
 		margin-inline-start: 8px;
 		color: inherit;
