@@ -107,6 +107,26 @@ describe('the code language menu', () => {
 		expect(menuRows().slice(1).every((row) => row.querySelector('.mk') === null)).toBe(true);
 	});
 
+	it('a language the list has not stands first under its own word, marked, and a pick of it records no step', async () => {
+		// Mutation caught: the menu with no row marked and none naming the block's language (a peer's `haskell`), or
+		// that row placed elsewhere than first; its pick writing a step.
+		const ed = codePage('haskell');
+		await tick();
+		const user = userEvent.setup();
+		await user.click(langBtn(ed));
+		await opened();
+		expect(menuRows()).toHaveLength(CODE_LANGS.length + 1);
+		const first = menuRows()[0];
+		expect(first.querySelector('.lb')?.firstChild?.textContent?.trim()).toBe('haskell');
+		expect(first.querySelector('.mk')).not.toBeNull();
+		expect(menuRows().slice(1).every((row) => row.querySelector('.mk') === null)).toBe(true);
+		const steps = ed.undo.canUndo();
+		await user.click(first);
+		await closedMenu();
+		expect(ed.model.block(ids.code)?.lang).toBe('haskell');
+		expect(ed.undo.canUndo()).toBe(steps);
+	});
+
 	it('picking rust sets the lang, the button reads rust, and one Ctrl+Z brings back no lang', async () => {
 		// Mutation caught: the pick not written (or written outside the undo step); the button kept at the
 		// old label; plain text and a set language stored alike.

@@ -31,6 +31,20 @@ describe('kindOfFile', () => {
 		expect(kindOfFile({ type: 'video/x-matroska' })).toBe('file');
 		expect(kindOfFile({ type: 'audio/x-ms-wma' })).toBe('file');
 	});
+
+	it('tells a file with no type by its extension, case ignored, as its type would', () => {
+		// the mutation: a typeless file left a file whatever its name (*Show as a video* needed for a `.mp4`); an SVG
+		// with no type made a picture the server would not serve as one; a `.mov` made a player; a type the browser
+		// gave overruled by the name.
+		expect(kindOfFile({ type: '', name: 'Talk.MP4' })).toBe('video');
+		expect(kindOfFile({ type: '', name: 'notes.pdf' })).toBe('pdf');
+		expect(kindOfFile({ type: '', name: 'song.flac' })).toBe('audio');
+		expect(kindOfFile({ type: '', name: 'photo.JPEG' })).toBe('image');
+		expect(kindOfFile({ type: '', name: 'logo.svg' })).toBe('file');
+		expect(kindOfFile({ type: '', name: 'clip.mov' })).toBe('file');
+		expect(kindOfFile({ type: '', name: 'README' })).toBe('file');
+		expect(kindOfFile({ type: 'application/zip', name: 'x.mp4' })).toBe('file');
+	});
 });
 
 describe('playedKindOfName', () => {

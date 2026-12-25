@@ -4,12 +4,13 @@
 	Where the page cannot change — locked, in the trash, a version — the pills stand alone, and a press still searches.
 
 	*+ Tag* opens the picker: the tags worn here with `×`, a field *Find or make a tag*, and the workspace's tags not worn
-	here ranked as `tagRank` ranks them, each with how many other pages wear it, then *Make "name"* when no tag has that
-	key. A pick takes the name the workspace already writes, empties the field and leaves the picker open for more; ↑/↓
-	move and wrap, Enter picks, Escape closes, Backspace in the empty field takes the last tag off. Each tag put on or
-	taken off is one undo step. The workspace's list is asked each time the picker opens, never while the member types in
-	the page; the index reads pages a few seconds late, so this page's own tags are counted from the page itself: what
-	the list counted of it when it answered is taken out.
+	here ranked as `tagRank` ranks them, each with how many pages wear it as the list answered, then *Make "name"* when no
+	tag has that key. A pick takes the name the workspace already writes, empties the field and leaves the picker open
+	for more; ↑/↓ move and wrap, Enter picks, Escape closes, Backspace in the empty field takes the last tag off. Each tag
+	put on or taken off is one undo step. The workspace's list is asked each time the picker opens, never while the
+	member types in the page. The index reads pages a few seconds late and the list does not say whether it counted this
+	page, so its counts are shown as they came. A tag picked before the list answered takes the workspace's name once it
+	does, as one more undo step, unless it was changed or taken off meanwhile.
 
 	The row stands while the page wears a tag, or while `row` asks for it (*Add tag* above the title, which then calls
 	`start`); `onRowDone` tells the owner the picker closed, and with no tag picked the row goes.
@@ -63,10 +64,14 @@
 	let list: HTMLDivElement | undefined = $state();
 	let words = $state('');
 	let active = $state(0);
-	/** The workspace's tags less what the list counted of this page; empty until the list answers. */
+	/** The workspace's tags, as the list answered; empty until it does. */
 	let listed = $state.raw<WornTag[]>([]);
 	/** Bumped by every ask, so an answer that comes after a newer ask is dropped. */
 	let asks = 0;
+	/** Whether the last ask is still waiting for its answer. */
+	let asking = false;
+	/** The tags picked while the list was asked, by key, in the name put on then. */
+	let early = new Map<string, string>();
 
 	const shown = $derived(tags.length > 0 || row || open);
 	const worn = $derived(new Set(tags.map(tagKey)));
@@ -113,23 +118,44 @@
 		active = 0;
 	});
 
-	/** Ask the workspace's tags; what the list counted of this page as it answered is taken out (the index reads
-	 * pages late, so the page's own tags are counted from the page). A failed ask leaves the list empty: a tag can
-	 * still be made. */
+	/** Ask the workspace's tags, then give each tag picked meanwhile the workspace's name. A failed ask leaves the
+	 * list empty: a tag can still be made. */
 	async function load(): Promise<void> {
 		asks += 1;
 		const ask = asks;
-		let answer: Array<{ name: string; count: number }>;
+		asking = true;
+		early = new Map();
+		let answer: Array<{ name: string; count: number }> | null = null;
 		try {
 			answer = await api.pagesservice.tags.call();
 		} catch {
-			return;
+			answer = null;
 		}
 		if (ask !== asks) return;
-		const here = new Set(model.tags().map(tagKey));
-		listed = wornTags(answer)
-			.map((one) => (here.has(one.key) ? { ...one, count: one.count - 1 } : one))
-			.filter((one) => one.count > 0);
+		asking = false;
+		if (answer === null) return;
+		listed = wornTags(answer);
+		renameEarly(listed);
+	}
+
+	/** Each tag picked before the list answered, still worn in the name it was put on in, takes the name `list` writes
+	 * it in: one undo step. One the member or a peer changed or took off since is left alone. */
+	function renameEarly(list: readonly WornTag[]): void {
+		const names = new Map(list.map((one) => [one.key, one.name]));
+		const now = new Set(model.tags());
+		const renames: Array<[string, string]> = [];
+		for (const [key, put] of early) {
+			const name = names.get(key);
+			if (name !== undefined && name !== put && now.has(put)) renames.push([put, name]);
+		}
+		early = new Map();
+		if (renames.length === 0) return;
+		undo.structural(null, () => {
+			for (const [put, name] of renames) {
+				model.removeTag(put);
+				model.addTag(name);
+			}
+		});
 	}
 
 	/** *Add tag*: the picker opens on the row the owner just asked for. */
@@ -150,7 +176,11 @@
 	/** Put the option's tag on, in the name the workspace writes: one undo step; the field empties for the next. */
 	function pick(option: Option | undefined): void {
 		if (option === undefined) return;
-		undo.structural(null, () => model.addTag(option.name));
+		let put = false;
+		undo.structural(null, () => {
+			put = model.addTag(option.name);
+		});
+		if (put && asking) early.set(tagKey(option.name), tagClean(option.name));
 		words = '';
 		field?.focus();
 	}

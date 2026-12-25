@@ -10,13 +10,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/PageTree.svelte:554: the body line and target remain until the asynchronous re-parent answers; clearing at drag end would forget the place before the required server-first drop.
 - frontend/src/lib/shell/PageTree.svelte:554: re-parenting and the editor's undo are separate stores: undoing the page block does not undo its tree move, and a vanished editor or anchor after server acceptance leaves only the tree move.
 - frontend/src/lib/shell/PageTree.svelte:554: unlike offidia, body drops neither transfer the old parent's page block nor synchronize sidebar sibling order with body order; the contract requests a last-child tree placement.
-- frontend/src/lib/history/compare.ts:50: no `finally` around the base's read — a throw between `versionModel(baseUpdate)` and `base?.doc.destroy()` (only `diffBlocks` and the walk sit there) leaks the base document, unobserved.
 - frontend/src/lib/editor/assist.ts:201-203: the caret outside a fresh inline element rests on a DOM-only U+200B only
   because Chromium pulls a caret placed at offset 0 of a non-empty `nextSibling` text into the element (tried; the
   next typed character joined the bold). A placement that survives without the holder would retire it.
-- frontend/src/lib/editor/code-lang.ts:43: a `lang` outside `CODE_LANGS` (the model admits any `[\w#+.-]` word — a
-  peer's `mermaid`, say) leaves the menu with no row marked current and no row naming it; the button shows it, only
-  a pick of plain text takes it away.
 - backend/crates/svc/src/asset_store.rs:34 `media_type`: `image/bmp` is told by a two-byte `BM` prefix alone, so any file starting with `BM` is served as bmp — per the contract, but the loosest magic here; no test pins a BMP body beyond the tag.
 - frontend/src/lib/session/SessionGate.svelte:123: `ask` decides `someoneElse` from the cached `whoami.data` — when
   the browser's member changed while the gate's cache was stale (the page's socket died first, the gate never saw
@@ -102,7 +98,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/mention-tells.ts (`send`): a pick is out of `localStorage` while its call is under way; a tab killed in that moment (a crash, not a reload or a close, which put it back) loses it, and nobody is told who was not.
 - frontend/src/lib/editor/mention-chip.ts (`storedLabel`): the stored label is read off a chip when it is first painted; once the member types in the block while the chip shows a live label, the text stores that label, but a chip that then reads as missing shows the older one, and the block re-renders once to agree with its stored text.
 - frontend/src/lib/editor/CommentBadge.svelte:77: the comment badge is `tabindex="-1"`, so the keyboard cannot reach a block's comments the way it now reaches its references (`BlockRefs.svelte`).
-- backlog/offidia-port/behaviour.md:128,348: the `/`, `[[`, `@` row and the composition row still say the page-link menu does not exist, although the inline chip's `[[` / `@` menu stands and counts no miss while composing.
 - frontend/src/lib/editor/PageEditor.svelte (`onPageMousedown`): an editor destroyed during a rubber band begun on the page's own area, or during a text drag, keeps their window listeners, the band's box and `sel-dragging` on the body until the next mouseup or Escape; the gutter's `+` band ends with the editor, as `startRubberBand` now answers its end.
 - frontend/src/lib/collab/title-select.ts: a new page's navigation that lands but whose document never shows (the room refused, offline) keeps its title request for up to 30 s; opening the page by hand within them selects its title.
 - frontend/src/lib/editor/model/page.ts (`repairCrossings`): every cell text a tab wrote into stays watched while it stands, and each transaction that deletes anything checks them all: which cell can still lose is written nowhere, and a peer offline since before a crossing cell's making can send its rival at any time, so no moment proves the watch unneeded.
@@ -116,9 +111,6 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/asset_store.rs (`read_range`): a range read keeps its bytes in memory, as a whole read does: a player asking for a range of a long video holds that range in the server whole, and an open-ended `bytes=0-` the whole file; streaming the store's body to the answer is not done.
 - backend/crates/svc/src/assets_route.rs (`part`): a range past the end answers `416` in the API's envelope under the registry's `not_found`, as the registry has no code of its own for it; no player reads the body.
 - backend/crates/search/src/text.rs (`card_text`): a bookmark's `src` and an embed's `src` are indexed as stored, whatever their scheme; the view reads them the same, so search and the in-page search agree, but an address no reader will be shown can still be found.
-- frontend/src/lib/shell/page-menu.svelte.ts (`reopenPageMenu`): the menu stands again after a look pick with the focus on its first row; a keyboard user loses the row they picked.
-- frontend/src/lib/history/HistoryPanel.svelte: a lock arriving while the restore confirmation is open only refuses at its confirm (with the toast); the open dialog does not close.
-- frontend/src/lib/shell/PageTree.svelte: offidia's tree *Delete* asks first on a locked page; Titus trashes a locked page without asking.
 - frontend/src/lib/editor/model/markdown.ts:1: a table cell's `|` is written `\|`, which a reader of the pipe table undoes before the TeX: an equation holding `|` in a cell round-trips as the same TeX only by that luck; nothing pins it.
 - frontend/src/lib/editor/caret.ts:60: `setCaret` and `pointAt` can put the caret inside an equation's (or a person's) light text at its edges; typing there writes into the chip. Only the equation popover's own caret placement steps around it.
 - frontend/src/lib/editor/model/sanitize.ts:1: a person's id on the same span as an equation is dropped (the equation wins); no source writes both, but a peer could.
@@ -130,10 +122,7 @@ removed in the commit that fixes them.
 - backend/crates/linkpreview/src/lib.rs (`read`): the wait for a turn counts in the 10 s, so a read that waited long has less of its 5 s for the page; and the tokenizer, off the runtime, runs to its end after a read timed out (at most 1 MiB).
 - frontend/src/lib/editor/media/PdfBlock.svelte: a PDF's whole file is read into the tab before the frame shows it, held once as the read and once as the `Blob`; a 50 MB PDF costs that memory for as long as the block stands.
 - frontend/src/lib/editor/media/PdfBlock.svelte: a PDF block moved (Ctrl+Shift+↑↓, a drag) has its frame moved in the DOM, which reloads the viewer at its first page; a video or an audio keeps playing through a move.
-- frontend/src/lib/editor/media/files.ts (`kindOfFile`): a file dropped with no type (some systems give `.mp4` or `.pdf` none) stays a file; *Show as a video* then needs the block menu.
 - backend/crates/search/src/links.rs:75: an uploaded cover is not in the link index: a link needs a block row (`links.source_block` refers to `search_blocks`), and a cover is a page field. Nothing reads `target_asset` today; whatever comes to ask "who uses this asset" must read the page's `cover` too, or the index needs a page-level source.
-- frontend/src/lib/editor/PageCover.svelte:1: the cover's upload runs beside the tab's upload queue (`uploads.svelte.ts`, two at a time), not in it, and is not counted by an export's "still uploading" check: an export started while a cover uploads writes the cover it had.
-- frontend/src/lib/editor/PageCover.svelte:1: an upload in flight when the editor is made afresh (a lock, a page left) writes nothing and says nothing; the file is on the server, unused.
 - frontend/src/lib/export/archive.svelte.test.ts:1: the zip of a fetched file cannot be written in the client project (its DOM has no `Blob.stream`), so the cover's packed name (`Cover.<ext>`) is pinned only through the failure path.
 - frontend/src/lib/collab/LivePageView.svelte:1: the status line stands above the cover; offidia keeps its status in the topbar, so its cover starts at the top of the page.
 - frontend/src/lib/collab/LivePageView.svelte (`pressed`): a block selection is kept for the ⋯ only through a press on `[data-page-more]`; Tab to the ⋯ and Enter ends the selection first, and the menu then tells no selection.
@@ -147,7 +136,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/media/embed-url.ts (`SERVICE_SANDBOX`): a known service keeps its own origin, so an address on one of its embed paths that redirects (a Vimeo player, a published Google document, a Figma embed) would run what it lands on with its own origin.
 - frontend/src/lib/editor/media/EmbedBlock.svelte: an embed block moved (Ctrl+Shift+↑↓, a drag) has its frame moved in the DOM, which reloads the page in it and stops a video playing.
 - frontend/src/lib/editor/media/EmbedBlock.svelte: a site that refuses to be framed shows the browser's own refusal in the frame; nothing tells it from a page still loading.
-- frontend/src/lib/editor/media/bookmark.ts (`fillBookmark`): a preview asked for a bookmark that is then removed and undone is not asked again; the card stays as the address alone until *Refresh*.
 - backend/crates/server/src/reminders.rs:61: a failed round (a warning, the next tick tries again) is not covered by a test: nothing in the suite makes `remind_due` fail.
 - backend/crates/search/src/index.rs:172: a reminder new to the page is measured against the page's last edit, not the edit that brought it: a reminder the index had not read yet when the server stopped, whose page is edited after the restart more than two minutes past its moment before the index reads it, is never told.
 - backend/crates/model/src/inline.rs:115: `data-at` is checked against the date only within the span of time zones (UTC−12 to UTC+14), not against the setter's zone: a peer may move a reminder by up to a day and still have it told.
@@ -156,20 +144,15 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/tasks.rs:130: the warning when the index is not told of a tick is not covered by a test: nothing in the suite makes that update fail.
 - frontend/src/lib/editor/DatePopover.svelte:217: the relative words in the popover's header (*Tomorrow*) are read when it draws and do not follow a day that changes while it stays open, as the chips do.
 - frontend/src/lib/ui/Calendar.svelte:107: no key moves the calendar by a year (offidia and the grid pattern use Shift+PageUp/PageDown); a far date is reached month by month or typed after `@`.
-- frontend/src/lib/editor/date-chip.ts:109: the minute ticker redraws every date of the open pages each minute, a tab in the background included; it stops only when no date is left.
 - frontend/src/lib/editor/date-words.ts (`parseDate`): a relative day word is read from two letters, so `@з` or `@t` alone lists no date (only the three of an empty query vanish); the brief said "from the start of the word".
 - frontend/src/lib/tasks/TasksPage.svelte (`LIMIT_MAX`): past the 500 a list answers, *Show more* goes and the rest cannot be reached from the page; it says "500 of N".
 - frontend/src/lib/tasks/tasks.ts (`rowText`): the day is found in the text by its stored form, so a day-only date typed as text right before a time (`2026-12-26` then ` 15:00` typed) cannot be told from a date with its time.
 - frontend/src/lib/search/SearchDialog.svelte:418: the rows of *In current page* say their dates in words too, untested.
 - frontend/src/lib/editor/BlockRefs.svelte:139: the sources of a block's links say their dates in words, untested.
 - frontend/src/lib/editor/DatePopover.svelte: the members to tick under *Whom* and the member signed in are read when the popover opens; a member who joins while it stays open is not offered until it opens again.
-- frontend/src/lib/shell/InboxButton.svelte: a reminder's toast is said in every open tab of the member, each tab on its own.
 - backend/crates/search/src/tags.rs: the workspace's list of tags stops at 2000 by key, and nothing tells the caller that more were cut; no test pins the cut.
 - frontend/src/lib/editor/mermaid.ts: a code that does not parse shows the library's own reason, in English whatever the member's language; only an unknown kind and the length limit are said in our words.
-- frontend/src/lib/export/archive.svelte.ts:580: an HTML or PDF export draws every diagram of every page one after another before it writes, with no progress shown and no way to stop it.
 - frontend/src/lib/editor/MermaidView.svelte: a diagram's drawing is a picture, so its words are not found by the browser's own search and a screen reader hears only its title or *Diagram*.
-- frontend/src/lib/editor/PageTags.svelte: the picker subtracts this page from a tag's count when the page wore it as the list answered, assuming the index had read it; a tag put on in the seconds before the picker opened is subtracted though the index never counted it.
-- frontend/src/lib/editor/PageTags.svelte: a tag picked before the workspace's list answered is put on in the case typed, not in the workspace's form.
 - frontend/src/lib/editor/PageTags.svelte: the row's motion (offidia's slide of the page as the row opens and goes) is not ported; the row appears and goes at once.
 - frontend/src/lib/search/SearchDialog.svelte: the search dialog's tag list counts the open page as the index last read it, a few seconds behind.
 - frontend/src/lib/editor/model/page.ts (moveBy): a full-width block moved one step up into a row lands at the top of the row's last column (it swaps with that column's last block's place in page order), not at its bottom.
@@ -183,3 +166,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts (`newColumn`): "where it already stands" compares the blocks and their grouping, not the shares: a column of share 1.5 dropped in place writes nothing and keeps 1.5, but one moved to another edge comes back at share 1.
 - frontend/src/lib/editor/Gutter.svelte (`endDrag`): a drop that makes a column in place still closes the typing run (`undo.structural` around a write that writes nothing).
 - frontend/src/lib/editor/Gutter.svelte: the drag scrolls nothing at the window's edge (offidia's `autoScrollAt`), so a column beside a block out of sight cannot be made in one drag.
+- frontend/src/lib/shell/PageTree.svelte (`askTrash`): the tree's `Page` carries no lock, so every *Move to trash* first reads the whole page (`version/list`, then `version/get`) to learn whether it is locked; a large page waits on that before its toast. A `locked` field on the tree's page would make the question free.
+- frontend/src/lib/shell/page-menu.svelte.ts (`focusRow`): the menu kit opens on its first row with no way to name another, so the picked row takes the focus back by its label over the next frames; two rows with one label would take the first.
+- frontend/src/lib/editor/PageTags.svelte (`renameEarly`): the workspace's name of a tag picked before the list answered is one more undo step, so Ctrl+Z first brings back the case typed, then takes the tag off.

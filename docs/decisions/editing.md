@@ -638,7 +638,8 @@ the page's ⋯ menu, which stays open in place after a pick.
 | Opening a toggle, a click in the table of contents | works for this reader alone and writes nothing |
 | Comments | in full: add, answer, resolve |
 | A link | opens on a plain click |
-| Restoring a version | disabled, with *Unlock the page to restore a version.* |
+| Restoring a version | disabled, with *Unlock the page to restore a version.*; a lock arriving while the restore is asked closes the question with those words |
+| *Move to trash* in the tree | asks first, in offidia's words: *Delete locked page*, restored from the trash it is still locked; the lock is read from the page before the question, and a page whose lock cannot be read goes without one |
 | The lock arriving while someone types | what they typed stays; the editor leaves the text |
 | The topbar | *🔒 Locked* beside the star; a click unlocks and turns it to *Lock again* until clicked or another page is opened |
 | An HTML or PDF export | drawn in the page's font and text size |
@@ -649,7 +650,7 @@ The cover is a field of the page too, set from the page itself rather than the �
 |---|---|
 | *Add cover* | in the hover row above the title, after *Add icon*; sets one of offidia's 16 gradients at random |
 | Over the cover, on hover or focus | *Change cover*, *Reposition* (a picture only), *Remove* |
-| *Change cover* | a picker: Gallery (offidia's 8 colours and 16 gradients; a click sets one and the picker stays open), Upload (a picture, its progress and failure shown on the cover as a picture block's are), Link (an `https://` address only) |
+| *Change cover* | a picker: Gallery (offidia's 8 colours and 16 gradients; a click sets one and the picker stays open), Upload (a picture, through the tab's upload queue, its progress and failure shown on the cover as a picture block's are; an export waits for it as for a file), Link (an `https://` address only) |
 | *Reposition* | the picture dragged up and down, or moved by the arrow keys; *Save position* or *Cancel*; Escape cancels |
 | Ctrl+Z | each act one step: add, change, remove, a saved position |
 | Stored | `cover`: `preset:<name>`, `asset:<id>` or `https://…`; `coverPos` 0 to 100, absent at the middle and for a preset; any other value reads as no cover |
@@ -658,7 +659,7 @@ The cover is a field of the page too, set from the page itself rather than the �
 | A picture that does not load | says so; the tools stay |
 | Locked, in the trash, in a version's preview | drawn, without tools |
 | An upload landing after the cover changed, here or elsewhere | not written; the member is told |
-| The editor made afresh while a picker, a drag or an upload stands (a lock arriving) | nothing of them is written |
+| The editor made afresh while a picker, a drag or an upload stands (a lock arriving) | the picker and the drag end with nothing written; the upload goes on in the tab's queue, as a picture block's does, and lands over the cover it was started from |
 | HTML and PDF export | drawn above the title, colours kept in print; an uploaded cover goes into the archive with the page's files, and one not read is named as the cover |
 | Duplicate, a version, a restore | carry it, as every page field |
 
@@ -918,7 +919,7 @@ both, or the diagram alone.
 | Changes the theme | the diagram is drawn again in the theme's colours |
 | Reads the page locked, in the trash or shared read-only | the diagram alone, or the code alone when *Code* was chosen |
 | Opens the history | a changed diagram shows its code with the changes marked and the drawing of that version |
-| Prints, or exports to HTML or PDF | the drawing as a picture, its code under it only when *Code* or *Both* was chosen; one that does not draw writes its code |
+| Prints, or exports to HTML or PDF | the drawing as a picture, its code under it only when *Code* or *Both* was chosen; one that does not draw writes its code; an export draws them before it writes, counted on its progress line (*Drawing diagram 2 of 5…*), and *Cancel* stops it between two |
 | Exports or copies Markdown | the ```` ```mermaid ```` fence, as any code block |
 | Copies the block, moves it to another page, duplicates the page | the view goes with the block; a view the editor has no name for is dropped |
 

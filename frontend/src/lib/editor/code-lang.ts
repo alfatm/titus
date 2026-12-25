@@ -69,10 +69,12 @@ function pickLang(ctx: LangCtx, id: string, lang: string): void {
  * The menu under `anchor` (offidia's `openLangMenu`): one keyboard row per language — the plain-text row
  * named `m.editor_code_plain()`, the block's current language marked the way `block-menu.ts` marks the
  * current *Turn into* kind — a pick setting it as one undo step and putting the caret at the block's end.
+ * A language the block holds that the list has not (a peer's word) stands first, marked, under its own word.
  */
 export function openLangMenu(ctx: LangCtx, id: string, anchor: HTMLElement): void {
 	const current = ctx.model.block(id)?.lang ?? '';
-	const entries: MenuEntry[] = CODE_LANGS.map((lang) => ({
+	const langs = CODE_LANGS.includes(current) ? CODE_LANGS : [current, ...CODE_LANGS];
+	const entries: MenuEntry[] = langs.map((lang) => ({
 		label: lang === '' ? m.editor_code_plain() : lang,
 		checked: lang === current,
 		action: () => pickLang(ctx, id, lang)

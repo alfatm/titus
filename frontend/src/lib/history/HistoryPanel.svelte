@@ -231,6 +231,13 @@
 		}
 	}
 
+	// A lock arriving while the question stands closes it, saying why, as its confirm would have.
+	$effect(() => {
+		if (!restoreLocked || !confirming) return;
+		confirming = false;
+		toast(m.history_restore_locked());
+	});
+
 	/** *Restore this version*: ask first — a rewrite lands on everyone reading the page (D-020). */
 	function askRestore(): void {
 		pending = chosen ?? null;

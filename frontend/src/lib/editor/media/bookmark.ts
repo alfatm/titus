@@ -1,7 +1,8 @@
 // A bookmark's card filled from what the server reads of its page (D-042, D-043): the answer of `LinksService.preview`
 // fills the title, the description, the picture and the icon still empty, outside undo, while the address is the one
 // asked; *Refresh* writes the answer over them as a step of its own. A refusal (`link_refused`, `link_unreadable`) or
-// no answer leaves the card as it is.
+// no answer leaves the card as it is. An answer that finds its bookmark gone (removed, an undo) is asked again once when
+// the card is drawn again.
 
 import { api } from '#lib/api';
 import * as m from '#lib/paraglide/messages.js';
@@ -30,9 +31,13 @@ export async function readPreview(url: string): Promise<PagePreview> {
 	return out;
 }
 
+/** The bookmarks whose answer came while they were gone, by block id, with the address asked: asked again once. */
+const dropped = new Map<string, string>();
+
 /** Asks the server about bookmark `id`'s address and fills the fields still empty (`PageModel.fillPreview`), no undo
- * step; a refusal, no answer, or an address changed meanwhile writes nothing and says nothing. */
-export async function fillBookmark(model: PageModel, id: string): Promise<void> {
+ * step; a refusal, no answer, or an address changed meanwhile writes nothing and says nothing. An answer that finds
+ * the block gone is kept to be asked again when its card is drawn (`bookmarkShown`), unless this was that ask. */
+export async function fillBookmark(model: PageModel, id: string, again = false): Promise<void> {
 	const view = model.block(id);
 	const src = view?.type === 'bookmark' ? view.src : undefined;
 	if (src === undefined) return;
@@ -43,6 +48,18 @@ export async function fillBookmark(model: PageModel, id: string): Promise<void> 
 		return; // the card stays with its address
 	}
 	model.fillPreview(id, src, read);
+	if (!again && model.block(id) === undefined) dropped.set(id, src);
+}
+
+/** Bookmark `id`'s card is drawn: one whose answer came while it was gone, back with the address asked, is asked
+ * again, once. */
+export function bookmarkShown(model: PageModel, id: string): void {
+	const src = dropped.get(id);
+	if (src === undefined) return;
+	const view = model.block(id);
+	if (view?.type !== 'bookmark' || view.src !== src) return;
+	dropped.delete(id);
+	void fillBookmark(model, id, true);
 }
 
 /** *Refresh*: asks again and writes each part the answer has over the card's, one undo step restoring `before`, while

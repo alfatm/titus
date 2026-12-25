@@ -16,8 +16,8 @@
 	stored date in it in words too. Under *New* and *Earlier* stands *Upcoming*, the caller's reminders still to come,
 	asked each time the list opens; such a row opens its block and reads nothing. While the tab is looked at, a
 	reminder's entry that arrives says so in a toast with *Open*, several at once in one with their number and *Show*;
-	never one that stood when the app opened, never one twice. One that arrives while the tab is hidden waits for it to
-	be looked at.
+	never one that stood when the app opened, never one twice, nor one another tab of this browser said. One that
+	arrives while the tab is hidden waits for it to be looked at.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -39,7 +39,7 @@
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { ReminderNews, inboxOptions, inboxPanel, readAll, upcomingOptions } from './inbox.svelte';
+	import { ReminderNews, claimSaying, inboxOptions, inboxPanel, readAll, upcomingOptions } from './inbox.svelte';
 	import { sidebar } from './sidebar.svelte';
 
 	const client = useQueryClient();
@@ -67,11 +67,11 @@
 	});
 
 	/** The reminders that arrived, said while the tab is looked at: one in a toast with *Open*, several in one with their
-	 * number and *Show*. One read meanwhile is not said. */
+	 * number and *Show*. One read meanwhile is not said, nor one another tab of this browser said already. */
 	function sayHeld(): void {
 		if (held.length === 0 || document.visibilityState !== 'visible') return;
 		const unreadNow = new Set((inbox.data?.entries ?? []).filter((entry) => !entry.read).map((entry) => entry.id));
-		const say = held.filter((entry) => unreadNow.has(entry.id));
+		const say = claimSaying(held.filter((entry) => unreadNow.has(entry.id)));
 		held = [];
 		const [one] = say;
 		if (one === undefined) return;

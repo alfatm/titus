@@ -137,23 +137,44 @@ export function decorateDates(root: HTMLElement, edit: boolean, people?: readonl
 
 /** The minute's tick that reads the drawn dates' words again; 0 while none runs. */
 let ticker: ReturnType<typeof setInterval> | 0 = 0;
+/** A tick came while the tab was hidden: the dates are drawn again once it shows. */
+let missed = false;
 
 /** Every date of the live document drawn again at this moment: a day that changed moves its words, a reminder whose
- * moment came puts its bell away. The tick stops
- * when none is left. */
+ * moment came puts its bell away. The tick stops when none is left. */
 export function redrawDates(): void {
 	const spans = document.querySelectorAll<HTMLElement>(DATE_SEL);
 	if (spans.length === 0 && ticker !== 0) {
 		clearInterval(ticker);
 		ticker = 0;
+		missed = false;
+		document.removeEventListener('visibilitychange', onVisible);
 	}
 	const now = new Date();
 	for (const span of spans) drawDate(span, now);
 }
 
+/** The minute's tick: the dates drawn again, but not in a hidden tab, which draws them once when it shows again. */
+export function minuteTick(): void {
+	if (document.visibilityState === 'hidden') {
+		missed = true;
+		return;
+	}
+	redrawDates();
+}
+
+/** The tab shows again: the dates drawn once, if a tick came while it was hidden. */
+function onVisible(): void {
+	if (document.visibilityState === 'hidden' || !missed) return;
+	missed = false;
+	redrawDates();
+}
+
 /** The minute's tick, started with the first date drawn. */
 function watchDay(): void {
-	if (ticker === 0) ticker = setInterval(redrawDates, 60_000);
+	if (ticker !== 0) return;
+	ticker = setInterval(minuteTick, 60_000);
+	document.addEventListener('visibilitychange', onVisible);
 }
 
 /** What the editor of a date is asked to open on. */

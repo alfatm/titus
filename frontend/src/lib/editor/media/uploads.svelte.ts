@@ -6,7 +6,8 @@
 // a new block right after it; a `replace` keeps the old picture until the new one is up and is one undo step, so
 // Ctrl+Z brings the old one back, and lands in a new block right after it when a peer replaced the picture in the
 // meantime. One block holds at most one upload: a later `start` supersedes the earlier one, which then writes
-// nothing. On failure the block stays empty and this tab says why, with Retry.
+// nothing. On failure the block stays empty and this tab says why, with Retry. A page's cover goes through the same
+// queue, filed under `coverKey`: it lands as one undo step only over the cover it was started from.
 
 import { SvelteMap } from 'svelte/reactivity';
 
@@ -33,8 +34,14 @@ export interface UploadCtx {
 }
 
 /** `fill`: the block is an empty media block, written with `attachAsset` (no undo step). `replace`: the block shows
- * a file already; the new fields are one `undo.structural` step (`width`, `align` and the caption kept). */
-export type UploadMode = 'fill' | 'replace';
+ * a file already; the new fields are one `undo.structural` step (`width`, `align` and the caption kept). `cover`: the
+ * page's cover, filed under `coverKey`, one `undo.structural` step. */
+export type UploadMode = 'fill' | 'replace' | 'cover';
+
+/** The queue's key of the cover upload of page `pageId`: no block's id takes this form. */
+export function coverKey(pageId: string): string {
+	return `cover:${pageId}`;
+}
 
 /** At most this many uploads run at once in a tab; the rest wait in the order they came. */
 export const UPLOAD_CONCURRENCY = 2;
@@ -46,7 +53,8 @@ interface Job {
 	kind: MediaKind;
 	file: File;
 	mode: UploadMode;
-	/** For `replace`, the block's `src` read at `start`: the replace writes over it only while it still is. */
+	/** For `replace`, the block's `src` read at `start`, for `cover` the page's cover: written over only while it
+	 * still is. */
 	was?: string;
 	uploader?: Uploader;
 	resolve: () => void;
@@ -73,6 +81,8 @@ export class Uploads {
 		if (mode === 'replace') {
 			const block = ctx.model.block(id);
 			was = block?.src;
+		} else if (mode === 'cover') {
+			was = ctx.model.look().cover;
 		}
 		return this.enqueue({ ctx, id, kind, file, mode, was, uploader: upload, resolve: () => {} });
 	}
@@ -129,7 +139,11 @@ export class Uploads {
 	 * `attachAsset` and the new-block rule keeping it from overwriting anything. */
 	private land(job: Job, asset: UploadedAsset): void {
 		const superseded = this.current.get(job.id) !== job;
-		if (job.mode === 'replace' && superseded) return;
+		if (job.mode !== 'fill' && superseded) return;
+		if (job.mode === 'cover') {
+			this.landCover(job, asset);
+			return;
+		}
 		const model = job.ctx.model;
 		const name = job.file.name === '' ? undefined : job.file.name;
 		if (job.mode === 'fill') {
@@ -160,6 +174,16 @@ export class Uploads {
 			this.phases.delete(job.id);
 			this.current.delete(job.id);
 		}
+	}
+
+	/** A cover upload not superseded answered: the cover, one undo step, while the page still shows the one it was
+	 * started from; another set meanwhile, here or by a peer, stays, and this tab says so. */
+	private landCover(job: Job, asset: UploadedAsset): void {
+		const model = job.ctx.model;
+		if (model.look().cover === job.was) job.ctx.undo.structural(null, () => model.setLook({ cover: asset.src }));
+		else toast(m.cover_upload_overtaken());
+		this.phases.delete(job.id);
+		this.current.delete(job.id);
 	}
 
 	/** The upload lands in a new block of `job.kind` right after its own block, at the same indent, one undo step. */

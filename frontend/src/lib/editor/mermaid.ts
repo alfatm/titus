@@ -165,12 +165,18 @@ export function svgDataUrl(svg: string): string {
 let forExport = new Map<string, Drawn | { error: string }>();
 
 /** Draw every code of `codes` in the light theme for an export, which then reads each with `exportDrawing`: the export
- * writes as a page does, without waiting. Replaces what the last export prepared. */
-export async function prepareDiagrams(codes: Iterable<string>): Promise<void> {
+ * writes as a page does, without waiting. `drawn` hears how many codes are drawn after each; `signal` aborted stops
+ * the run between two draws and throws its reason. Replaces what the last export prepared once every code is drawn. */
+export async function prepareDiagrams(
+	codes: Iterable<string>,
+	opts: { signal?: AbortSignal; drawn?(done: number): void } = {}
+): Promise<void> {
 	const next = new Map<string, Drawn | { error: string }>();
 	for (const code of codes) {
 		if (next.has(code)) continue;
-		next.set(code, await drawDiagram(code, false));
+		opts.signal?.throwIfAborted();
+		next.set(code, await drawDiagram(code, false, opts.signal));
+		opts.drawn?.(next.size);
 	}
 	forExport = next;
 }

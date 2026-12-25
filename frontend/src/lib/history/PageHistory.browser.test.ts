@@ -249,5 +249,14 @@ describe("the page's history entry points", () => {
 		expect(restore()?.disabled).toBe(true);
 		live.look = {};
 		await expect.poll(() => restore()?.disabled).toBe(false);
+
+		// Catches: a lock arriving while the question stands leaving it open until its confirm refuses.
+		const confirm = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-hist-confirm]');
+		await userEvent.click(restore()!);
+		await expect.poll(() => confirm() !== null).toBe(true);
+		toastStub.mockClear();
+		live.look = { locked: true };
+		await expect.poll(() => confirm()).toBeNull();
+		expect(toastStub.mock.calls.map((call) => call[0])).toEqual([m.history_restore_locked()]);
 	});
 });
