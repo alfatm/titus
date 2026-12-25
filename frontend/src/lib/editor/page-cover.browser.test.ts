@@ -40,13 +40,14 @@ vi.mock('#lib/ui/toast.svelte', async (original) => ({
 	...(await original<typeof import('#lib/ui/toast.svelte')>()),
 	toast: mocks.toast
 }));
-// The test's linked picture loads from the canvas; the broken one from an address nobody serves.
+// The test's linked picture loads from the canvas; the broken one is no picture at all, read without the
+// server, whose answer may come late when every project runs at once.
 vi.mock('./media/src', async (original) => {
 	const real = await original<typeof import('./media/src')>();
 	return {
 		...real,
 		mediaUrl: (src: string | undefined) =>
-			src === 'https://pics.test/tall.png' ? TALL : src === 'https://pics.test/broken.png' ? '/no-such-cover.png' : real.mediaUrl(src)
+			src === 'https://pics.test/tall.png' ? TALL : src === 'https://pics.test/broken.png' ? 'data:image/png;base64,AA' : real.mediaUrl(src)
 	};
 });
 
