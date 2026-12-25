@@ -217,6 +217,21 @@ describe('the popover of a date', () => {
 		expect(h.model.blocks()).toHaveLength(1);
 	});
 
+	it('never puts raw markup of a peer into the page with a change', async () => {
+		// Mutation caught: the stored text written into the live page as it is; a picture a peer's program stored past
+		// the sanitiser would load there and run its handler.
+		const h = await page(`a ${date('2026-12-26')} b`);
+		const text = (h.doc.getMap('blocks').get(h.a) as Y.Map<unknown>).get('html') as Y.Text;
+		text.insert(text.length, '<img src="data:," onerror="window.peerRan = true">');
+		const user = userEvent.setup();
+		await user.click(chips(h.txt(h.a))[0]);
+		await expect.poll(() => popover()).not.toBe(null);
+		await user.click(dayButton('2026-12-29'));
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${date('2026-12-29')} b`);
+		await new Promise((done) => setTimeout(done, 100));
+		expect(Reflect.get(window, 'peerRan')).toBe(undefined);
+	});
+
 	it("shows a peer's change of the date, and closes when a peer takes the date away", async () => {
 		// Mutation caught: the popover holding the date it opened on (a peer's change hidden, the next pick writing over
 		// it); a date gone leaving the popover writing into nothing.

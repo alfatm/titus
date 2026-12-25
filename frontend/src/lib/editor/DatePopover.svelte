@@ -23,6 +23,7 @@
 	import { textOffsetOfHtmlIndex } from './model/caret-map';
 	import type { TextDelta } from './model/caret-map';
 	import { DATE_OPEN, dateHtml, storedDates, validDate, withDate } from './model/date';
+	import { sanitizeInline } from './model/sanitize';
 
 	/** The date being edited; null while the popover hides. */
 	let req = $state<DateRequest | null>(null);
@@ -138,7 +139,7 @@
 		if (put === html.slice(span.start, span.end)) return;
 		const text = html.slice(0, span.start) + put + html.slice(span.end);
 		textStep(r.ctx, textOffsetOfHtmlIndex(html, span.start), () => {
-			r.ctx.el.innerHTML = text;
+			r.ctx.el.innerHTML = sanitizeInline(text); // the stored text may be a peer's own, past the sanitiser
 		});
 	}
 

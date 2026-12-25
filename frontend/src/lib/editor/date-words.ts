@@ -178,6 +178,13 @@ export function parseDate(query: string, now: Date, locale: string): string | un
 	return validDate(timed.time === undefined ? day : `${day}T${timed.time}`);
 }
 
+/** Whether `query` can only be meant as a date: it holds a digit, or is a relative day's or a weekday's whole name. The
+ * first letters of one (`th`) may as well begin a member's name. */
+export function plainlyDate(query: string): boolean {
+	const q = query.trim().toLowerCase();
+	return /\d/.test(q) || dayWords.some((one) => one.word === q) || weekdays.some((one) => one.long.includes(q));
+}
+
 /** Whether `query`, naming no date yet, may become one as it is typed on: digits and the marks between a date's
  * parts, a month's first letters, a date with a time half typed. */
 export function mayBeDate(query: string, now: Date, locale: string): boolean {

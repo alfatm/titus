@@ -4,8 +4,8 @@
 // `[[` (the second `[` right after a first one) or an `@` at the line's start or after whitespace opens it at once.
 // `[[` lists pages; `@` lists people first — at most 5 members, found as a comment's field finds them (`peopleFor`) —
 // then the dates Today, Tomorrow and Yesterday, then pages. A query that names a date (`date-words.ts`, read whatever
-// the app's language) puts that date first; one that may still become a date puts there a row saying to keep typing,
-// which does nothing, so the menu does not give up on it. The empty query lists the first members, the three days and
+// the app's language) lists that date, before the people once it can only be one (`plainlyDate`); one that may still
+// become a date lists a row saying to keep typing, which does nothing, so the menu does not give up on it. The empty query lists the first members, the three days and
 // the first pages of the tree, and every input refills it on the text from after the trigger to the caret. Both come through `nav.ops` (`page-ops.ts`): an editor with no `ops` offers no
 // mentions, one whose `ops` has no `people` lists none, and while a query holds no answer the menu lacks its rows
 // until `watchPages` notices one. A page's pick cuts the trigger and query and puts
@@ -32,7 +32,7 @@ import { caretRect } from './arrows';
 import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
-import { dateLabel, dateWhole, localDay, mayBeDate, parseDate } from './date-words';
+import { dateLabel, dateWhole, localDay, mayBeDate, parseDate, plainlyDate } from './date-words';
 import { dateText } from './model/date';
 import { unnestLink } from './link';
 import { nameOf, peopleFor } from './comment-mentions';
@@ -102,8 +102,8 @@ function dateRows(query: string, state: MentionMenuState): MenuEntry[] {
 }
 
 /** The entries for `query` (offidia's `linkItems`): after an `@`, the people section and at most 5 members (found as a
- * comment's field finds them, `peopleFor`), and the dates section (`dateRows`), first when the query names a date or
- * may become one, after the people otherwise; then the page section and at most 8 pages — exact title,
+ * comment's field finds them, `peopleFor`), and the dates section (`dateRows`), first when the query can only be
+ * a date (`plainlyDate`), after the people otherwise; then the page section and at most 8 pages — exact title,
  * then prefix, then contains, ties keeping the tree's order; an empty query lists the first ones. A section without
  * rows is left out, unless none has any: then the page section alone, and the kit's *No results* line under it. */
 function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
@@ -120,7 +120,8 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 	const entries: MenuEntry[] = [];
 	const days = state.at ? dateRows(query, state) : [];
 	const dates: MenuEntry[] = days.length === 0 ? [] : [{ section: m.mention_dates() }, ...days];
-	if (q !== '') entries.push(...dates);
+	const datesFirst = plainlyDate(q);
+	if (datesFirst) entries.push(...dates);
 	if (members.length > 0) {
 		entries.push({ section: m.mention_people() });
 		for (const person of members) {
@@ -131,7 +132,7 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 			});
 		}
 	}
-	if (q === '') entries.push(...dates);
+	if (!datesFirst) entries.push(...dates);
 	if (found.length > 0 || (members.length === 0 && dates.length === 0)) {
 		entries.push({ section: m.mention_section() });
 		for (const { page } of found) {

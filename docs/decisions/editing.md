@@ -864,7 +864,7 @@ that date in one fixed form, `2026-12-26` or `2026-12-26 15:00`; the editor draw
 | What the member does | What happens |
 |---|---|
 | Types `@` | after the people, *Today*, *Tomorrow* and *Yesterday*, each with its full date; then the pages |
-| Types `@` and a date: `tomorrow`, `завтра`, `fri`, `пт`, `25.12`, `25 дек`, `Dec 25`, `12/25`, `2026-12-25`, followed or not by `15:00`, `в 15:00`, `at 3pm` | that date first, read in either language whatever the app speaks; a date half typed shows *Keep typing the date…* and keeps the menu open; no year means this year, or the next when the day is more than 90 days gone |
+| Types `@` and a date: `tomorrow`, `завтра`, `fri`, `пт`, `25.12`, `25 дек`, `Dec 25`, `12/25`, `2026-12-25`, followed or not by `15:00`, `в 15:00`, `at 3pm` | that date, before the people once it holds a digit or a day's whole name and after them until then (`@th` is Thomas before Thursday), read in either language whatever the app speaks; a date half typed shows *Keep typing the date…* and keeps the menu open; no year means this year, or the next when the day is more than 90 days gone |
 | *Date* in the slash menu | today's date, its popover open |
 | Picks a date | the date and one space at the caret, one undo step |
 | Reads a date | `@` and the day in their words: *Today*, *Tomorrow*, *Yesterday*, else the day and month, the year only when not this one; the time as their language writes it; the whole date with its weekday as the title; the words follow a day that changes, writing nothing |

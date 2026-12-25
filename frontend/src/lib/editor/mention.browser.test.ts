@@ -662,6 +662,27 @@ describe('dates after an @ (D-044)', () => {
 		await expect.poll(() => h.model.block(h.a)?.html).toBe('@tom');
 	});
 
+	it('a member found by the first letters of a day stands before that day, and after it once the day is typed whole', async () => {
+		// Mutation caught: any day the letters may begin listed first (Enter after `@th` would write Thursday for Thomas);
+		// a day typed whole, or a date in digits, left behind the people.
+		const people: MentionPerson[] = [
+			{ id: P, name: 'Thomas', email: null },
+			{ id: '44444444-4444-4444-8444-444444444444', name: 'Tomorrow Ann', email: null }
+		];
+		const { ops } = mentionOps(
+			() => [],
+			() => people
+		);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@th');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Thomas', 'December 31']);
+		await user.keyboard('{Backspace}omorrow');
+		await expect.poll(rowLabels).toEqual(['Tomorrow', 'Tomorrow Ann']);
+	});
+
 	it('a date half typed holds a disabled row that keeps the menu open, until the date reads whole', async () => {
 		// Mutation caught: a half typed date counted as a miss (the menu closing on its third letter); the waiting row
 		// pickable; a date with its time not read.
