@@ -940,5 +940,42 @@ describe('the slash menu', () => {
 			await vi.waitFor(() => expect(second.ed.model.block(second.a)?.type).toBe('pdf'));
 			expect(pickMock).toHaveBeenLastCalledWith('application/pdf,.pdf');
 		});
+
+		it('/bookm Enter asks for the address under the block; Enter makes the bookmark, one undo brings `/bookm` back', async () => {
+			// Mutation caught: the row wired to a file picker, or a bookmark placed before an address is given (an empty
+			// block left behind); a text that is no address made into one; the cut and the bookmark as two steps.
+			const { ed, user, a } = await emptyP();
+			await user.keyboard('/bookm');
+			await opened();
+			await user.keyboard('{Enter}');
+			await expect.poll(() => document.activeElement?.classList.contains('menu-filter')).toBe(true);
+			expect(pickMock).not.toHaveBeenCalled();
+			expect(ed.model.block(a)?.type).toBe('p');
+			await user.keyboard('not an address{Enter}');
+			expect(ed.model.block(a)?.type).toBe('p');
+			const field = document.querySelector<HTMLInputElement>('.menu-filter');
+			if (field !== null) field.value = '';
+			await user.keyboard('https://example.com/a{Enter}');
+			await vi.waitFor(() => expect(ed.model.block(a)).toMatchObject({ type: 'bookmark', src: 'https://example.com/a' }));
+			ed.undo.undo();
+			await vi.waitFor(() => {
+				expect(ed.model.block(a)?.type).toBe('p');
+				expect(ed.txt(a).textContent).toBe('/bookm');
+			});
+		});
+
+		it('/embed Enter, then Escape: the field goes, nothing is placed and `/embed` stands with the caret after it', async () => {
+			// Mutation caught: an empty embed left behind by a closed field (as a closed picker leaves a file block), or
+			// the `/query` cut with nothing in its place.
+			const { ed, user, a } = await emptyP();
+			await user.keyboard('/embed');
+			await opened();
+			await user.keyboard('{Enter}');
+			await expect.poll(() => document.querySelector('.menu-filter') !== null).toBe(true);
+			await user.keyboard('{Escape}');
+			await expect.poll(() => document.querySelector('.menu-filter') === null).toBe(true);
+			expect(shape(ed.model)).toEqual([['p', '/embed', 0]]);
+			await vi.waitFor(() => expect(caretState()).toEqual([a, 6]));
+		});
 	});
 });

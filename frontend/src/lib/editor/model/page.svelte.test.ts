@@ -1441,3 +1441,52 @@ describe('showAs', () => {
 		expect(model.showAs(video, 'file')).toBe(false);
 	});
 });
+
+describe('fillPreview and turnLink', () => {
+	const url = 'https://example.com/a';
+	const thumb = 'asset:' + 'e'.repeat(64);
+	const icon = 'asset:' + 'f'.repeat(64);
+
+	it('fills only the empty fields of a bookmark of the same address, as no undo step', () => {
+		// Mutations caught: a member's own title overwritten by the server's; the answer for an old address written
+		// after the address changed; the fill tracked by undo (Ctrl+Z would take back the page's title, not the
+		// member's edit); a picture that is no upload stored.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'bookmark', indent: 0, src: url, name: 'Mine' }]);
+		const undo = new PageUndo(model);
+		const origins: unknown[] = [];
+		doc.on('afterTransaction', (txn: Y.Transaction) => origins.push(txn.origin));
+		expect(model.fillPreview(id, url, { name: 'Theirs', desc: 'About', thumb, icon })).toBe(true);
+		expect(origins).toEqual([UPLOADED]);
+		expect(model.block(id)).toMatchObject({ name: 'Mine', desc: 'About', thumb, icon });
+		expect(undo.canUndo()).toBe(false);
+		expect(model.fillPreview(id, 'https://example.com/b', { name: 'x' })).toBe(false);
+		const [bare] = model.insert({}, [{ type: 'bookmark', indent: 0, src: url }]);
+		expect(model.fillPreview(bare, url, { thumb: 'https://x.y/p.png', icon: 'data:image/png;base64,AA' })).toBe(false);
+		expect(model.block(bare)?.thumb).toBeUndefined();
+		const [embed] = model.insert({}, [{ type: 'embed', indent: 0, src: url }]);
+		expect(model.fillPreview(embed, url, { name: 'x' })).toBe(false);
+		undo.destroy();
+	});
+
+	it('turns a bookmark into an embed and back in one write, the address and caption kept, the card fields dropped', () => {
+		// Mutations caught: `turnLink` going through `convert` (the address dropped); a bookmark's picture or an
+		// embed's height kept on the other kind; a paragraph turned into either.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'bookmark', indent: 0, html: 'see', src: url, name: 'T', desc: 'D', thumb, icon }]);
+		let writes = 0;
+		doc.on('afterTransaction', () => writes++);
+		expect(model.turnLink(id, 'embed')).toBe(true);
+		expect(writes).toBe(1);
+		const embed = model.block(id);
+		expect(embed).toMatchObject({ type: 'embed', src: url, html: 'see' });
+		expect([embed?.name, embed?.desc, embed?.thumb, embed?.icon]).toEqual([undefined, undefined, undefined, undefined]);
+		model.set(id, { height: 700 });
+		expect(model.turnLink(id, 'bookmark')).toBe(true);
+		expect(model.block(id)).toMatchObject({ type: 'bookmark', src: url });
+		expect(model.block(id)?.height).toBeUndefined();
+		expect(model.turnLink(id, 'bookmark')).toBe(false);
+		const [para] = model.insert({}, [p('x')]);
+		expect(model.turnLink(para, 'embed')).toBe(false);
+	});
+});

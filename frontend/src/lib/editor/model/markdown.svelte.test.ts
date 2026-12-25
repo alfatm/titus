@@ -291,15 +291,30 @@ describe('what a picture, a file or a title says beside its address, as Markdown
 		expect(blocksToMarkdown([{ ...picture, html: '' }], 'Untitled', () => null, links)).toBe('![p.png](https://x.y/p.png)');
 	});
 
-	it('an equation writes its TeX between `$$` lines, and the media and the web\'s cards are written as a file is', () => {
-		// Catches: an equation written as an empty paragraph or with its TeX escaped as Markdown; a video, an audio, a
-		// PDF, a bookmark or an embed falling to a paragraph that loses its address.
+	it('an equation writes its TeX between `$$` lines, and the media are written as a file is', () => {
+		// Catches: an equation written as an empty paragraph or with its TeX escaped as Markdown; a video, an audio or a
+		// PDF falling to a paragraph that loses its address.
 		const equation: BlockView = { id: 'eq', type: 'equation', pos: 'a', indent: 0, text: 'x_1^2 *y*' };
 		expect(blocksToMarkdown([equation], 'Untitled', () => null, links)).toBe('$$\nx_1^2 *y*\n$$');
-		for (const type of ['video', 'audio', 'pdf', 'bookmark', 'embed'] as const) {
+		for (const type of ['video', 'audio', 'pdf'] as const) {
 			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
 			expect(blocksToMarkdown([card], 'Untitled', () => null, links)).toBe('[f](https://x.y/f)\n\nc');
 		}
+	});
+
+	it('a bookmark is its title linked and its description quoted, its picture where shown; an embed its address (D-043)', () => {
+		// Catches: a bookmark's description lost or left breaking the line; its title written raw (a `]` ending the
+		// link); an embed written as a file under a name it has none of; the picture of a lone file written at the
+		// workspace's address.
+		const bookmark: BlockView = { id: 'b', type: 'bookmark', pos: 'a', indent: 0, src: 'https://x.y/f', name: 'a]b', desc: 'One\ntwo', html: 'c' };
+		expect(blocksToMarkdown([bookmark], 'Untitled', () => null, links)).toBe('[a\\]b](https://x.y/f)\n\n> One two\n\nc');
+		const shown = { ...links, file: () => 'files/p.png', shows: () => true };
+		expect(blocksToMarkdown([{ ...bookmark, desc: undefined, html: '', thumb: 'asset:' + 'a'.repeat(64) }], 'Untitled', () => null, shown)).toBe(
+			'[a\\]b](https://x.y/f)\n\n![](files/p.png)'
+		);
+		const embed: BlockView = { id: 'e', type: 'embed', pos: 'a', indent: 0, src: 'https://x.y/f', html: '' };
+		expect(blocksToMarkdown([embed], 'Untitled', () => null, links)).toBe('[https://x.y/f](https://x.y/f)');
+		expect(blocksToMarkdown([{ ...embed, src: 'javascript:x' }], 'Untitled', () => null, links)).toBe('');
 	});
 
 	it('brackets and stars in a title or a file’s name are escaped', () => {

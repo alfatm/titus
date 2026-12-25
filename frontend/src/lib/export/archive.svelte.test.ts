@@ -566,3 +566,26 @@ describe('the players in the archive (D-041)', () => {
 		expect(archiveLinks(ORIGIN, b!, placed, fetched, 'Picture').carried?.(`asset:${A1}`)).toBe(false);
 	});
 });
+
+describe('a bookmark in the archive (D-043)', () => {
+	it("packs a bookmark's uploaded picture and icon, never its address, and nothing of an embed", () => {
+		// Catches: the bookmark left out (its card exported with pictures at the workspace's address); its web address
+		// fetched as a file; an icon that is no upload (a peer's `data:`) packed though the card never shows it.
+		const bookmark = (fields: Partial<BlockView>): BlockView => ({ id: 'b', type: 'bookmark', pos: 'a', indent: 0, src: 'https://x.y/', ...fields });
+		const pages: ReadPage[] = [
+			{
+				id: 'P1',
+				title: 'P1',
+				blocks: [
+					bookmark({ thumb: `asset:${A1}`, icon: `asset:${A2}` }),
+					bookmark({ id: 'c', icon: 'data:image/png;base64,AA' }),
+					{ id: 'e', type: 'embed', pos: 'b', indent: 0, src: 'https://x.y/' }
+				]
+			}
+		];
+		expect(wantedFiles(pages)).toEqual([
+			{ src: `asset:${A1}`, pageId: 'P1' },
+			{ src: `asset:${A2}`, pageId: 'P1' }
+		]);
+	});
+});

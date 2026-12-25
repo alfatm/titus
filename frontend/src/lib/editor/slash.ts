@@ -17,12 +17,12 @@
 // by how well they match, the owner's choice over offidia's fixed order (as Outline and AFFiNE rank theirs),
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
-// the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF), the page rows
-// (sub-page and page link), the table (D-031), the table of contents, the breadcrumb and an equation inside the text
-// are in. The rows left out come from the lanes that bring them: bookmark, embed, columns, block equations, templates,
-// button, synced block and the databases wait for after the first version.
+// the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF, web bookmark,
+// embed), the page rows (sub-page and page link), the table (D-031), the table of contents, the breadcrumb and an
+// equation inside the text are in. The rows left out come from the lanes that bring them: columns, block equations,
+// templates, button, synced block and the databases wait for after the first version.
 
-import { FilePlus, FileSymlink, FileText, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
+import { Bookmark, FilePlus, FileSymlink, FileText, Globe, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
 import type { LucideIcon } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
@@ -40,6 +40,7 @@ import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import { ACCEPT } from './media/files';
 import type { MediaKind } from './media/files';
+import { openLinkField } from './media/link-place';
 import { pickFile } from './media/pick';
 import { uploadAsset } from './media/upload';
 import { uploads } from './media/uploads.svelte';
@@ -49,6 +50,9 @@ import { openPageLink, subPageAt } from './page-block';
 import { cellKey } from './table-cell';
 
 export type { SlashKind } from './kinds';
+
+/** A row of *Media*: a file kind, opening its picker, or a web address's, opening the address field (D-043). */
+export type SlashMedia = MediaKind | 'bookmark' | 'embed';
 
 /** The block actions the slash menu offers (owner C6 b). */
 export type SlashAction = 'duplicate' | 'delete' | 'moveto' | 'turn';
@@ -141,7 +145,7 @@ export function slashEntries(
 	paint: (color: string) => void,
 	act: (action: SlashAction) => void,
 	moves = false,
-	media?: (kind: MediaKind) => void,
+	media?: (kind: SlashMedia) => void,
 	pages?: (row: 'subpage' | 'link') => void
 ): MenuEntry[] {
 	const [basic, advanced] = blockSections(pick);
@@ -284,10 +288,10 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 	];
 }
 
-/** The *Media* section: offidia's rows 15 and 17-20 (bookmark and embed come with their lanes), each opening the
- * system's picker at once, offering the files of its kind. */
-function mediaSection(media: (kind: MediaKind) => void): SlashSection {
-	const row = (kind: MediaKind, label: () => string, hint: () => string, icon: LucideIcon, keywords: string): SlashRow => ({
+/** The *Media* section: offidia's rows 15-20, each file row opening the system's picker at once, offering the files of
+ * its kind; *Web bookmark* and *Embed* asking for the address in a field under the block (D-043). */
+function mediaSection(media: (kind: SlashMedia) => void): SlashSection {
+	const row = (kind: SlashMedia, label: () => string, hint: () => string, icon: LucideIcon, keywords: string): SlashRow => ({
 		item: { label: label(), hint: hint(), icon, action: () => media(kind) },
 		words: [...keywords.split(' '), kind]
 	});
@@ -298,7 +302,15 @@ function mediaSection(media: (kind: MediaKind) => void): SlashSection {
 			row('video', m.slash_video, m.slash_video_hint, Video, 'video movie mp4 видео ролик фильм'),
 			row('audio', m.slash_audio, m.slash_audio_hint, Music, 'audio sound music mp3 аудио звук музыка запись'),
 			row('file', m.slash_file, m.slash_file_hint, Paperclip, 'file attachment upload document файл вложение документ'),
-			row('pdf', m.slash_pdf, m.slash_pdf_hint, FileText, 'pdf document документ пдф')
+			row('pdf', m.slash_pdf, m.slash_pdf_hint, FileText, 'pdf document документ пдф'),
+			row('bookmark', m.slash_bookmark, m.slash_bookmark_hint, Bookmark, 'bookmark web link url card закладка ссылка сайт карточка'),
+			row(
+				'embed',
+				m.slash_embed,
+				m.slash_embed_hint,
+				Globe,
+				'embed iframe youtube vimeo figma map maps rutube vk встроить вставить фрейм карта плеер ютуб'
+			)
 		]
 	};
 }
@@ -413,9 +425,13 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 /** offidia's `applySlash` (ui-slash.js:112-118) for the *Media* rows: cut `/query` and place the media block —
  * the empty one converted, else a fresh one after it — as one step, then the picker opens at once and the file
  * it brings uploads into that block. A closed picker leaves the empty block, which offers to add one (Notion
- * leaves it too). */
-function applyMedia(kind: MediaKind, state: SlashState): void {
+ * leaves it too). *Web bookmark* and *Embed* open the address field instead, and place nothing until it answers. */
+function applyMedia(kind: SlashMedia, state: SlashState): void {
 	state.picked = true;
+	if (kind === 'bookmark' || kind === 'embed') {
+		openLinkField(state.assist, state.start, state.query, kind);
+		return;
+	}
 	const { model, undo, id, el } = state.assist;
 	const view = model.block(id);
 	if (view === undefined || !el.isConnected) return;

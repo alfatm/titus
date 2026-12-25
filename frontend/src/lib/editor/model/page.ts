@@ -707,6 +707,46 @@ export class PageModel {
 		return written;
 	}
 
+	/** Fills bookmark `id` with what the server read of its page (D-042, D-043), in one transaction with the `UPLOADED`
+	 * origin, which no undo tracks: the bookmark's making was the step. Only while the block is a live bookmark whose
+	 * `src` is still `src`, and only the fields still empty: the title (`name`), `desc`, and the picture and icon, each
+	 * written only when it is an uploaded file's address. Answers whether it wrote anything. */
+	fillPreview(id: string, src: string, fields: { name?: string; desc?: string; thumb?: string; icon?: string }): boolean {
+		let written = false;
+		this.doc.transact(() => {
+			const m = this.live(id);
+			if (m === undefined || blockType(m) !== 'bookmark' || m.get('src') !== src) return;
+			const put = (key: 'name' | 'desc' | 'thumb' | 'icon', value: string | undefined): void => {
+				if (value === undefined || value === '' || strField(m, key) !== undefined) return;
+				m.set(key, value);
+				written = true;
+			};
+			put('name', fields.name);
+			put('desc', fields.desc?.slice(0, BLOCK_DESC_MAX));
+			put('thumb', assetIdOf(fields.thumb) === undefined ? undefined : fields.thumb);
+			put('icon', assetIdOf(fields.icon) === undefined ? undefined : fields.icon);
+		}, UPLOADED);
+		return written;
+	}
+
+	/** Turns a bookmark into an embed or an embed into a bookmark (D-043): the type changes in one transaction, the
+	 * address and the caption stay; a bookmark's title, description, picture and icon go with it, as an embed's
+	 * height goes with the embed. Answers whether it wrote: false for a block that is not live, is neither, or already
+	 * has `type`. */
+	turnLink(id: string, type: 'bookmark' | 'embed'): boolean {
+		let written = false;
+		this.doc.transact(() => {
+			const m = this.live(id);
+			if (m === undefined) return;
+			const from = blockType(m);
+			if ((from !== 'bookmark' && from !== 'embed') || from === type) return;
+			m.set('type', type);
+			for (const key of ['name', 'desc', 'thumb', 'icon', 'height']) m.delete(key);
+			written = true;
+		}, LOCAL);
+		return written;
+	}
+
 	/** Whether the block may be indented (`delta` 1) or outdented (-1), offidia's `canShift`
 	 * (edit-block-ops.js:41-52) without columns: indent only to at most the previous block's depth plus one,
 	 * at most `MAX_INDENT`; outdent only while indented. */

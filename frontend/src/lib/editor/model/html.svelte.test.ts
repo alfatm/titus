@@ -118,12 +118,12 @@ describe('what an exported block says beside its text, as HTML', () => {
 		expect(blocksToHtml([{ ...picture, html: '<br>' }], 'Untitled', () => null, links)).toBe(img);
 	});
 
-	it('an equation writes its TeX, and the media and the web\'s cards are written as a file is, caption and all', () => {
+	it('an equation writes its TeX, and the media are written as a file is, caption and all', () => {
 		// Catches: an equation written as an empty paragraph (its text is under `text`, not `html`) or unescaped; a
-		// video, an audio, a PDF, a bookmark or an embed falling to a paragraph that loses its address.
+		// video, an audio or a PDF falling to a paragraph that loses its address.
 		const equation: BlockView = { id: 'eq', type: 'equation', pos: 'a', indent: 0, text: 'a<b' };
 		expect(blocksToHtml([equation], 'Untitled', () => null, links)).toBe('<p>a&lt;b</p>');
-		for (const type of ['video', 'audio', 'pdf', 'bookmark', 'embed'] as const) {
+		for (const type of ['video', 'audio', 'pdf'] as const) {
 			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
 			expect(blocksToHtml([card], 'Untitled', () => null, links)).toBe('<a href="https://x.y/f">f</a><p>c</p>');
 		}
@@ -429,6 +429,42 @@ describe('comment marks in the export', () => {
 		expect(out).toContain('<p><span class="tex-source">\\frac{&lt;</span></p>');
 		expect(out).not.toContain('data-tex');
 		expect(blocksToHtml(blocks.slice(0, 1), 'Untitled', () => null)).toBe(`<p>a ${eq('x^2')} b</p>`);
+	});
+});
+
+describe('a bookmark and an embed as HTML (D-043)', () => {
+	it('a link to the address under the title, the description after a break; an embed its address; the caption after', () => {
+		// Catches: a bookmark written as a file (its title as a download's name, its description lost); an embed's
+		// frame written into the file (another site's page running where the export is read); an address that is no
+		// web address written as a link.
+		const links = workspaceLinks('https://titus.example', 'Picture');
+		const bookmark: BlockView = { id: 'b', type: 'bookmark', pos: 'a', indent: 0, src: 'https://x.y/a?b=1&c', name: 'A <page>', desc: 'About', html: 'c' };
+		expect(blocksToHtml([bookmark], 'Untitled', () => null, links)).toBe(
+			'<p><a href="https://x.y/a?b=1&amp;c">A &lt;page&gt;</a><br>About</p><p>c</p>'
+		);
+		const embed: BlockView = { id: 'e', type: 'embed', pos: 'a', indent: 0, src: 'https://youtu.be/x', html: '' };
+		expect(blocksToHtml([embed], 'Untitled', () => null, links)).toBe('<p><a href="https://youtu.be/x">https://youtu.be/x</a></p>');
+		expect(blocksToHtml([{ ...embed, src: 'javascript:alert(1)' }], 'Untitled', () => null, links)).toBe('');
+	});
+
+	it('a bookmark\'s icon and picture are drawn where the export shows them, from the files it carries', () => {
+		// Catches: the uploads written at the workspace's address in a file read outside the app (broken pictures that
+		// tell the install who reads); the archive's copies of them left unused.
+		const carried = new Set(['asset:' + 'a'.repeat(64), 'asset:' + 'b'.repeat(64)]);
+		const links = {
+			...workspaceLinks('https://titus.example', 'Picture'),
+			file: (src: string) => (carried.has(src) ? `files/${src.slice(6, 9)}.png` : null),
+			shows: (src: string) => carried.has(src)
+		};
+		const bookmark: BlockView = {
+			id: 'b', type: 'bookmark', pos: 'a', indent: 0, src: 'https://x.y/', name: 'X',
+			thumb: 'asset:' + 'a'.repeat(64), icon: 'asset:' + 'b'.repeat(64)
+		};
+		expect(blocksToHtml([bookmark], 'Untitled', () => null, links)).toBe(
+			'<p><img src="files/bbb.png" alt="" width="16" height="16"> <a href="https://x.y/">X</a></p><p><img src="files/aaa.png" alt=""></p>'
+		);
+		const alone = workspaceLinks('https://titus.example', 'Picture');
+		expect(blocksToHtml([bookmark], 'Untitled', () => null, alone)).toBe('<p><a href="https://x.y/">X</a></p>');
 	});
 });
 

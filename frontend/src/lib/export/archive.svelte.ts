@@ -149,8 +149,8 @@ function carried(src: string): boolean {
 /** The block types whose file the archive packs: a picture, a file, and the three players (D-041). */
 const PACKED: ReadonlySet<string> = new Set(['image', 'file', 'video', 'audio', 'pdf']);
 
-/** The files the pages point at, each once per page: an uploaded cover (D-039) first, then in block order; `http(s)`
- * and refused `src`s are not wanted. */
+/** The files the pages point at, each once per page: an uploaded cover (D-039) first, then in block order, a
+ * bookmark's uploaded picture and icon among them (D-043); `http(s)` and refused `src`s are not wanted. */
 export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
 	const wanted: Wanted[] = [];
 	for (const page of pages) {
@@ -161,11 +161,16 @@ export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
 			wanted.push({ src: cover, pageId: page.id });
 		}
 		for (const block of page.blocks) {
-			if (!PACKED.has(block.type)) continue;
-			const src = block.src ?? '';
-			if (seen.has(src) || !carried(src)) continue;
-			seen.add(src);
-			wanted.push({ src, pageId: page.id });
+			// a bookmark's picture and icon are uploads too, shown only as such (D-043); its address is no file
+			const bookmark = block.type === 'bookmark';
+			const srcs = bookmark ? [block.thumb, block.icon] : PACKED.has(block.type) ? [block.src] : [];
+			for (const one of srcs) {
+				const src = one ?? '';
+				const packed = bookmark ? assetIdOf(src) !== undefined : carried(src);
+				if (seen.has(src) || !packed) continue;
+				seen.add(src);
+				wanted.push({ src, pageId: page.id });
+			}
 		}
 	}
 	return wanted;

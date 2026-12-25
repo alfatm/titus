@@ -12,6 +12,8 @@ export interface FilterMenuOptions {
 	placeholder: string;
 	/** The input's accessible name. */
 	label: string;
+	/** The text the input opens with, selected; absent: empty. */
+	value?: string;
 	/** The menu's entries for the typed text (`''` at open). */
 	entries: (query: string) => MenuEntry[];
 	/** A keydown in the input that closes the menu: the chord that opened it. */
@@ -28,13 +30,14 @@ export function openFilterMenu(options: FilterMenuOptions): void {
 	input.setAttribute('aria-label', options.label);
 	input.spellcheck = false;
 	input.autocomplete = 'off';
+	input.value = options.value ?? '';
 	// offidia ui-block-command.js:41-42: under the box, clamped so the 240px bar and the input's row
 	// always stand whole in the window.
 	input.style.left = `${Math.max(8, Math.min(options.under.left, window.innerWidth - 256))}px`;
 	input.style.top = `${Math.max(8, Math.min(options.under.bottom + 4, window.innerHeight - 48))}px`;
 	document.body.append(input);
 	let open = true;
-	openMenu(input, options.entries(''), {
+	openMenu(input, options.entries(input.value), {
 		keyboard: true,
 		onClose: () => {
 			open = false;
@@ -66,4 +69,5 @@ export function openFilterMenu(options: FilterMenuOptions): void {
 		}, 0);
 	});
 	input.focus({ preventScroll: true });
+	input.select();
 }
