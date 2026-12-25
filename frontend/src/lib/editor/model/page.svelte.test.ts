@@ -1026,6 +1026,98 @@ describe('look', () => {
 	});
 });
 
+describe('the cover', () => {
+	const ASSET = `asset:${'a'.repeat(64)}`;
+
+	it('stores a cover and its position under offidia\'s names, the middle and a preset\'s position as absent', () => {
+		// the mutation: the position written at 50 or beside a preset, or the cover under another name than offidia's
+		const { doc, model } = freshPage();
+		const page = doc.getMap('page');
+		model.setLook({ cover: 'preset:ocean', coverPos: 20 });
+		expect(page.toJSON()).toEqual({ cover: 'preset:ocean' });
+		model.setLook({ cover: ASSET, coverPos: 20 });
+		expect(page.toJSON()).toEqual({ cover: ASSET, coverPos: 20 });
+		expect(model.look()).toEqual({ cover: ASSET, coverPos: 20 });
+		model.setLook({ coverPos: 50 });
+		expect(page.toJSON()).toEqual({ cover: ASSET });
+		model.setLook({ coverPos: 140.6 });
+		expect(page.toJSON()).toEqual({ cover: ASSET, coverPos: 100 });
+	});
+
+	it('drops the position with a new cover and with none', () => {
+		// the mutation: a new picture standing where the old one was moved to, or the position left behind by Remove
+		const { doc, model } = freshPage();
+		const page = doc.getMap('page');
+		model.setLook({ cover: ASSET });
+		model.setLook({ coverPos: 10 });
+		model.setLook({ cover: 'https://pics.test/a.jpg' });
+		expect(page.toJSON()).toEqual({ cover: 'https://pics.test/a.jpg' });
+		model.setLook({ coverPos: 70 });
+		model.setLook({ cover: null });
+		expect(page.toJSON()).toEqual({});
+		expect(model.look()).toEqual({});
+	});
+
+	it('reads a peer\'s cover of another scheme, an unknown or inherited name or another type as none', () => {
+		// the mutation: any string taken as a cover (an `http:` or `javascript:` address reaching the `src`), a name
+		// looked up on the prototype chain, or a position read beside a preset or out of range
+		const { doc, model } = freshPage();
+		const page = doc.getMap('page');
+		for (const value of ['http://pics.test/a.jpg', 'javascript:alert(1)', 'preset:magenta', 'preset:constructor', 'asset:12', 'data:image/png;base64,AA', 7]) {
+			doc.transact(() => page.set('cover', value), REMOTE);
+			expect(model.look()).toEqual({});
+		}
+		doc.transact(() => {
+			page.set('cover', 'preset:sky');
+			page.set('coverPos', 10);
+		}, REMOTE);
+		expect(model.look()).toEqual({ cover: 'preset:sky' });
+		doc.transact(() => {
+			page.set('cover', ASSET);
+			page.set('coverPos', 'top');
+		}, REMOTE);
+		expect(model.look()).toEqual({ cover: ASSET });
+		doc.transact(() => page.set('coverPos', -12.4), REMOTE);
+		expect(model.look()).toEqual({ cover: ASSET, coverPos: 0 });
+	});
+
+	it('writes nothing for a cover it refuses or for the one already had', () => {
+		// the mutation: an unchecked value stored (a peer would read it as none, this tab as a cover), or an empty write
+		const { doc, model } = freshPage();
+		model.setLook({ cover: 'preset:mint' });
+		let updates = 0;
+		doc.on('update', () => {
+			updates++;
+		});
+		model.setLook({ cover: 'http://pics.test/a.jpg' });
+		model.setLook({ cover: 'preset:mint' });
+		model.setLook({ coverPos: 30 });
+		expect(updates).toBe(0);
+		expect(doc.getMap('page').toJSON()).toEqual({ cover: 'preset:mint' });
+	});
+
+	it('makes each cover change one undo step, and observeLook reports it', () => {
+		// the mutation: the cover outside the undo's scope, two acts merged into one step, or the cover keys missing from
+		// the look's filter (the head never redrawn on a peer's cover)
+		const { doc, model } = freshPage();
+		const undo = new PageUndo(model);
+		let calls = 0;
+		const off = model.observeLook(() => {
+			calls += 1;
+		});
+		model.setLook({ cover: ASSET });
+		model.setLook({ coverPos: 80 });
+		expect(calls).toBe(2);
+		undo.undo();
+		expect(model.look()).toEqual({ cover: ASSET });
+		undo.undo();
+		expect(model.look()).toEqual({});
+		doc.transact(() => doc.getMap('page').set('cover', 'preset:dusk'), REMOTE);
+		expect(calls).toBe(5);
+		off();
+	});
+});
+
 describe('blockData', () => {
 	it('takes the block with its whole subtree, rebases the depths, reads the stored text and the view’s fields, takes an id inside another’s subtree once, and nothing for an absent id', () => {
 		// Mutations caught: the subtree missed; the depths not rebased; a head counted twice;

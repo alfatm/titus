@@ -280,7 +280,7 @@ sections 1.1 to 1.11 unless noted.
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Cover | view-page-look.js:154-340 | Gallery of colours and gradients, upload (scaled, embedded), link; random cover; reposition by dragging (`coverPos`); remove; fold/unfold animation. | uploads | missing [unlisted] | yes |
+| Cover | view-page-look.js:154-340 | Gallery of colours and gradients, upload (scaled, embedded), link; random cover; reposition by dragging (`coverPos`); remove; fold/unfold animation. | uploads | done (D-039): the upload is an asset, not scaled; a link takes `https` only | yes |
 | Page font | view-page-look.js:7, 392-405 | Default, serif or mono per page. | none | done (D-039) | yes |
 | Small text, full width | view-page-look.js:392-405 | Per-page toggles. | none | done (D-039) | yes |
 | Page lock | view-page-look.js:28-48 | "Prevent accidental edits"; locked pages refuse typing, buttons and drops until unlocked. | none (a page field) | done: a soft guard, anyone may unlock (D-039) | yes |

@@ -187,7 +187,7 @@ export class Uploads {
 }
 
 /** Why the upload failed, in words: the refusal's code, or no answer at all, or nothing known. */
-async function reasonOf(error: unknown): Promise<string> {
+export async function reasonOf(error: unknown): Promise<string> {
 	if (error instanceof RpcError) {
 		const tooLarge = error.is('asset_too_large');
 		if (tooLarge) {

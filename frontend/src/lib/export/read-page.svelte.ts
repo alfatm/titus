@@ -14,7 +14,7 @@ export interface ReadPage {
 	id: string;
 	title: string;
 	blocks: BlockView[];
-	/** Its font and small text, which the HTML and the PDF draw (D-039); absent: the default. */
+	/** Its font, small text and cover, which the HTML and the PDF draw (D-039); absent: the default. */
 	look?: PageLook;
 }
 
