@@ -61,7 +61,7 @@
 	import { playRows, snapshotRows } from './motion';
 	import type { PageTitleOf } from './model/markdown';
 	import type { BlockData, PageModel } from './model/page';
-	import type { PageOps } from './page-ops';
+	import type { BlockRefSource, PageOps } from './page-ops';
 	import { markdownToBlocks, mdLineBlock, mdSplits } from './paste-markdown';
 	import { clipTooLarge, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { readPaste } from './paste-html';
@@ -90,6 +90,7 @@
 		tables,
 		headTools,
 		headEnd,
+		blockRefs,
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -110,6 +111,8 @@
 		headTools?: Snippet;
 		/** What stands at the end of the page head, under the title and the last-edited line (the backlinks list). */
 		headEnd?: Snippet;
+		/** The blocks of other pages linking to each block of this one, by block id (the live page only; D-034). */
+		blockRefs?: ReadonlyMap<string, readonly BlockRefSource[]>;
 	} =
 		$props();
 
@@ -790,7 +793,7 @@
 			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
 		{#each rows as row (row.view.id)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} />
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} />
 		{/each}
 	</div>
 	{#if !readonly}

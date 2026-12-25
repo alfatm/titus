@@ -244,6 +244,8 @@
 	"page_icon_change": "Сменить иконку",
 	"backlinks_count": "Обратные ссылки: {count}",
 	"backlinks_title": "Страницы со ссылкой на эту",
+	"block_refs_title": "Ссылок на этот блок: {count}",
+	"block_refs_list": "Блоки со ссылкой сюда",
 	"emoji_remove": "Убрать",
 
 	"emoji_search_placeholder": "Поиск (например, book, heart, rocket)",

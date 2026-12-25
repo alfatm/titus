@@ -43,6 +43,7 @@
 	`pasteBlocks.ts`; a one-line plain paste and a code editor's HTML (read as its plain text) stay the browser's.
 	The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
+	A block others link to shows `↩ N` in its right margin, which lists them (`BlockRefs.svelte`, D-034).
 
 	An `image` block is offidia's figure — `media/ImageBlock.svelte`: the picture at its natural size or its
 	`width`, placed left, centre or right, with the dark tool pill on hover (add, download, replace).
@@ -93,6 +94,7 @@
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
+	import BlockRefs from './BlockRefs.svelte';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import { cellKey, tableCell } from './table-cell';
@@ -104,6 +106,7 @@
 	import type { BlockType, BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
+	import type { BlockRefSource } from './page-ops';
 	import { blockTarget, TextSync } from './text-sync';
 	import { afterInput } from './text-input';
 	import type { InputPlace } from './text-input';
@@ -118,7 +121,8 @@
 		readonly = false,
 		mark,
 		before,
-		tableDiff
+		tableDiff,
+		refs
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -133,6 +137,8 @@
 		/** A table's rows, columns and cells changed since the version before (the read-only preview); absent, none
 		 * marked. */
 		tableDiff?: TableDiff;
+		/** The blocks of other pages linking here; the counter shows while there is one. */
+		refs?: readonly BlockRefSource[];
 	} = $props();
 
 	/** The tooltip of a marked block (offidia's `DIFF_LABEL`). */
@@ -696,6 +702,7 @@
 	{:else}
 		{@render text()}
 	{/if}
+	{#if refs !== undefined && refs.length > 0}<BlockRefs {refs} />{/if}
 </div>
 
 <style>

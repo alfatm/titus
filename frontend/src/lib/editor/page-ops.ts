@@ -61,3 +61,14 @@ export interface PageOps {
 	/** Call `cb` whenever an answer `block` reads changed; answers the unsubscribe. */
 	watchBlocks?(cb: () => void): () => void;
 }
+
+/** A block of another page that links to a block of the open one, as that block's counter lists it (D-034). */
+export interface BlockRefSource {
+	pageId: string;
+	/** The tree's title copy; '' while untitled. */
+	title: string;
+	icon: string | null;
+	blockId: string;
+	/** The block's text as the index read it; '' for one that shows none. */
+	text: string;
+}

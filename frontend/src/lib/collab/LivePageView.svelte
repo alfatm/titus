@@ -13,7 +13,7 @@
 	document but was moved is followed to where it went, the address replaced (D-022). A page just made opens with its
 	title focused and selected. Under the title stands when the page was last edited and by whom, from the tree's
 	answer. Above the title, *Backlinks N* opens the list of blocks of other pages that link here, under the title
-	(D-034). The page's history
+	(D-034), and a block others link to shows how many, in its right margin. The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
@@ -46,7 +46,7 @@
 	import { toast } from '#lib/ui/toast.svelte';
 	import BacklinksList from './BacklinksList.svelte';
 	import BacklinksTool from './BacklinksTool.svelte';
-	import { watchTreeForBacklinks } from './backlinks.svelte';
+	import { backlinksOptions, refsByBlock, watchTreeForBacklinks } from './backlinks.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
@@ -171,6 +171,11 @@
 	// renamed, linked or trashed elsewhere shows there. The context's client, the one the bar's queries read.
 	const client = useQueryClient();
 	$effect(() => watchTreeForBacklinks(client));
+
+	// The same answer by block of this page: a block others link to shows how many, in its right margin. The live
+	// editor only; the trash's read-only version gets none.
+	const backlinks = createQuery(() => backlinksOptions(id));
+	const blockRefs = $derived(refsByBlock(backlinks.data));
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
@@ -418,7 +423,7 @@
 
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} headTools={backlinksTool} headEnd={backlinksList} />
+		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} headTools={backlinksTool} headEnd={backlinksList} {blockRefs} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">

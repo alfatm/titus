@@ -601,6 +601,22 @@ describe('the open page', () => {
 		expect(v.container.querySelector('.bl-tool')?.textContent?.trim()).toBe(m.backlinks_count({ count: 1 }));
 	});
 
+	it('a block another page links to shows its count on the live page', async () => {
+		// Mutation caught: the backlinks by block never handed to the live editor (no `blockRefs`).
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }, { id: 'b', text: 'second' }] });
+		v.client.setQueryData(api.pagesservice.backlinks.queryKey({ id: 'abc-123' }), {
+			links: [{ page: { ...pageRow('Elsewhere'), id: 'other-1' }, block_id: 'b-1', text: 'see b', target_block_id: 'b' }],
+			total: 1,
+			pages: 1
+		});
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const badge = () => v.container.querySelector<HTMLElement>('.blk[data-id="b"] .refs-badge');
+		await expect.poll(() => badge()?.querySelector('span')?.textContent, { timeout: 5000 }).toBe('1');
+		expect(v.container.querySelector('.blk[data-id="a"] .refs-badge')).toBeNull();
+	});
+
 	it('Restore clicked: the id of the page goes, and the provider rejoins on a new socket', async () => {
 		// Mutations caught: Restore doing nothing (the page stays trashed, its kept edits unsaved);
 		// the provider not resuming after the restore (the room never takes the kept edits back);
