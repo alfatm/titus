@@ -4,7 +4,8 @@
  * Each test names in a comment the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
-import { blocksToMarkdown, inlineMarkdown, markdownFileName, pageToMarkdown } from './markdown';
+import { workspaceLinks } from './export-links';
+import { blocksToMarkdown, exportName, inlineMarkdown, pageToMarkdown } from './markdown';
 import type { BlockView, TableView } from './schema';
 
 describe('the page as Markdown', () => {
@@ -116,15 +117,71 @@ describe('the page as Markdown', () => {
 		expect(pageToMarkdown('T', [block], 'Untitled', () => null)).toBe('# T\n\n\\# not a heading\n');
 	});
 
-	it('cleans the download name', () => {
-		// Catches: a forbidden character left standing (the name unwritable on some systems); the trim or
-		// the control class dropped; the 100-character cap dropped; an empty name not falling to the
-		// placeholder.
-		expect(markdownFileName('a/b: c', 'Untitled')).toBe('a-b- c');
-		expect(markdownFileName('', 'Untitled')).toBe('Untitled');
-		expect(markdownFileName('   ', 'Untitled')).toBe('Untitled');
-		expect(markdownFileName('a\\b:c*d?e"f<g>h|i\u0001j', 'X')).toBe('a-b-c-d-e-f-g-h-i-j');
-		expect(markdownFileName('x'.repeat(120), 'X')).toBe('x'.repeat(100));
+	it('exportName makes a title a file name safe on every system', () => {
+		// Catches: a forbidden character left standing (the name unwritable on some systems); the control class
+		// dropped; dots kept at the ends (`..` a path step, `a.` unwritable on Windows); a device name unprefixed; the
+		// cap at 100 instead of 80; a whitespace run kept; an empty name not falling to the placeholder.
+		expect(exportName('a/b: c', 'Untitled')).toBe('a-b- c');
+		expect(exportName('', 'Untitled')).toBe('Untitled');
+		expect(exportName('   ', 'Untitled')).toBe('Untitled');
+		expect(exportName('..', 'Untitled')).toBe('Untitled');
+		expect(exportName('a.', 'Untitled')).toBe('a');
+		expect(exportName(' .a b. ', 'Untitled')).toBe('a b');
+		expect(exportName('con', 'Untitled')).toBe('_con');
+		expect(exportName('Con.txt', 'Untitled')).toBe('_Con.txt');
+		expect(exportName('LPT9', 'Untitled')).toBe('_LPT9');
+		expect(exportName('console', 'Untitled')).toBe('console');
+		expect(exportName('a  \t b', 'Untitled')).toBe('a b');
+		expect(exportName('a\\b:c*d?e"f<g>h|i\u0001j', 'X')).toBe('a-b-c-d-e-f-g-h-i-j');
+		expect(exportName('x'.repeat(120), 'X')).toBe('x'.repeat(80));
+		expect(exportName('', 'a/b.')).toBe('a-b');
+	});
+});
+
+describe('the page as Markdown, exported with the workspace’s links', () => {
+	const ORIGIN = 'https://titus.example';
+	const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+	const ID = 'cd'.repeat(32);
+	const links = workspaceLinks(ORIGIN, 'Picture');
+
+	it('with links, pictures and sub-pages survive', () => {
+		// Catches: `links` ignored for media (an `asset:` picture or file dropped as today, or written as `asset:`); an
+		// uploaded picture written as `![…]` (broken outside the app); an `https` picture turned into a link; a nameless
+		// picture's link reading nothing; a refused `src` still writing a line; the sub-page left at `/p/<id>`; a
+		// mention in the text or in a cell left at `#p/`.
+		const table: TableView = {
+			cols: [{ id: 'c1' }],
+			rows: [{ id: 'r1', cells: [{ col: 'c1', html: `<a href="#p/${P}" data-page="${P}">Cell</a>` }] }]
+		};
+		const blocks: BlockView[] = [
+			{ id: 'p1', type: 'p', pos: 'a', indent: 0, html: `See <a href="#p/${P}/b/b1" data-page="${P}" data-block="b1">it</a>` },
+			{ id: 'im1', type: 'image', pos: 'b', indent: 0, src: `asset:${ID}`, name: 'photo.png' },
+			{ id: 'im2', type: 'image', pos: 'c', indent: 0, src: `asset:${ID}` },
+			{ id: 'im3', type: 'image', pos: 'd', indent: 0, src: 'https://x.y/pic.png', name: 'pic' },
+			{ id: 'im4', type: 'image', pos: 'e', indent: 0, src: 'javascript:x', name: 'refused' },
+			{ id: 'fl1', type: 'file', pos: 'f', indent: 1, src: `asset:${ID}`, name: 'doc.pdf' },
+			{ id: 'pg1', type: 'page', pos: 'g', indent: 0, page: P },
+			{ id: 't', type: 'table', pos: 'h', indent: 0, html: '', table }
+		];
+		expect(blocksToMarkdown(blocks, 'Untitled', () => 'Child', links)).toBe(
+			[
+				`See [it](${ORIGIN}/p/${P}#b1)`,
+				'',
+				`[photo.png](${ORIGIN}/v1/assets/${ID})`,
+				'',
+				`[Picture](${ORIGIN}/v1/assets/${ID})`,
+				'',
+				'![pic](https://x.y/pic.png)',
+				'',
+				`  [doc.pdf](${ORIGIN}/v1/assets/${ID})`,
+				'',
+				`[Child](${ORIGIN}/p/${P})`,
+				'',
+				'|   |',
+				'| --- |',
+				`| [Cell](${ORIGIN}/p/${P}) |`
+			].join('\n')
+		);
 	});
 });
 

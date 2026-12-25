@@ -68,7 +68,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/markdown.ts:23: the list branch of `mdLineEsc` is unreachable — `inlineMarkdown` always
   puts a backslash before `[` and `]`, so a list item's text can never start as `/^\[[ xX]?\]\s/` the way offidia's
   conditionally escaped text could; the branch is the as-is port the contract asks for.
-- frontend/src/lib/editor/model/markdown.ts:114,117: an `image`'s and a `file`'s `name` goes into the link unescaped —
+- frontend/src/lib/editor/model/markdown.ts:86,90,91: an `image`'s and a `file`'s `name` goes into the link unescaped —
   a name holding `[`, `]` or `(` breaks the exported line (offidia's `htmlToText` names escape nothing either).
 - frontend/src/lib/shell/Sidebar.svelte:262: `aria-valuenow` reads `sidebar.width`, which a live drag leaves at its
   pre-drag value — while the pointer runs, the separator tells assistive tech the width the release will take, not the
@@ -384,3 +384,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/block-jump.svelte.ts:30: one jump at a time: a search hit or a block link chosen before the page an Inbox entry opens has shown takes the jump's place, and the entry stays unread; the same holds for the 30 s the page has to show.
 - frontend/src/lib/collab/LivePageView.svelte:392: an entry about a page's text opened while that very page is open reveals its block twice, once for the Inbox's ask and once for the hash's, which comes after the first was taken.
 - frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.
+- frontend/src/lib/export/ExportDialog.svelte:53: the dialog closing when its page leaves the tree, and *Cancel* aborting a read under way, have no browser test.
+- frontend/src/lib/export/read-page.svelte.ts:37: edits still unsent in another member's tab (offline, or the last half second) are not in the export; the dialog says so (D-037).
+- frontend/src/lib/collab/LivePageView.svelte:314: *Copy as Markdown* now writes the workspace's addresses (D-037): pasted back into Titus, a mention or a sub-page link is a web link to `<origin>/p/…` that opens in a new tab, where `#p/…` opened in this one.
+- frontend/src/lib/editor/model/export-links.ts:36: an `http(s)` picture on the workspace's own origin is taken for the workspace's (written as a link outside the app), whatever path it names.

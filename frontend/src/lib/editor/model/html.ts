@@ -5,17 +5,20 @@
 // page's, never a copy's, D-035) and with each person's chip written as its text (a member's id is the workspace's,
 // as in the Markdown), and only the code's text, the media addresses and the written titles are escaped. A table
 // (D-031) is a `<table>` with `<th>` for its header cells and the colour a cell shows as `data-color`; its widths
-// are not written.
+// are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
+// they say; without them the stored links are written as they stand, which only the clipboard wants.
 
 import { filterMarks } from './comment-marks';
+import type { ExportLinks } from './export-links';
+import { relinkHtml } from './export-links';
 import type { PageTitleOf } from './markdown';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
 
-/** A stored inline HTML as the export writes it: without comment marks, each person's chip its text. Parsed in a
- * `<template>`, inertly, only when it holds a chip. */
-function exported(html: string): string {
-	const unmarked = filterMarks(html);
+/** A stored inline HTML as the export writes it: its mentions leading where `links` says when given, without comment
+ * marks, each person's chip its text. Parsed in a `<template>`, inertly, only when it holds a chip. */
+function exported(html: string, links?: ExportLinks): string {
+	const unmarked = filterMarks(links === undefined ? html : relinkHtml(html, links));
 	if (!unmarked.includes('data-person')) return unmarked;
 	const box = document.createElement('template');
 	box.innerHTML = unmarked;
@@ -33,8 +36,8 @@ export function escHtml(s: string): string {
 /** A table block as HTML (offidia's export, export.js:283-286): `<table><tbody>`, one `<tr>` per row, `<th>` for a
  * cell of the header row (`hrow`, the first row) or the header column (`hcol`, the first column), else `<td>`; a cell
  * whose `cellColor` is set carries it as `data-color` (escaped); its inline HTML as `exported` writes it. `''` for an
- * empty grid. */
-export function tableHtml(table: TableView): string {
+ * empty grid. A cell's mentions lead where `links` says, when given. */
+export function tableHtml(table: TableView, links?: ExportLinks): string {
 	if (table.rows.length === 0 || table.cols.length === 0) return '';
 	let out = '<table><tbody>';
 	table.rows.forEach((row, r) => {
@@ -43,17 +46,38 @@ export function tableHtml(table: TableView): string {
 			const tag = (table.hrow === true && r === 0) || (table.hcol === true && c === 0) ? 'th' : 'td';
 			const color = cellColor(table, r, c);
 			const attr = color === undefined ? '' : ` data-color="${escHtml(color)}"`;
-			out += `<${tag}${attr}>${exported(cell.html)}</${tag}>`;
+			out += `<${tag}${attr}>${exported(cell.html, links)}</${tag}>`;
 		});
 		out += '</tr>';
 	});
 	return out + '</tbody></table>';
 }
 
+/** An `image` or `file` block as HTML: without `links`, at its stored `src`; with them, at `links.file`, a picture
+ * that does not show written as a link reading its name or `links.picture`, and `''` when `links.file` answers null. */
+function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
+	const src = b.src ?? '';
+	const name = b.name ?? '';
+	const url = links === undefined ? src : links.file(src);
+	if (url === null) return '';
+	if (b.type === 'image' && (links === undefined || links.shows(src))) {
+		return `<img src="${escHtml(url)}" alt="${escHtml(name)}">`;
+	}
+	const label = b.type === 'image' && name === '' && links !== undefined ? links.picture : name;
+	return `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
+}
+
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
  * run — the inline HTML as `exported` writes it, only the code's text and the attributes escaped. A
- * sub-page is a link to `#p/<id>` under the title `titleOf` answers, `untitled` when it knows none. */
-export function blocksToHtml(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
+ * sub-page is a link to `#p/<id>` — to `links.page` when given — under the title `titleOf` answers, `untitled` when
+ * it knows none. With `links`, a picture or a file leads to `links.file` and a picture that does not show is written
+ * as a file is, reading its name or `links.picture`; null writes nothing. The clipboard passes no `links`. */
+export function blocksToHtml(
+	blocks: readonly BlockView[],
+	untitled: string,
+	titleOf: PageTitleOf,
+	links?: ExportLinks
+): string {
 	let out = '';
 	let list: 'ul' | 'ol' | null = null;
 	const close = (): void => {
@@ -61,7 +85,7 @@ export function blocksToHtml(blocks: readonly BlockView[], untitled: string, tit
 		list = null;
 	};
 	for (const b of blocks) {
-		const html = exported(b.html ?? '');
+		const html = exported(b.html ?? '', links);
 		const item: 'ul' | 'ol' | null =
 			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
 		if (item !== null) {
@@ -94,20 +118,19 @@ export function blocksToHtml(blocks: readonly BlockView[], untitled: string, tit
 				out += '<hr>';
 				break;
 			case 'image':
-				out += `<img src="${escHtml(b.src ?? '')}" alt="${escHtml(b.name ?? '')}">`;
-				break;
 			case 'file':
-				out += `<a href="${escHtml(b.src ?? '')}">${escHtml(b.name ?? '')}</a>`;
+				out += mediaHtml(b, links);
 				break;
 			case 'page': {
 				// the title read like Markdown's: the placeholder stands for a known-empty one too
 				const title = titleOf(b.page ?? '');
 				const name = title === null || title === '' ? untitled : title;
-				out += `<p><a href="#p/${escHtml(b.page ?? '')}">${escHtml(name)}</a></p>`;
+				const href = links === undefined ? `#p/${b.page ?? ''}` : links.page(b.page ?? '');
+				out += `<p><a href="${escHtml(href)}">${escHtml(name)}</a></p>`;
 				break;
 			}
 			case 'table':
-				out += b.table === undefined ? '' : tableHtml(b.table);
+				out += b.table === undefined ? '' : tableHtml(b.table, links);
 				break;
 			default:
 				out += `<p>${html}</p>`;
@@ -125,7 +148,8 @@ export function pageToHtml(
 	blocks: readonly BlockView[],
 	untitled: string,
 	titleOf: PageTitleOf,
-	lang: string
+	lang: string,
+	links?: ExportLinks
 ): string {
 	const head = escHtml(title === '' ? untitled : title);
 	return (
@@ -136,6 +160,6 @@ export function pageToHtml(
 		`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
 		`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 		`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}</style>` +
-		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf)}</body></html>`
+		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links)}</body></html>`
 	);
 }

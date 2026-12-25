@@ -29,6 +29,7 @@
 	import type { Page } from '#lib/api/generated';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { altGrText } from '#lib/editor/keys';
+	import ExportDialog from '#lib/export/ExportDialog.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isSearchShortcut } from '#lib/search/search';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
@@ -354,6 +355,7 @@
 <LibraryDialog />
 <ShortcutHelp />
 <MembersDialog />
+<ExportDialog />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

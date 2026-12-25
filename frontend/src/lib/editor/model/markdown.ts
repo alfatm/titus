@@ -3,7 +3,11 @@
 // text survives a Markdown reader and escapes only when it does not; Titus escapes plainly, and the
 // `mdLineEsc` that follows is what keeps a line's start from reading as a heading, a list or a fence.
 // A table is a GFM pipe table (D-031), as offidia's `md` writes it: no header column, colours or widths.
+// An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where they say; without
+// them the stored links are written as they stand, which only the clipboard wants.
 
+import type { ExportLinks } from './export-links';
+import { relinkHtml } from './export-links';
 import type { BlockView, TableView } from './schema';
 
 /** What the page's links read: a sub-page block's title by page id, null when unknown. */
@@ -66,15 +70,37 @@ function exportable(src: string | undefined): boolean {
 	return /^(https?:\/\/|\/)/.test(src ?? '');
 }
 
+/** A block's inline HTML as Markdown, its mentions leading where `links` says when given. */
+function inlineOf(html: string, links: ExportLinks | undefined): string {
+	return inlineMarkdown(links === undefined ? html : relinkHtml(html, links));
+}
+
+/** An `image` or `file` block's line, `pad` in front of a link: without `links`, its `src` as stored when `exportable`;
+ * with them, at `links.file`, a picture that does not show written as a link reading its name or `links.picture`;
+ * null writes nothing. */
+function mediaMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined): string | null {
+	const src = b.src ?? '';
+	const name = b.name ?? '';
+	if (links === undefined) {
+		if (!exportable(src)) return null;
+		return b.type === 'image' ? `![${name}](${src})` : pad + `[${name}](${src})`;
+	}
+	const url = links.file(src);
+	if (url === null) return null;
+	if (b.type !== 'image') return pad + `[${name}](${url})`;
+	return links.shows(src) ? `![${name}](${url})` : pad + `[${name === '' ? links.picture : name}](${url})`;
+}
+
 /** A table block as a GFM pipe table (offidia's `md`, block-table.js:394-399): the header row first, else an empty
  * header line of one blank cell per column; then the `---` line; then the other rows. A cell is `inlineMarkdown` of
  * its HTML with every `|` written `\|` and every line break (`  \n`, and the spaces before it) written `<br>`, so a
- * row stays one line. Null for an empty grid (no live row or no live column). */
-export function tableMarkdown(table: TableView): string | null {
+ * row stays one line. Null for an empty grid (no live row or no live column). A cell's mentions lead where `links`
+ * says, when given. */
+export function tableMarkdown(table: TableView, links?: ExportLinks): string | null {
 	if (table.rows.length === 0 || table.cols.length === 0) return null;
 	const line = (cells: readonly string[]): string => '| ' + cells.join(' | ') + ' |';
 	const rows = table.rows.map((row) =>
-		line(row.cells.map((cell) => inlineMarkdown(cell.html).replace(/\|/g, '\\|').replace(/ *\n/g, '<br>')))
+		line(row.cells.map((cell) => inlineOf(cell.html, links).replace(/\|/g, '\\|').replace(/ *\n/g, '<br>')))
 	);
 	const head = table.hrow ? (rows[0] as string) : line(table.cols.map(() => ' '));
 	const body = table.hrow ? rows.slice(1) : rows;
@@ -82,15 +108,20 @@ export function tableMarkdown(table: TableView): string | null {
 }
 
 /** The block lines of offidia's `blocksToMarkdown`, for Titus's types. Exported for the clipboard
- * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON. */
-export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
+ * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON, and passes no `links`. */
+export function blocksToMarkdown(
+	blocks: readonly BlockView[],
+	untitled: string,
+	titleOf: PageTitleOf,
+	links?: ExportLinks
+): string {
 	// The shallowest block sets the margin: its pad is empty, a deeper one indents two spaces a level.
 	const base = blocks.length === 0 ? 0 : Math.min(...blocks.map((one) => one.indent));
 	const out: string[] = [];
 	let prevList = false;
 	for (const b of blocks) {
 		const pad = '  '.repeat(Math.max(0, b.indent - base));
-		const t = inlineMarkdown(b.html ?? '');
+		const t = inlineOf(b.html ?? '', links);
 		let line: string | null = null;
 		let isList = false;
 		switch (b.type) {
@@ -129,19 +160,18 @@ export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string,
 				line = '---';
 				break;
 			case 'image':
-				line = exportable(b.src) ? `![${b.name ?? ''}](${b.src})` : null;
-				break;
 			case 'file':
-				line = exportable(b.src) ? pad + `[${b.name ?? ''}](${b.src})` : null;
+				line = mediaMarkdown(b, pad, links);
 				break;
 			case 'page': {
 				const title = titleOf(b.page ?? '');
 				const name = title === null || title === '' ? untitled : title;
-				line = pad + `[${name}](/p/${b.page ?? ''})`;
+				const href = links === undefined ? `/p/${b.page ?? ''}` : links.page(b.page ?? '');
+				line = pad + `[${name}](${href})`;
 				break;
 			}
 			case 'table':
-				line = b.table === undefined ? null : tableMarkdown(b.table);
+				line = b.table === undefined ? null : tableMarkdown(b.table, links);
 				break;
 			default:
 				line = pad + mdLineEsc(t); // `p`
@@ -159,17 +189,25 @@ export function pageToMarkdown(
 	title: string,
 	blocks: readonly BlockView[],
 	untitled: string,
-	titleOf: PageTitleOf
+	titleOf: PageTitleOf,
+	links?: ExportLinks
 ): string {
-	return '# ' + (title === '' ? untitled : title) + '\n\n' + blocksToMarkdown(blocks, untitled, titleOf) + '\n';
+	return '# ' + (title === '' ? untitled : title) + '\n\n' + blocksToMarkdown(blocks, untitled, titleOf, links) + '\n';
 }
 
-/**
- * The download's name stem (offidia's export file name): each of `\ / : * ? " < > |` and every control
- * character becomes `-`, the ends trim, the length caps at 100, nothing left means `untitled`. The
- * caller hangs `.md` on it.
- */
-export function markdownFileName(title: string, untitled: string): string {
-	const cleaned = title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-').trim().slice(0, 100);
-	return cleaned === '' ? untitled : cleaned;
+/** A Windows device name, alone or before an extension: no file on Windows may be called so. */
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
+/** A title as a file name, safe on every system (D-037): a whitespace run becomes one space; each of
+ * `\ / : * ? " < > |` and every other control character becomes `-` (offidia's `exportName` writes a space); 80
+ * characters at most; spaces and dots trimmed at both ends, so `..` names nothing; a Windows device name gets `_` in
+ * front. Nothing left: `untitled`, made safe the same way. The caller hangs the extension on it. */
+export function exportName(title: string, untitled: string): string {
+	const cleaned = title
+		.replace(/\s+/g, ' ')
+		.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-')
+		.slice(0, 80)
+		.replace(/^[ .]+|[ .]+$/g, '');
+	if (cleaned === '') return untitled === '' ? '' : exportName(untitled, '');
+	return DEVICE.test(cleaned) ? '_' + cleaned : cleaned;
 }

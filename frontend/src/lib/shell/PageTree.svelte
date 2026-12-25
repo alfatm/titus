@@ -56,7 +56,8 @@
 		Plus,
 		Star,
 		StarOff,
-		Trash2
+		Trash2,
+		Upload
 	} from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import { RpcError } from '#lib/api/generated';
@@ -65,6 +66,7 @@
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { requestTitleSelect } from '#lib/collab/title-select';
 	import { bodyDrop } from '#lib/editor/page-drop';
+	import { openExport } from '#lib/export/export-dialog.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { sdkAnchor } from '#lib/ui/menu';
@@ -326,6 +328,7 @@
 				icon: ArrowUpRight,
 				action: () => window.open(`/p/${target.id}`, '_blank', 'noopener')
 			},
+			{ label: m.tree_export(), icon: Upload, action: () => openExport(target.id) },
 			{
 				label: m.tree_move_to_trash(),
 				icon: Trash2,

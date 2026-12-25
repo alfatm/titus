@@ -1053,3 +1053,18 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/mention.browser.test.ts › a member picked in a block’s text is told once: call `tellNamed` from the chip's decoration or from every input; pass `editKey(state.assist)` instead of `state.assist.id`; call it from `pickMention`, from the paste or from the undo's redo.
 - frontend/src/lib/collab/page-ops.svelte.test.ts › tellNamed hands the pick on: pass the member's id instead of the member; always offer `tellNamed`, with or without `tells`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a name picked and not told is said when the page is closed: drop `tells.close()` from `onDestroy`; build `livePageOps(id)` without `tells`; send another page's id.
+- frontend/src/lib/editor/model/export-links.svelte.test.ts › a page and a block lead to the workspace: drop the `#<block>` form for a block; leave the origin off.
+- frontend/src/lib/editor/model/export-links.svelte.test.ts › an uploaded file leads to the server, the rest as `mediaUrl` says: write the raw `src`; let `javascript:` through; prefix an `https` address with the origin.
+- frontend/src/lib/editor/model/export-links.svelte.test.ts › an uploaded picture shows only inside the app, another site’s always: answer `shows` true for an upload; ignore `shown`; answer false for another site's `https` picture or a `data:` one.
+- frontend/src/lib/editor/model/export-links.svelte.test.ts › mentions are relinked, other links kept: leave a mention at `#p/`; keep `data-page` or `data-block`; rewrite every link; parse a text holding no `#p/`.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › exportName makes a title a file name safe on every system: keep dots at the ends; cap at 100; drop the device-name prefix; keep whitespace runs; skip the placeholder's cleaning.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › with links, pictures and sub-pages survive: ignore `links` for media; write an uploaded picture as `![…]`; drop the nameless picture's `picture` label; leave the sub-page at `/p/<id>`; skip the relink for a cell.
+- frontend/src/lib/editor/model/html.svelte.test.ts › with links, pictures and sub-pages survive: skip a cell's HTML in the relink; write an uploaded picture as `<img>`; ignore `shown`; leave the sub-page at `#p/<id>`; drop `links` in `pageToHtml`.
+- frontend/src/lib/export/read-page.svelte.test.ts › the open page is read from its live model: read the open page from the server.
+- frontend/src/lib/export/read-page.svelte.test.ts › another page at its newest edit: `get` with the oldest version's `seq`; read the open page in place of the asked one; drop the signal.
+- frontend/src/lib/export/read-page.svelte.test.ts › a page with no edit reads as untitled and empty: `get` with `seq` 0.
+- frontend/src/lib/export/read-page.svelte.test.ts › a failed read throws: read a failure as an empty page.
+- frontend/src/lib/export/export-dialog.browser.test.ts › Markdown of a page that is not open: export the open page in place of the row's; write stored `asset:` or `/p/` links; leave the dialog open; skip the toast.
+- frontend/src/lib/export/export-dialog.browser.test.ts › a failed read names the page: swallow the error and close; download nothing as if done; *Try again* not reading again.
+- frontend/src/lib/export/export-dialog.browser.test.ts › the format is remembered: skip `saveChoices`; open with `md` whatever is stored.
+- frontend/src/lib/shell/language-and-row-menu.browser.test.ts › a right-click on a Favorites row opens that page’s menu: drop *Export…* or put it after *Move to trash*.
