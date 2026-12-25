@@ -174,7 +174,8 @@ describe('block selection drag', () => {
 	});
 
 	it('drops a selection on a sidebar page after its write succeeds', async () => {
-		// Mutation caught: skipping the target write, carrying one head, or leaving the row highlighted.
+		// Mutation caught: skipping the target write, carrying one head, leaving the row highlighted, or not telling the
+		// server where each block came from, so links to it would not follow (D-022).
 		const ops = operations(true);
 		const ed = page(ops);
 		const [a, b, c, d] = ed.ids;
@@ -190,10 +191,11 @@ describe('block selection drag', () => {
 		release(x, y);
 		expect(tree?.classList.contains('block-drop')).toBe(false);
 		await expect.poll(() => order(ed)).toEqual([b, d]);
-		expect(ops.append).toHaveBeenCalledWith('p2', [
+		const blocks = [
 			{ type: 'p', html: 'A', indent: 0 },
 			{ type: 'p', html: 'C', indent: 0 }
-		]);
+		];
+		expect(ops.append).toHaveBeenCalledWith('p2', blocks, undefined, [a, c]);
 		expect(ed.undo.canUndo()).toBe(true);
 	});
 
