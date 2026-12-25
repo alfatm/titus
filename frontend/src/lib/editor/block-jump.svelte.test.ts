@@ -23,7 +23,7 @@ describe('blockJump', () => {
 		requestBlockJump('P', 'b1');
 		expect(takeBlockJump('Q')).toBeNull();
 		expect(blockJump.pending).not.toBeNull(); // still waiting for P
-		expect(takeBlockJump('P')).toBe('b1');
+		expect(takeBlockJump('P')).toMatchObject({ pageId: 'P', blockId: 'b1', told: false });
 		expect(takeBlockJump('P')).toBeNull();
 	});
 
@@ -35,6 +35,19 @@ describe('blockJump', () => {
 		requestBlockJump('P', 'b1');
 		expect(blockJump.pending).not.toBeNull();
 		expect(blockJump.pending).not.toBe(first);
+	});
+
+	it("the Inbox's reason outlives the hash's ask for the same block, and no other", () => {
+		// Mutation caught: `told` taken from the last ask alone (the hash's ask after the Inbox's forgets the read);
+		// `told` kept for another block or page (a search hit after an entry would read the hit's block).
+		requestBlockJump('P', 'b1', true);
+		requestBlockJump('P', 'b1');
+		expect(blockJump.pending).toMatchObject({ pageId: 'P', blockId: 'b1', told: true });
+		requestBlockJump('P', 'b2');
+		expect(blockJump.pending).toMatchObject({ blockId: 'b2', told: false });
+		requestBlockJump('P', 'b1', true);
+		requestBlockJump('Q', 'b1');
+		expect(takeBlockJump('Q')).toMatchObject({ pageId: 'Q', blockId: 'b1', told: false });
 	});
 
 	it('a jump older than the join budget is dropped, not taken', () => {

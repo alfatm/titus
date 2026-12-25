@@ -35,7 +35,7 @@ Where two of them disagree, the earlier one wins.
 | search over titles and text | dates and reminders |
 | export of a page to Markdown | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
-| an Inbox in the sidebar: replies in one's threads and mentions in comments (D-036) | |
+| an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036) | |
 | English and Russian | the other languages of offidia |
 
 Not carried over from offidia at all, because the server replaces them: saving into the HTML file, WebDAV, Dropbox
