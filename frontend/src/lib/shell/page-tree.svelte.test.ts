@@ -461,6 +461,7 @@ describe('PageTree', () => {
 			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
+			'Export…',
 			'Move to trash'
 		]);
 		const dangers = menuState.entries.filter((one) => !isSection(one) && one.danger);
@@ -505,6 +506,7 @@ describe('PageTree', () => {
 			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
+			'Export…',
 			'Move to trash'
 		]);
 
@@ -523,6 +525,7 @@ describe('PageTree', () => {
 			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
+			'Export…',
 			'Move to trash'
 		]);
 
@@ -554,6 +557,7 @@ describe('PageTree', () => {
 			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
+			'Export…',
 			'Move to trash'
 		]);
 

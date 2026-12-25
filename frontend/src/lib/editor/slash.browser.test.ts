@@ -255,7 +255,7 @@ describe('the slash menu', () => {
 		expect(ed.txt(a).textContent).toBe('/');
 	});
 
-	it('`/hea` refills in place to the six heading rows, the first highlighted, no stagger restarting', async () => {
+	it('`/hea` refills in place to the rows of headings, the first highlighted, no stagger restarting', async () => {
 		// Mutation caught: no refill on input; the stagger restarting on refill.
 		const { user } = await emptyP();
 		await user.keyboard('/');
@@ -268,7 +268,8 @@ describe('the slash menu', () => {
 			'Heading 3',
 			'Toggle heading 1',
 			'Toggle heading 2',
-			'Toggle heading 3'
+			'Toggle heading 3',
+			'Table of contents'
 		]);
 		expect(menuBox()?.classList.contains('mo-in')).toBe(false); // polled the rows in, not the stagger
 		expect(highlightedRow()).toBe(0);
@@ -437,8 +438,9 @@ describe('the slash menu', () => {
 			new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'he', isComposing: true })
 		);
 		await tick();
-		// Ranked: the six heading rows first (their label, or a word of it, starts with `he`), then
-		// To-do list — its keyword `checkbox` holds `he`, a substring of the label and the words joined.
+		// Ranked: the six heading rows first (their label, or a word of it, starts with `he`), then the
+		// table of contents (its keyword `headings`), then To-do list — its keyword `checkbox` holds `he`,
+		// a substring of the label and the words joined.
 		await expect.poll(rowLabels).toEqual([
 			'Heading 1',
 			'Heading 2',
@@ -446,6 +448,7 @@ describe('the slash menu', () => {
 			'Toggle heading 1',
 			'Toggle heading 2',
 			'Toggle heading 3',
+			'Table of contents',
 			'To-do list'
 		]);
 		el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
