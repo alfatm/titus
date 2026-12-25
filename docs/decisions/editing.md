@@ -380,7 +380,7 @@ inside a changed block are marked); otherwise offidia's panel, except where the 
 | What changed | *Show changes*, on by default: the version against the version before it — blocks it added or removed marked whole, the characters it inserted or deleted inside a block marked; the first version shows everything as added | the version against the page as it stands, whole blocks only |
 | Naming | *Name version* or *Rename* on any version; *Name current version* and Ctrl+Alt+S name the newest; a blank name removes it | *Save version now* takes a snapshot |
 | Restoring | any version but the newest, after a confirmation; the panel then closes | the same, without the confirmation, undone with Ctrl+Z |
-| A page in the trash, a tab offline | the history reads; naming and restoring are off, and the panel says why | not offered |
+| A page in the trash, a tab offline | the history reads; naming and restoring are off, and the panel says why — a tab trying to reconnect stays offline until it has joined the page again, so the buttons do not flicker with each attempt | not offered |
 | Deleting versions | none | one version, or a page's whole history |
 
 How the changes read, in both themes:

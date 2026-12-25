@@ -146,4 +146,16 @@ describe('the version labels', () => {
 		expect(writeBlocked({ kind: 'connecting' })).toBeNull();
 		expect(writeBlocked({ kind: 'refused', code: 1009 })).toBeNull();
 	});
+
+	it('reads a reconnect attempt after a stop as that stop', () => {
+		// Catches: `connecting` read alone after `offline` (the note and the write buttons flicker with each
+		// attempt); the carry applied after a joined page or the trash (an attempt after `synced` blocked, a
+		// restored page still called trashed while it rejoins).
+		expect(writeBlocked({ kind: 'connecting' }, { kind: 'offline', retryInMs: 1000 })).toBe(m.page_status_offline());
+		expect(writeBlocked({ kind: 'connecting' }, { kind: 'signed-out' })).toBe(m.page_status_signed_out());
+		expect(writeBlocked({ kind: 'connecting' }, { kind: 'synced' })).toBeNull();
+		expect(writeBlocked({ kind: 'connecting' }, { kind: 'gone' })).toBeNull();
+		expect(writeBlocked({ kind: 'connecting' }, null)).toBeNull();
+		expect(writeBlocked({ kind: 'synced' }, { kind: 'offline', retryInMs: 1000 })).toBeNull();
+	});
 });

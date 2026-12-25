@@ -123,6 +123,24 @@ describe('sidebar peek and narrow window', () => {
 		expect(getComputedStyle(container.querySelector<HTMLElement>('.sidebar')!).display).not.toBe('none');
 	});
 
+	it('a sidebar just put away waits for the pointer to leave the toggle before it peeks again', async () => {
+		// Mutation caught: no block after a collapse (the sidebar floats back out under the pointer that
+		// just clicked the toggle), or a block never let go (no peek even after the pointer left and came
+		// back).
+		const toggle = container.querySelector('[data-sidebar-toggle]')!;
+		sidebar.setOpen(true);
+		await tick();
+		(toggle as HTMLElement).click();
+		await tick();
+		expect(sidebar.open).toBe(false);
+		move(toggle, 20);
+		move(document.body, 2);
+		expect(sidebar.peeking).toBe(false);
+		move(document.body, 600);
+		move(toggle, 20);
+		expect(sidebar.peeking).toBe(true);
+	});
+
 	it('starts narrow closed, floats, and consumes a main-area press', async () => {
 		// Mutation caught: retaining the wide state, docking on narrow screens, or allowing the press through.
 		sidebar.setOpen(true);

@@ -44,6 +44,26 @@
 		return () => { alive = false; };
 	});
 	const iconHits = $derived(iconSet === null ? [] : iconSet.searchIcons(words, 300));
+	/** The icons whose cells have come near the visible part of the list; a drawn icon stays drawn. */
+	let drawn = $state.raw<ReadonlySet<string>>(new Set());
+	// One observer on the scroller, 200px ahead of each edge: a cell draws (and fetches its icon) only as
+	// it nears the view, by the wheel or by the arrows' `scrollIntoView`. The cells hold their size, so
+	// nothing jumps when one draws. Every new list of hits watches its own cells.
+	$effect(() => {
+		const box = scroll;
+		void iconHits;
+		if (box === null || tab !== 'icons') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				const near = entries.filter((one) => one.isIntersecting).map((one) => (one.target as HTMLElement).dataset.icon ?? '');
+				const fresh = near.filter((name) => name !== '' && !drawn.has(name));
+				if (fresh.length > 0) drawn = new Set([...drawn, ...fresh]);
+			},
+			{ root: box, rootMargin: '200px 0px' }
+		);
+		for (const cell of box.querySelectorAll<HTMLElement>('[data-icon]')) observer.observe(cell);
+		return () => observer.disconnect();
+	});
 	const colorLabels: Record<string, () => string> = {
 		'': m.color_default, gray: m.color_gray, brown: m.color_brown, orange: m.color_orange,
 		yellow: m.color_yellow, green: m.color_green, blue: m.color_blue, purple: m.color_purple,
@@ -162,9 +182,9 @@
 			{#if iconHits.length}
 				<div class="emoji-grid">
 					{#each iconHits as name, index (name)}
-						<button type="button" aria-label={name} class:active={active === index}
+						<button type="button" aria-label={name} class:active={active === index} data-icon={name}
 							onkeydown={iconKeydown} onclick={() => onPick(iconValue(name, color))}>
-							<IconMark value={iconValue(name, color)} size={20} />
+							{#if drawn.has(name)}<IconMark value={iconValue(name, color)} size={20} />{/if}
 						</button>
 					{/each}
 				</div>

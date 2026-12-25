@@ -56,6 +56,12 @@
 		// offidia's `headIconAfter` (view-page.js:32-41): a removed icon's copy shrinks out where it stood, taken
 		// before the element leaves; a set icon pops from .4 and a changed one from .7, once it stands.
 		if (next === null && iconEl !== null) shrinkOut(iconEl);
+		// A peer's set or removal swaps the head's branch: the picker that stood goes with its trigger,
+		// and the other one does not open on its own.
+		if ((next === null) !== (was === null)) {
+			changeOpen = false;
+			addOpen = false;
+		}
 		icon = next;
 		if (next === null) return;
 		void tick().then(() => {
@@ -64,8 +70,11 @@
 	});
 	onDestroy(stop);
 
-	/** Whether this head's emoji picker stands open. */
-	let open = $state(false);
+	/** Whether the icon's own picker stands open; *Add icon*'s is apart, so a peer's set that swaps the
+	 * branch mounts no popover already open. */
+	let changeOpen = $state(false);
+	/** Whether *Add icon*'s picker stands open. */
+	let addOpen = $state(false);
 
 	/** What `PopoverTrigger`'s `render` snippet hands the button to spread (as in `Block.svelte`). */
 	type TriggerProps = Parameters<NonNullable<ComponentProps<typeof PopoverTrigger>['render']>>[0]['props'];
@@ -81,14 +90,15 @@
 	/** Close the picker, and one `structural` step sets the icon. Picking the icon already shown
 	 * records nothing (as the callout's `pickIcon`). */
 	function pick(emoji: string): void {
-		open = false;
+		changeOpen = false;
+		addOpen = false;
 		if (emoji === icon) return;
 		undo.structural(null, () => model.setIcon(emoji));
 	}
 
 	/** Close the picker, and one `structural` step takes the icon off. */
 	function remove(): void {
-		open = false;
+		changeOpen = false;
 		undo.structural(null, () => model.setIcon(null));
 	}
 </script>
@@ -97,7 +107,7 @@
 	{#if readonly}
 		<div class="page-icon" bind:this={iconEl}><IconMark value={icon} size={64} /></div>
 	{:else}
-		<Popover bind:open={open}>
+		<Popover bind:open={changeOpen}>
 			<PopoverTrigger>
 				{#snippet render({ props })}
 					<button
@@ -117,9 +127,9 @@
 	{/if}
 {/if}
 {#if !readonly && (icon === null || tools !== undefined)}
-	<div class="page-tools" class:shown={open && icon === null}>
+	<div class="page-tools" class:shown={addOpen && icon === null}>
 		{#if icon === null}
-			<Popover bind:open={open}>
+			<Popover bind:open={addOpen}>
 				<PopoverTrigger>
 					{#snippet render({ props })}
 						<button
