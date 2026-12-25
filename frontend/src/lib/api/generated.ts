@@ -1755,8 +1755,8 @@ export type SessionServiceOperations = globalThis.ReturnType<typeof createSessio
 
 /**
  * The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
- * their page. A task is a to-do block with some text on a page outside the trash and outside templates; its day is the first date in its text,
- * and it is the task of the members its text names. Nothing is stored beside the pages.
+ * their page. A task is a to-do block with some text on a page outside the trash and outside templates; its day is the
+ * first date in its text, and it is the task of the members its text names. Nothing is stored beside the pages.
  */
 export function createTasksServiceOperations(client: RpcClient) {
   return {
