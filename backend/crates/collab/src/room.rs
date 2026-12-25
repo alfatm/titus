@@ -105,8 +105,8 @@ pub struct ConnId(pub u64);
 /// gone never alias ids of today's rooms.
 static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
 
-/// What the room sends a session: what others did — a session never sees its own edits echoed back — and that the
-/// page's comments changed.
+/// What the room sends a session: what others did — a session never sees its own edits echoed back — that the
+/// page's comments changed, and that the session's member's Inbox changed.
 #[derive(Debug, Clone)]
 pub enum Event {
     /// Someone else's stored edit: the Yjs update (v1) exactly as the journal received it.
@@ -119,6 +119,9 @@ pub enum Event {
     /// The page's comments changed (D-035), whoever changed them: every session is told, the writer's own too. It
     /// carries nothing; the client asks the API for them.
     Comments,
+    /// The member's Inbox changed (D-036); carries nothing. Only the sessions of the members concerned are told,
+    /// on whatever page they are; the client asks the API for it.
+    Inbox,
 }
 
 impl Event {
@@ -127,7 +130,7 @@ impl Event {
         match self {
             Event::Edit(update) => update.len(),
             Event::Presence { payload, .. } => payload.len(),
-            Event::Left { .. } | Event::Comments => 0,
+            Event::Left { .. } | Event::Comments | Event::Inbox => 0,
         }
     }
 }
@@ -389,6 +392,23 @@ impl<J: Journal> Rooms<J> {
     /// whose queue is full is closed alone, as for any event, and asks again when it rejoins.
     pub fn comments_changed(&self, page: PageId) {
         tell_comments(&self.registry, page);
+    }
+
+    /// Tells every session of `members`, on whatever page it is, that their Inbox changed. No room is opened for
+    /// it, and a member with no page open hears nothing. Never waits and never fails, as `comments_changed`: a
+    /// session whose queue is full is closed alone, and asks again when it rejoins.
+    pub fn inbox_changed(&self, members: &[UserId]) {
+        if members.is_empty() {
+            return;
+        }
+        // The registry lock is let go before any room's state is locked: the module's lock order.
+        let rooms: Vec<Arc<Room<J>>> = {
+            let registry = self.registry.lock();
+            registry.values().map(Arc::clone).collect()
+        };
+        for room in rooms {
+            room.tell_members(members, &|| Event::Inbox);
+        }
     }
 
     /// The limits these rooms were built with.
@@ -1019,6 +1039,18 @@ impl<J: Journal> Room<J> {
     fn tell_all(&self, make: &dyn Fn() -> Event) {
         let mut state = self.state.lock();
         let mut targets: Vec<ConnId> = state.slots.keys().copied().collect();
+        self.send_locked(&mut state, &mut targets, make);
+    }
+
+    /// Hands the event `make` builds to the live slots of `members` only, as [`Room::tell_all`] does for everyone.
+    /// Nothing is made when none of them is here.
+    fn tell_members(&self, members: &[UserId], make: &dyn Fn() -> Event) {
+        let mut state = self.state.lock();
+        let mut targets: Vec<ConnId> =
+            state.slots.iter().filter(|(_, slot)| members.contains(&slot.user)).map(|(conn, _)| *conn).collect();
+        if targets.is_empty() {
+            return;
+        }
         self.send_locked(&mut state, &mut targets, make);
     }
 

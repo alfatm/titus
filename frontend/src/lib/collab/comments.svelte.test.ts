@@ -22,6 +22,7 @@ function wire(id: string, block: string | null, ids: string[], extra: Partial<Co
 			id: commentId,
 			author: ADA,
 			body: `text of ${commentId}`,
+			mentions: [],
 			created_at: '2026-12-20T10:00:00.000Z'
 		})),
 		...extra

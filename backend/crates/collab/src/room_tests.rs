@@ -1682,3 +1682,52 @@ async fn a_full_queue_loses_only_its_own_session_to_comments() -> erris::Result<
     be::sure!(matches!(took, Some(Refusal::Closed)), "the slow one is refused Closed")?;
     Ok(())
 }
+
+fn expect_inbox(event: Event) -> erris::Result<()> {
+    match event {
+        Event::Inbox => Ok(()),
+        other => Err(erris::report!(format!("expected an Inbox event, the room sent {other:?}"))),
+    }
+}
+
+/// A change of a member's Inbox reaches each of their sessions, once, on whichever page it is, and nobody else's,
+/// not even a session on the same page; a member with no session gets nothing, and no room is opened or loaded for
+/// it. Catches only the page's room told, every session told (`tell_all`), and a room opened for the signal.
+#[tokio::test(start_paused = true)]
+async fn an_inbox_change_reaches_every_session_of_the_member_and_no_other() -> erris::Result<()> {
+    let f = fixture();
+    let ann = user();
+    let ben = user();
+    let other = PageId::generate();
+    let here = f.rooms.join(f.page, ann).await;
+    let mut here = be::ok!(here, "Ann joins the page")?;
+    let there = f.rooms.join(other, ann).await;
+    let mut there = be::ok!(there, "Ann joins another page in a second tab")?;
+    let beside = f.rooms.join(f.page, ben).await;
+    let mut beside = be::ok!(beside, "Ben joins Ann's first page")?;
+
+    f.rooms.inbox_changed(&[ann]);
+    let event = be::some!(next_within(&mut here).await?, "Ann's first tab hears her Inbox changed")?;
+    expect_inbox(event)?;
+    let event = be::some!(next_within(&mut there).await?, "and so does her tab on the other page")?;
+    expect_inbox(event)?;
+    let quiet = stays_quiet(&mut here).await;
+    be::sure!(quiet, "the first tab hears it once")?;
+    let quiet = stays_quiet(&mut there).await;
+    be::sure!(quiet, "and the second once")?;
+    let quiet = stays_quiet(&mut beside).await;
+    be::sure!(quiet, "Ben, on the same page, hears nothing")?;
+
+    let open_before = f.rooms.open_pages();
+    let loads = (f.journal.loads(f.page), f.journal.loads(other));
+    f.rooms.inbox_changed(&[user()]);
+    f.rooms.inbox_changed(&[]);
+    settled(8).await;
+    be::eq!(f.rooms.open_pages(), open_before, "no room is opened for a member with no page open")?;
+    be::eq!((f.journal.loads(f.page), f.journal.loads(other)), loads, "and nothing is loaded for them")?;
+    let quiet = stays_quiet(&mut here).await;
+    be::sure!(quiet, "and Ann hears nothing of another member's change")?;
+    let quiet = stays_quiet(&mut beside).await;
+    be::sure!(quiet, "nor does Ben")?;
+    Ok(())
+}

@@ -110,8 +110,10 @@ pub struct Comment {
     pub id: uuid::Uuid,
     /// The member who wrote it.
     pub author: CommentAuthor,
-    /// Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept.
+    /// Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept. A mention counts its 39 characters.
     pub body: String,
+    /// The members its text names, each once; the text holds `@[<member id>]` where each stands. An id no member has is not here: it is text.
+    pub mentions: Vec<CommentAuthor>,
     /// When it was written, ISO-8601 UTC.
     pub created_at: String,
     /// When its text was last changed, ISO-8601 UTC; absent: never.
@@ -326,6 +328,67 @@ pub struct FavoriteSetPlaceInput {
     /// The favourite to stand behind; absent means first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_id: Option<uuid::Uuid>,
+}
+
+/// The caller's Inbox.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Inbox {
+    /// How many of the caller's entries are unread, all of them, not only those shown.
+    pub unread: i32,
+    /// The entries shown, at most fifty: unread before read, the newest first in each.
+    pub entries: Vec<InboxEntry>,
+}
+
+/// One thing the caller was told of.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct InboxEntry {
+    /// The entry itself: what *Mark all as read* names.
+    pub id: uuid::Uuid,
+    /// The comment it is about; null, both together with `threadId`: the text of `blockId` itself names the member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment_id: Option<uuid::Uuid>,
+    /// The thread of that comment; null, both together with `commentId`: the text of `blockId` itself names the member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<uuid::Uuid>,
+    /// The page the thread, or the block, is on.
+    pub page_id: uuid::Uuid,
+    /// The page's title, as the tree shows it.
+    pub page_title: String,
+    /// The page's icon; absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_icon: Option<String>,
+    /// The block the thread is on, as the thread names it; absent: the whole page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
+    /// The start of the selected text the thread is about, as it read then; absent: the whole block or page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// The member who wrote the comment, or who named the caller in the block.
+    pub author: CommentAuthor,
+    /// The start of the text as it reads now, at most 300 characters; a mention is never cut.
+    pub excerpt: String,
+    /// The members the text names, each once.
+    pub mentions: Vec<CommentAuthor>,
+    /// The text names the caller; false: a reply in a thread they wrote in.
+    pub mention: bool,
+    /// When the caller was told, ISO-8601 UTC.
+    pub told_at: String,
+    /// Whether the caller has read it.
+    pub read: bool,
+}
+
+/// How far to read the Inbox.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct InboxReadSetInput {
+    /// The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing.
+    pub through: uuid::Uuid,
+}
+
+/// How to name the thread whose entries to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct InboxThreadReadSetInput {
+    /// The thread.
+    pub thread_id: uuid::Uuid,
 }
 
 /// What the install answers about itself.
@@ -945,6 +1008,27 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `InboxService.list` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    InboxServiceListCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `InboxService.setRead` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    InboxServiceSetReadCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `InboxService.setThreadRead` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    InboxServiceSetThreadReadCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `InstanceService.info` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1191,6 +1275,20 @@ pub mod operations {
             auth: Auth::Session,
         },
         Operation {
+            id: "inboxservice_list",
+            method: "POST",
+            path: "/v1/api/pages/inbox",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "inboxservice_setread",
+            method: "POST",
+            path: "/v1/api/pages/inbox/read/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "pagesservice_backlinks",
             method: "POST",
             path: "/v1/api/pages/page/backlinks",
@@ -1320,6 +1418,13 @@ pub mod operations {
             id: "commentsservice_reply",
             method: "POST",
             path: "/v1/api/pages/thread/comment/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "inboxservice_setthreadread",
+            method: "POST",
+            path: "/v1/api/pages/thread/read/set",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },

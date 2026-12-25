@@ -5,7 +5,7 @@
  * is hand-built bytes — the codec has no server-side writer, so nothing is asserted against a test-side
  * helper; the pinned literals are what Rust writes. The mutations these catch: swapping two tag numbers,
  * writing either integer big endian, writing the UUID in any other order, trusting a `Synced` length
- * prefix that lies, ignoring a spare byte after `Left`, `Stored` or `Comments`, letting a `Presence`
+ * prefix that lies, ignoring a spare byte after `Left`, `Stored`, `Comments` or `Inbox`, letting a `Presence`
  * head shorter than 25 bytes through, and letting a short read throw instead of answering `truncated` —
  * the last one by hand.
  */
@@ -156,6 +156,10 @@ describe('the wire codec', () => {
 		// Mutation: the tags of `stored` and `comments` swapped.
 		expect(decodeServer(new Uint8Array([0x05]))).toEqual({ ok: true, frame: { kind: 'comments' } });
 		expect(decodeServer(new Uint8Array([0x05, 0]))).toEqual({ ok: false, error: 'truncated' });
+
+		// Mutation: a byte after an `inbox` accepted, or its tag read as `comments`.
+		expect(decodeServer(new Uint8Array([0x06]))).toEqual({ ok: true, frame: { kind: 'inbox' } });
+		expect(decodeServer(new Uint8Array([0x06, 0]))).toEqual({ ok: false, error: 'truncated' });
 	});
 
 	it('refuses a Synced whose length prefix promises more than the message holds', () => {
@@ -200,7 +204,7 @@ describe('the wire codec', () => {
 		// short message.
 		expect(decodeServer(new Uint8Array([]))).toEqual({ ok: false, error: 'empty' });
 		expect(decodeServer(new Uint8Array([0x7f, 9]))).toEqual({ ok: false, error: 'unknown-tag' });
-		expect(decodeServer(new Uint8Array([0x06]))).toEqual({ ok: false, error: 'unknown-tag' });
+		expect(decodeServer(new Uint8Array([0x07]))).toEqual({ ok: false, error: 'unknown-tag' });
 		expect(decodeServer(new Uint8Array([0xff]))).toEqual({ ok: false, error: 'unknown-tag' });
 	});
 
@@ -215,6 +219,7 @@ describe('the wire codec', () => {
 		const exact: Array<[string, Uint8Array]> = [
 			['stored', new Uint8Array([0x04])],
 			['comments', new Uint8Array([0x05])],
+			['inbox', new Uint8Array([0x06])],
 			['left', left(5n)],
 			['presence', presence(6n, USER, new Uint8Array([]))],
 			['synced', synced(body(7, 6), new Uint8Array([]))]

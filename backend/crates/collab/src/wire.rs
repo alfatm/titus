@@ -21,13 +21,14 @@
 //! | `0x03` | `Left` | `u64` conn id |
 //! | `0x04` | `Stored` | empty: the client's last `Edit` is stored (the client sends its next edit only after this) |
 //! | `0x05` | `Comments` | empty: the page's comments changed; ask the API for them |
+//! | `0x06` | `Inbox` | empty: this member's Inbox changed; ask the API for it |
 //!
 //! A `Synced` update carries the room's whole delete set, so a client can tell whether the room holds its
 //! deletions.
 //!
 //! A frame is exact: what a frame does not name as taking "the rest" must match its length byte for
-//! byte, so extra bytes after a `Left`, a `Stored` or a `Comments` are [`WireError::Truncated`], and so is a
-//! length prefix that promises more than the message holds. Decoding never panics: it reads through
+//! byte, so extra bytes after a `Left`, a `Stored`, a `Comments` or an `Inbox` are [`WireError::Truncated`],
+//! and so is a length prefix that promises more than the message holds. Decoding never panics: it reads through
 //! `split_first`, `split_first_chunk` and `split_at_checked`, never through an index.
 //!
 //! # The handshake
@@ -115,6 +116,8 @@ pub enum ServerFrame<'a> {
     Stored,
     /// `0x05` — the page's comments changed (D-035); the client asks the API for them.
     Comments,
+    /// `0x06` — this member's Inbox changed (D-036); the client asks the API for it.
+    Inbox,
 }
 
 /// Why a message is not a frame. Nothing here is a client's fault to guess at: each case says what
@@ -203,6 +206,8 @@ impl<'a> ServerFrame<'a> {
             0x04 => Err(WireError::Truncated),
             0x05 if rest.is_empty() => Ok(Self::Comments),
             0x05 => Err(WireError::Truncated),
+            0x06 if rest.is_empty() => Ok(Self::Inbox),
+            0x06 => Err(WireError::Truncated),
             other => Err(WireError::UnknownTag(*other)),
         }
     }
@@ -239,6 +244,7 @@ impl<'a> ServerFrame<'a> {
             }
             Self::Stored => vec![0x04],
             Self::Comments => vec![0x05],
+            Self::Inbox => vec![0x06],
         }
     }
 
@@ -250,6 +256,7 @@ impl<'a> ServerFrame<'a> {
             Event::Presence { conn, user, payload } => ServerFrame::Presence { conn: *conn, user: *user, payload },
             Event::Left { conn } => ServerFrame::Left { conn: *conn },
             Event::Comments => ServerFrame::Comments,
+            Event::Inbox => ServerFrame::Inbox,
         }
     }
 }

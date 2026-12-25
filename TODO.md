@@ -361,3 +361,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/inline-color.ts, assist.ts (`toggleInline`): colour or bold over a person's chip is not tested; the sanitiser puts the colour outside the chip, but a format the browser writes inside its `contenteditable="false"` span is unchecked.
 - backend/crates/search/src/index.rs:89: that the mark's row lock orders two writers of one page, so a name that came or went is said by exactly one of them, is reasoned, not tested: no test runs two reindexes of one page at once.
 - backend/crates/search/src/index.rs:152: a rebuild drops `Reindexed.people`, so a name a rebuild finds come or gone is told to nobody's open tab; their Inbox reads right at its next ask.
+- backend/crates/collab/src/room.rs:400: a member's Inbox is told only through the page sockets they hold; a tab with no page open hears nothing until it asks for the Inbox again.
+- backend/crates/svc/src/comments.rs:122: a delete, and a page trashed elsewhere, tell no Inbox: the number stays too high in an open tab until it next asks.
+- backend/crates/svc/src/comments.rs:118: an edit that takes a name out tells only those still in the thread; the member no longer named keeps the old excerpt in an open tab until it next asks.
+- backend/crates/svc/src/comments.rs:229: a comment on text whose thread cannot be read back after the room stored it is answered as a failure and tells no Inbox, though its entries stand.

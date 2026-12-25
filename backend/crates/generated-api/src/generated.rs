@@ -242,6 +242,54 @@ async fn history_service_set_name<S: HistoryServiceService>(::axum::extract::Sta
     Ok(Rt::respond(result))
 }
 
+/// Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
+/// one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+/// operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
+#[::async_trait::async_trait]
+pub trait InboxServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted.
+    async fn list(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceListCodes>>;
+
+    /// Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread.
+    async fn set_read(&self, ctx: &Self::Ctx, input: InboxReadSetInput) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceSetReadCodes>>;
+
+    /// Read every entry of the caller's about the thread. A thread they have no entry of, or none at all, changes nothing.
+    async fn set_thread_read(&self, ctx: &Self::Ctx, input: InboxThreadReadSetInput) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceSetThreadReadCodes>>;
+}
+
+/// Axum router for the `InboxService` service.
+pub fn inbox_service_router<S: InboxServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/pages/inbox", ::axum::routing::post(inbox_service_list::<S>))
+        .route("/v1/api/pages/inbox/read/set", ::axum::routing::post(inbox_service_set_read::<S>))
+        .route("/v1/api/pages/thread/read/set", ::axum::routing::post(inbox_service_set_thread_read::<S>))
+        .with_state(service)
+}
+
+async fn inbox_service_list<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.list(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+async fn inbox_service_set_read<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_read(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn inbox_service_set_thread_read<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_thread_read(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 /// The instance: what this install is, answered to anyone. Public because the web shell reads it before any session
 /// exists; a service that needs a member says `@auth(require: session)` (docs/API-STYLE.md).
 #[::async_trait::async_trait]

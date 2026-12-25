@@ -90,6 +90,8 @@ export const STORED = new Uint8Array([0x04]);
 
 export const COMMENTS = new Uint8Array([0x05]);
 
+export const INBOX = new Uint8Array([0x06]);
+
 /** A client message as the room reads it: the tag and the body. */
 export function clientFrame(message: Uint8Array): { tag: number; body: Uint8Array } {
 	return { tag: message[0], body: message.subarray(1) };
