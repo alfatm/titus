@@ -264,6 +264,26 @@ describe('auto-replace', () => {
 		expect(caretState()).toEqual([second.a, 2]);
 	});
 
+	it('a caption takes the arrows and the emoji, but no Markdown line start', async () => {
+		// Mutation caught: the auto-replace still kept to the text blocks (a caption's `->` and `:fire:` staying as typed);
+		// the line start let in with it (`# ` turning the picture into a heading).
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		let img = '';
+		const ed = setup((model) => {
+			[img] = model.insert({}, [{ type: 'image', html: 'cap', src: PNG, indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(img), 3);
+		await user.keyboard(' -> :fire:');
+		await vi.waitFor(() => expect(ed.model.block(img)?.html).toBe('cap → 🔥'));
+		setCaret(ed.txt(img), 0);
+		await user.keyboard('# ');
+		await vi.waitFor(() => expect(ed.model.block(img)?.html).toBe('# cap → 🔥'));
+		expect(shape(ed.model)).toEqual([['image', '# cap → 🔥', 0]]);
+	});
+
 	it('replaces nothing in a code block, or inside an inline code', async () => {
 		// Mutation caught: the gates dropped — the code's text or the `<code>` element's text
 		// would be rewritten with arrows.

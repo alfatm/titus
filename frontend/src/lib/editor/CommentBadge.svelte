@@ -3,7 +3,8 @@
 	A block's comment badge (D-035): 💬 and how many comments its open threads hold, in the row's right margin before
 	`↩ N`, as offidia's `.cm-badge` stands. A click opens the block's comments at the badge; the press keeps the caret
 	where it stands and starts no band, and the popover closing gives the caret, or the block selection, back to where
-	it was at the click. Pressing the badge of the popover that stands open closes it.
+	it was at the click. Pressing the badge of the popover that stands open closes it. The badge is reached by Tab too:
+	Enter or Space opens the comments, and a key closing them gives the focus back to the badge.
 -->
 <script lang="ts" module>
 	/** The block whose popover the last press on its own badge closed; the badge's click then opens nothing. The kit
@@ -61,20 +62,23 @@
 		event.stopPropagation();
 	}
 
+	/** A click opens the block's comments. One no pointer made (Enter or Space on the badge, which Tab reaches, or a
+	 * screen reader's) gives the focus back to the badge as a key closes them, as `↩ N` does. */
 	function onClick(event: MouseEvent): void {
 		event.stopPropagation();
 		if (closedNow) {
 			closedNow = false;
 			return;
 		}
-		nav.comments?.open(blockId, before());
+		const badge = event.currentTarget;
+		const back = event.detail === 0 && badge instanceof HTMLElement ? badge : undefined;
+		nav.comments?.open(blockId, before(), back);
 	}
 </script>
 
 <button
 	type="button"
 	class="cm-badge"
-	tabindex="-1"
 	contenteditable="false"
 	title={label}
 	aria-label={label}

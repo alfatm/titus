@@ -2,7 +2,7 @@
 // `⋮⋮` (G3B); its rows carry the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank them by.
 // *Comment* stands where comments can be written (D-035); the per-type rows come with their lanes.
 
-import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, MessageSquare, Palette, Trash2 } from '@lucide/svelte';
+import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, MessageSquare, Palette, Sigma, Trash2 } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { copyBlockLink, oneRun, planDelete, planDuplicate, planMove, planMoveRange, planPaint, planTurn, runPlan } from './block-actions';
@@ -10,6 +10,7 @@ import type { ActionCtx, Plan } from './block-actions';
 import { codeRows } from './code-tools';
 import { colorEntries } from './color';
 import { kindOf, TURN_ITEMS } from './kinds';
+import { openTexBlock } from './math-chip';
 import type { SlashKind } from './kinds';
 import { mediaRows, mediaTitle } from './media/menu-rows';
 import { openMoveTo } from './move-to';
@@ -133,8 +134,9 @@ export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind
 /** The block menu over `ids`: Delete, Duplicate, Move up, Move down, Color (the colour submenu), Comment (where
  * comments can be written, D-035), Copy link to block, Move to and Turn into page (when the editor can reach other
  * pages), the picture or file rows over a single one of them in a section of their own (M13), the code rows the same
- * way (their section stands where the media one does — a block is one type, so the two never meet), then *Turn into*
- * and its rows. Over a single table the *Turn into* section and its rows give way to *Table options*
+ * way (their section stands where the media one does — a block is one type, so the two never meet), over a single
+ * equation block *Edit equation* (offidia's registered extra), opening its editor as a click on it does, then *Turn
+ * into* and its rows. Over a single table the *Turn into* section and its rows give way to *Table options*
  * (`optionEntries`): a table is turned into nothing (D-031). */
 export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId: string, before: Restore): MenuEntry[] {
 	const rows = actionRows(ctx, ids, pageId, before);
@@ -147,6 +149,10 @@ export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId:
 	const media = ids.length === 1 ? mediaRows(ctx, ids[0], before) : [];
 	const mediaSection = media.length === 0 ? undefined : mediaTitle(ctx, ids[0]);
 	const code = ids.length === 1 ? codeRows(ctx, ids[0], before) : [];
+	const equation: MenuEntry[] =
+		ids.length === 1 && ctx.model.block(ids[0])?.type === 'equation'
+			? [{ label: m.equation_block_edit(), icon: Sigma, action: () => void openTexBlock(ids[0]) }]
+			: [];
 	return [
 		rows.delete.item,
 		rows.duplicate.item,
@@ -163,6 +169,7 @@ export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId:
 		...(ops === null ? [] : [rows.moveto.item, rows.topage.item]),
 		...(mediaSection === undefined ? [] : [{ section: mediaSection }, ...media.map((row) => row.item)]),
 		...(code.length === 0 ? [] : [{ section: m.code_section() }, ...code.map((row) => row.item)]),
+		...equation,
 		...tail
 	];
 }

@@ -430,7 +430,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | What | Behaviour |
 |---|---|
 | A thread | stands on a block, or on the page as a whole; one level of replies |
-| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block; a discussion of the whole page stands under its title, begun by *Add comment* above it |
+| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block, and so does Enter on it, reached by Tab as ↩ is; a discussion of the whole page stands under its title, begun by *Add comment* above it |
 | All of a page's threads | *Comments* in the page's ⋯, with how many are open: the open and the resolved ones in the page's order, each leading to its place |
 | The block or the text was deleted | the thread stands there under *The text was deleted*, with its quote, and can still be answered; the text back, the thread stands at it again |
 | How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |
@@ -679,15 +679,17 @@ while no tab is open, and told once per open tab); a timer per reminder held in 
 | The date | the bell and the accent colour while its moment is still to come; its title says when and whom |
 | A moment already gone | said in the popover ("nobody will be reminded"), not refused |
 | The Inbox | a reminder's row: a bell, *Reminder* and the date in the reader's words, the block's text; under *New* and *Earlier*, *Upcoming*, the member's reminders still to come, asked as the list opens, a row opening its block |
-| A tab looked at | a reminder's entry that arrives says so in a toast with *Open*; several at once, one toast with their number and *Show*; never one that stood when the app opened, never twice; a hidden tab says it once it is looked at |
+| A tab looked at | a reminder's entry that arrives says so in a toast with *Open*; several at once, one toast with their number and *Show*; never one that stood when the app opened, never twice; a hidden tab says it once it is looked at; of several tabs of one browser, the first to say it, the others not |
 | A block's text the index answers (the Inbox, search hits, backlinks, the list of tasks) | each whole stored date in the reader's words. Not so a block chip's label: it is written into the text at the next edit, and one reader's "Tomorrow" would stay there for all (D-044) |
 
 **Why:** a moment already gone is said rather than refused, since a date may rightly lie in the past and the member
 learns at once why nothing will come; the server tells nobody of it either way. The toast is the app's one passing
 message, and a member at work in another page still learns of the reminder without a browser permission (D-036). The
-first answer a tab sees is what stood when it opened, so a reload never repeats what was already said. The cost: a
-toast in each open tab of the member; the dates of an excerpt are found by their stored form, so a date typed by hand
-in that form reads as one too.
+first answer a tab sees is what stood when it opened, so a reload never repeats what was already said. The tabs of one
+browser share a short list of what one of them said, so a member with several open hears it once; a browser that
+keeps no such list says it in each tab rather than in none. The cost: two browsers, or two tabs asking at the same
+instant, each say it; the dates of an excerpt are found by their stored form, so a date typed by hand in that form
+reads as one too.
 
 **Rejected:** offidia's banner over the page (a second channel beside the toast, and it stays until dismissed); refusing
 a moment gone by (a date in the past would look broken).
@@ -771,7 +773,7 @@ scanning every page it holds; Titus keeps one document per page on the server, a
 |---|---|
 | Above the title, on hover | *Add tag* after *Add cover* while the page wears none: it opens the row and its picker; the row goes again if nothing was picked |
 | Under the title | the tags as pills in key order, each with `×` on hover, and *+ Tag*; a press on a pill opens the search on `#tag` |
-| The picker | *Find or make a tag*; the workspace's tags not worn here, ranked as offidia ranks them (equal, then starting with the words, then a level or a word starting with them, then holding them; the shallower, the more worn, then by name), each with how many other pages wear it; *Make "name"* when no tag has that key; a pick takes the name the workspace already writes and leaves the picker open; ↑/↓, Enter, Escape; Backspace in the empty field takes the last tag off; at fifty it says so |
+| The picker | *Find or make a tag*; the workspace's tags not worn here, ranked as offidia ranks them (equal, then starting with the words, then a level or a word starting with them, then holding them; the shallower, the more worn, then by name), each with how many pages wear it as the index last read them; *Make "name"* when no tag has that key; a pick takes the name the workspace already writes, and one made before the list answered takes it once it does, unless changed meanwhile; the picker stays open; ↑/↓, Enter, Escape; Backspace in the empty field takes the last tag off; at fifty it says so |
 | Colour | one of offidia's eight, drawn from the key: the same tag wears the same colour everywhere, and no colour is stored |
 | Ctrl+Z | each tag put on or taken off is one step |
 | Locked, in the trash, in a version | the pills alone; a press still searches |
@@ -787,8 +789,9 @@ behind the edits, so there is nothing to rename, delete or keep in step. The cos
 seconds behind the typing; a tag exists only while some page wears it; renaming a tag everywhere means editing every
 page that wears it; lower case is Unicode's, not a language's (a Turkish `I` lowers as an English one). The
 workspace's list is asked when the picker or the search opens, never while a member types, and it is a few seconds
-behind; the picker counts the open page from the page itself, so a tag just taken off comes back with the others that
-wear it, and one only this page wore is made anew rather than offered.
+behind. The list does not say whether it counted the open page, so its counts are shown as they came: a tag taken off
+in the seconds before may count this page once more, where taking the page out on a guess would undercount a tag put
+on just as wrongly.
 
 **Rejected:** a table of tags with ids that pages point at (a second store to keep in step through copies, versions,
 restores and two members editing at once, and a tag that outlives its last page); the tags as one list value in the

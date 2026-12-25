@@ -3,8 +3,8 @@
 	shadow root an equation inside text draws in, `drawMath`), centred, scrolling sideways when too wide. Before the
 	library has loaded the source shows, muted; a formula that does not parse shows its source in the danger colour, the
 	reason as its title. In a page that can change it is a button: a click, Enter or Space opens the editor of
-	`TexPopover.svelte` over it, as Enter over the selected block does and a new block at once (`openTexBlock`); empty,
-	it shows a hint. Read-only it is drawn and answers nothing, empty it shows nothing. With `before` (the history's
+	`TexPopover.svelte` over it, as Enter over the selected block does and a new block at once (`openTexBlock`), and the
+	block is drawn from the editor's TeX as it is typed, nothing stored until the save; empty, it shows a hint. Read-only it is drawn and answers nothing, empty it shows nothing. With `before` (the history's
 	preview) a changed equation stands struck as it was and marked as it is, each whole.
 -->
 <script lang="ts">
@@ -37,13 +37,18 @@
 
 	const nav = getEditorNav();
 	let box = $state<HTMLElement | null>(null);
+	/** The TeX in the editor open over this block, as it is typed; null while none is open. */
+	let draft = $state<string | null>(null);
+	/** What the block draws: the editor's TeX while it is open, else the stored one. */
+	const shown = $derived(draft ?? tex);
 
 	/** The editor over this block, opening on what the block holds now; false read-only or when none is mounted. */
 	function open(): boolean {
 		const el = box;
 		if (readonly || el === null || !el.isConnected) return false;
 		const text = model.block(id)?.text ?? '';
-		return openBlockTex({ block: { model, undo, nav, id }, tex: text, anchor: el.getBoundingClientRect() });
+		const block = { model, undo, nav, id };
+		return openBlockTex({ block, tex: text, anchor: el.getBoundingClientRect(), draft: (next) => (draft = next) });
 	}
 
 	// One component per drawn block: `readonly` and `id` do not change while it is mounted.
@@ -81,7 +86,7 @@
 	<div
 		bind:this={box}
 		class="eq edit"
-		class:empty={tex.trim() === ''}
+		class:empty={shown.trim() === ''}
 		role="button"
 		tabindex="0"
 		title={m.equation_block_edit()}
@@ -89,10 +94,10 @@
 		onclick={open}
 		onkeydown={onKeydown}
 	>
-		{#if tex.trim() === ''}
+		{#if shown.trim() === ''}
 			{m.equation_block_empty()}
 		{:else}
-			<span class="tex" use:formula={tex}></span>
+			<span class="tex" use:formula={shown}></span>
 		{/if}
 	</div>
 {/if}

@@ -11,7 +11,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { subtreeIds } from '#lib/shell/page-tree';
 	import { toast } from '#lib/ui/toast.svelte';
-	import type { ExportOutcome } from './archive.svelte';
+	import type { ExportOutcome, ExportStep } from './archive.svelte';
 	import { runExport } from './archive.svelte';
 	import type { ExportFormat } from './export-dialog.svelte';
 	import { closeExport, exportDialog, loadChoices, saveChoices } from './export-dialog.svelte';
@@ -27,7 +27,7 @@
 	/** The run under way; null while none is. */
 	let running = $state<AbortController | null>(null);
 	/** How far the run under way is; null before it has counted what it reads. */
-	let progress = $state<{ done: number; total: number } | null>(null);
+	let progress = $state<{ done: number; total: number; step: ExportStep } | null>(null);
 	/** What the last run ended in; null while none ended short of a download. */
 	let ended = $state<Ended | null>(null);
 
@@ -88,8 +88,8 @@
 		running = controller;
 		progress = null;
 		ended = null;
-		const report = (done: number, total: number): void => {
-			if (running === controller) progress = { done, total };
+		const report = (done: number, total: number, step: ExportStep): void => {
+			if (running === controller) progress = { done, total, step };
 		};
 		try {
 			// The box is not shown for a page with none under it: a remembered choice must not bring any unsaid.
@@ -121,7 +121,9 @@
 	/** The run button's words: how far a run is, *Try again* after one ended short, else *Export*. */
 	const runLabel = $derived.by(() => {
 		if (running !== null) {
-			return progress === null ? m.export_running() : m.export_progress({ done: progress.done, total: progress.total });
+			if (progress === null) return m.export_running();
+			const counted = { done: progress.done, total: progress.total };
+			return progress.step === 'draw' ? m.export_drawing(counted) : m.export_progress(counted);
 		}
 		return ended === null ? m.export_run() : m.export_retry();
 	});

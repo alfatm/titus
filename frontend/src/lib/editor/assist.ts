@@ -26,7 +26,7 @@ import { caretOffset, pointAt, setCaret } from './caret';
 import { lastCodeLang } from './code-lang';
 import { emojiByName } from '#lib/ui/emoji';
 import type { PageModel } from './model/page';
-import { TEXT_TYPES } from './model/schema';
+import { CAPTIONED, TEXT_TYPES } from './model/schema';
 import type { BlockType } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo, Restore } from './model/undo';
@@ -352,10 +352,12 @@ export function dropZwsp(): void {
 /** offidia's `autoText` and `replaceTyped` (edit-autoreplace-emoji.js:18-40): the characters right
  * before the caret, in their text node only, rewritten as one step; the caret right after. The
  * `AUTO_TEXT` pairs first; then, when they find nothing, a `:name:` whose closing colon has just
- * landed (offidia's `emojiColon`, edit-autoreplace-emoji.js:100-106), replaced by its emoji. */
-function autoReplace(ctx: AssistCtx): boolean {
+ * landed (offidia's `emojiColon`, edit-autoreplace-emoji.js:100-106), replaced by its emoji. A picture's or file's
+ * caption gets it too (offidia's one input handler runs it there, edit-input.js), though no other assist. */
+export function autoReplace(ctx: AssistCtx): boolean {
 	const { model, id, el } = ctx;
-	if (!richText(ctx)) return false;
+	const type = ctx.cell === undefined ? model.block(id)?.type : undefined;
+	if (!richText(ctx) && (type === undefined || !CAPTIONED.has(type))) return false;
 	const r = collapsedRange(el);
 	if (r === undefined) return false;
 	const node = r.startContainer;

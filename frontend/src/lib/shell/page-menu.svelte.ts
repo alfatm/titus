@@ -45,15 +45,36 @@ export function offerPageMenu(entries: () => MenuEntry[], rank: number): () => v
 	return pageMenu.offer({ entries, rank });
 }
 
+/** How many frames the menu shown again is watched for the focus its opening puts on the first row. */
+const FOCUS_FRAMES = 6;
+
 /**
  * Stand the ⋯ menu again where it was last opened, its entries built afresh (offidia's `openMoreMenu(anchor)` after a
  * look row): a row that changes the page shows its new tick in place. Shown at once, without the opening stagger.
+ * `picked`, the label of the row just picked, takes the focus the opening gives the first row, so a keyboard member
+ * goes on from the row they picked.
  */
-export function reopenPageMenu(): void {
+export function reopenPageMenu(picked?: string): void {
 	const anchor = menuState.anchor;
 	const entries = pageMenu.entries;
 	if (anchor === null || entries === null) return;
 	const built = entries();
 	openMenu(anchor, built);
 	fillMenu(built);
+	if (picked !== undefined) focusRow(picked, FOCUS_FRAMES);
+}
+
+/** For `frames` frames, while the focus stands in the open menu on another row, put it on the row labelled `label`:
+ * the menu gives its first row the focus a frame or so after it opens. */
+function focusRow(label: string, frames: number): void {
+	if (frames <= 0) return;
+	requestAnimationFrame(() => {
+		const menu = document.querySelector<HTMLElement>('.menu[data-slot="menu-content"]');
+		const rows = [...(menu?.querySelectorAll<HTMLElement>('[data-slot="menu-item"]') ?? [])];
+		const row = rows.find((one) => (one.querySelector('.lb')?.firstChild?.textContent ?? '').trim() === label);
+		const focused = document.activeElement;
+		const inMenu = menu !== null && focused instanceof Node && menu.contains(focused);
+		if (row !== undefined && inMenu && focused !== row) row.focus();
+		focusRow(label, frames - 1);
+	});
 }

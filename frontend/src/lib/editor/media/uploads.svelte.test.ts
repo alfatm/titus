@@ -26,7 +26,7 @@ vi.mock('./upload', () => ({
 const toastStub = vi.hoisted(() => vi.fn());
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
 
-import { uploads } from './uploads.svelte';
+import { coverKey, uploads } from './uploads.svelte';
 import type { UploadCtx } from './uploads.svelte';
 
 /** An update from the server carries any origin but `LOCAL`; this stands for the peer. */
@@ -277,6 +277,44 @@ describe('Uploads', () => {
 		await done;
 		expect(toastStub).toHaveBeenCalledWith(m.media_upload_dropped({ name: 'gone.png' }));
 		expect(uploads.of(id)).toBeUndefined();
+	});
+
+	it('a cover lands as one undo step over the cover it was started from; one changed meanwhile stays, said', async () => {
+		// Mutations: the cover written outside the undo, or without a step of its own; a cover set meanwhile overwritten
+		// by the upload; the overtaken upload dropped in silence; a superseded cover upload still landing; the phase not
+		// filed under the cover's key.
+		toastStub.mockClear();
+		const { model, undo, ctx } = page();
+		model.setLook({ cover: 'preset:red' });
+		const key = coverKey('p1');
+		const first = deferred();
+		const done = uploads.start(ctx, key, 'image', png('sea.png'), 'cover', first.uploader);
+		expect(uploads.of(key)).toMatchObject({ phase: 'uploading', name: 'sea.png' });
+		first.resolve({ src: ASSET, size: 3, mediaType: 'image/png' });
+		await done;
+		expect(model.look().cover).toBe(ASSET);
+		expect(uploads.of(key)).toBeUndefined();
+		undo.undo();
+		expect(model.look().cover).toBe('preset:red');
+
+		const late = deferred();
+		const overtaken = uploads.start(ctx, key, 'image', png('late.png'), 'cover', late.uploader);
+		model.doc.transact(() => model.setLook({ cover: 'preset:blue' }), REMOTE);
+		late.resolve({ src: PEER, size: 3, mediaType: 'image/png' });
+		await overtaken;
+		expect(model.look().cover).toBe('preset:blue');
+		expect(toastStub).toHaveBeenCalledWith(m.cover_upload_overtaken());
+
+		const older = deferred();
+		const newer = deferred();
+		const one = uploads.start(ctx, key, 'image', png('a.png'), 'cover', older.uploader);
+		const two = uploads.start(ctx, key, 'image', png('b.png'), 'cover', newer.uploader);
+		older.resolve({ src: PEER, size: 3, mediaType: 'image/png' });
+		await one;
+		expect(model.look().cover).toBe('preset:blue');
+		newer.resolve({ src: FRESH, size: 3, mediaType: 'image/png' });
+		await two;
+		expect(model.look().cover).toBe(FRESH);
 	});
 
 	it('runs at most two uploads at once, the third starting when one resolves', async () => {

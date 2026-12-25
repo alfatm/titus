@@ -67,22 +67,29 @@ export function rangeHtml(el: HTMLElement, range: Range): string {
 }
 
 /** `range` cut down to the part of it inside the editable `el`, which it crosses. */
-function partIn(el: HTMLElement, range: Range): Range {
+export function partIn(el: HTMLElement, range: Range): Range {
 	const part = range.cloneRange();
 	if (!el.contains(range.startContainer)) part.setStart(el, 0);
 	if (!el.contains(range.endContainer)) part.setEnd(el, el.childNodes.length);
 	return part;
 }
 
-/** The editables of `root` (blocks' texts, table cells) holding a part of `range`, in page order, when there are
- * several and one of those parts touches a comment's mark or an equation. Null otherwise: the copy is
- * `markedEditable`'s, or the browser's. */
-export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
+/** The editables of `root` that can change (blocks' texts, captions, table cells) holding a part of `range`, in page
+ * order, when there are several; null otherwise. A read-only one is left out: its words are neither copied by the
+ * page's own copy nor cut. */
+export function editablesAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
 	if (range.collapsed) return null;
 	const els = [...root.querySelectorAll<HTMLElement>('.txt[data-edit]')].filter(
 		(el) => el.isContentEditable && range.intersectsNode(el) && !partIn(el, range).collapsed
 	);
-	if (els.length < 2) return null;
+	return els.length < 2 ? null : els;
+}
+
+/** `editablesAcross`, when one of those parts touches a comment's mark or an equation. Null otherwise: the copy is
+ * `markedEditable`'s, or the browser's. */
+export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
+	const els = editablesAcross(root, range);
+	if (els === null) return null;
 	const touches = (el: HTMLElement): boolean =>
 		[...el.querySelectorAll(OWN)].some((span) => range.intersectsNode(span));
 	return els.some(touches) ? els : null;
@@ -109,6 +116,23 @@ export function dropCaret(el: HTMLElement, x: number, y: number): Range | null {
 	if (range === null || !el.contains(range.startContainer)) return null;
 	range.collapse(true);
 	return range;
+}
+
+/** The type a drag of the page's own words carries beside their HTML; what it holds names that one drag. */
+const OWN_DRAG = 'application/x-titus-words';
+/** The drag of words last begun in this tab. */
+let ownDrag = '';
+
+/** Name the drag `dt` as this tab's own words, being the selection. */
+export function markOwnDrag(dt: DataTransfer): void {
+	ownDrag = `${Date.now()}-${Math.random()}`;
+	dt.setData(OWN_DRAG, ownDrag);
+}
+
+/** Whether `dt` drags the words this tab last began to drag: only then is the selection what a move takes away. A drag
+ * from another window or tab, or of a link, leaves whatever is selected here alone. */
+export function isOwnDrag(dt: DataTransfer): boolean {
+	return ownDrag !== '' && dt.getData(OWN_DRAG) === ownDrag;
 }
 
 /** What a paste of the clipboard's `html` types at the caret, its marks through `keep` (none kept without it). */

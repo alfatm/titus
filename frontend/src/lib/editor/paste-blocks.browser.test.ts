@@ -463,6 +463,25 @@ describe('a paste ending with a table, and the 1 MiB bound', () => {
 		expect(toastSpy).toHaveBeenCalledTimes(2);
 	});
 
+	it('a paste into a code block is measured as code stores it, escaped', async () => {
+		// Mutation caught: a code paste measured by its plain text (a text of `<` under the limit in characters, past it
+		// escaped as `&lt;`, going through as an edit the provider refuses); a newline not counted as its `<br>`.
+		toastSpy.mockClear();
+		let c = '';
+		const ed = setup((model) => {
+			[c] = model.insert({}, [{ type: 'code', text: 'x', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(c), 1);
+		const fifth = Math.floor(PASTE_MAX_BYTES / 4) + 1;
+		expect(fire(ed.txt(c), textDt('<'.repeat(fifth))).defaultPrevented).toBe(true);
+		expect(fire(ed.txt(c), textDt('\n'.repeat(fifth))).defaultPrevented).toBe(true);
+		expect(fire(ed.txt(c), textDt('<'.repeat(fifth - 2))).defaultPrevented).toBe(false);
+		await tick();
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()], [m.toast_paste_too_large()]]);
+	});
+
 	it('a one-line paste the browser types is measured as stored: formatting and addresses count, a page’s styles do not', async () => {
 		// Mutations caught: the browser's own paste measured by its plain text (a few letters with a long address going
 		// through, an edit the provider refuses); a caption's paste not measured; the HTML measured before the

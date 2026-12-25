@@ -324,10 +324,10 @@ describe('the cover above the page', () => {
 		expect(getComputedStyle(page).paddingTop).toBe('18px');
 	});
 
-	it('the editor\'s end leaves a drag, a picker and an upload writing nothing', async () => {
+	it('the editor\'s end leaves a drag and a picker writing nothing, and an upload under way lands', async () => {
 		// Mutation caught: the window's drag listeners outliving the cover (a stray move after a lock remount shifting
-		// nothing but throwing, or writing); the picker left standing in the body; an upload landing in a page whose
-		// editor was made afresh (a locked one among them).
+		// nothing but throwing, or writing); the picker left standing in the body; an upload lost with the editor it was
+		// begun in, where a picture block's lands.
 		const one = mountWith(LINKED);
 		await tick();
 		await userEvent.click(tool(one.container, 'reposition') as HTMLElement);
@@ -349,8 +349,7 @@ describe('the cover above the page', () => {
 		void unmount(two.app);
 		await expect.poll(() => picker()).toBeNull();
 		answer.resolve({ src: ASSET, size: 1, mediaType: 'image/png' });
-		await new Promise((done) => setTimeout(done, 20));
-		expect(model.look().cover).toBe('preset:red');
+		await expect.poll(() => model.look().cover).toBe(ASSET);
 		expect(mocks.toast).not.toHaveBeenCalled();
 		two.undo.destroy();
 		two.doc.destroy();
