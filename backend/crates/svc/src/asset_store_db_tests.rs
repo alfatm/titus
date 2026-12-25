@@ -166,6 +166,31 @@ async fn a_row_without_its_bytes_is_an_error() -> erris::Result<()> {
     Ok(())
 }
 
+/// An object whose length is not its row's `size` is an error naming the asset and both lengths: a damaged
+/// file is a fault the operator must see, never bytes served as if whole.
+///
+/// Mutation this catches: the length check dropped from `read` (the short object would be answered as the asset).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_object_of_another_length_than_its_row_is_an_error() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let member = be::ok!(member(pool).await, "a member")?;
+    let store = MemStore::new();
+
+    let row = be::ok!(
+        pages::assets::record(pool, &want_row(UNUSED_ID, b"twelve bytes"), member).await,
+        "the row is recorded by hand"
+    )?;
+    be::ok!(store.put(&asset_store::object_key(UNUSED_ID), b"cut".to_vec()).await, "a shorter object")?;
+    let report = be::err!(asset_store::read(pool, &store, &row.id).await, "a damaged object is a fault")?;
+    let told = report.to_string();
+    be::contains!(&told, UNUSED_ID, "the error names the asset")?;
+    be::contains!(&told, "12", "the error names the expected length")?;
+    be::contains!(&told, "3 bytes", "the error names the found length")?;
+    Ok(())
+}
+
 /// The same bytes twice are one asset: one id, one row and one object — the put's write-once rule carries the
 /// second keep over the standing object, and the row's conflict rule over the standing row.
 ///

@@ -213,7 +213,8 @@ fn a_header_already_standing_writes_nothing() -> erris::Result<()> {
 /// A member is on the page; the header sets a new title: one edit is stored, filed as a member's edit with the new
 /// title as the tree's copy, and the member hears it exactly as stored.
 ///
-/// Mutation this catches: the edit stored without being sent; the title's copy not filed with it.
+/// Mutation this catches: the edit stored without being sent; the title's copy not filed with it; the edit filed
+/// under another author than the member who set the header.
 #[tokio::test(start_paused = true)]
 async fn rooms_set_header_tells_the_page_and_files_the_title_copy() -> erris::Result<()> {
     let f = fixture();
@@ -222,8 +223,10 @@ async fn rooms_set_header_tells_the_page_and_files_the_title_copy() -> erris::Re
     let a = join(&f).await;
     let mut a = be::ok!(a, "A joins")?;
 
-    let set = f.rooms.set_header(f.page, user(), title_only("Plan B")).await?;
+    let setter = user();
+    let set = f.rooms.set_header(f.page, setter, title_only("Plan B")).await?;
     be::sure!(set == Appended::Written, "the header is stored as one edit")?;
+    be::eq!(f.journal.authors(f.page), vec![setter], "filed under the member who set it")?;
 
     let stored = f.journal.appends(f.page);
     be::sure!(stored.len() == 1, "exactly one edit was stored")?;

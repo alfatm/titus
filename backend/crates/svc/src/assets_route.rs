@@ -59,7 +59,7 @@ async fn asset<S: ObjectStore>(
         Ok(None) => {
             return caller::refusal(StatusCode::NOT_FOUND, "not_found", "no asset answers to that id").into_response();
         }
-        // The store failed, or a row names bytes it does not hold: a fault the operator must see, never the
+        // The store failed, or a row names bytes it does not hold whole: a fault the operator must see, never the
         // calm 404 of an asset that was never uploaded.
         Err(report) => {
             tracing::error!(asset = %id, error = ?report, "assets: the bytes behind this id could not be read");

@@ -273,3 +273,31 @@ async fn a_row_without_its_bytes_is_a_failure_not_an_absence() -> erris::Result<
     be::contains!(&answer.text(), "internal_error", "the envelope says so")?;
     Ok(())
 }
+
+/// A row recorded by hand whose media type is no header value (a line break in it) is served as nothing: `503
+/// internal_error`, the same fault line as a row without its object, though the bytes stand whole.
+///
+/// Mutation this catches: the bytes served under a guessed type (`application/octet-stream`, or none) when the row's
+/// type cannot be a header.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_row_whose_type_is_no_header_value_is_a_failure() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "assets-type").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let store = Arc::new(MemStore::new());
+
+    let bytes = png();
+    let id = asset_store::asset_id(&bytes);
+    let row =
+        pages::assets::AssetRow { id: id.clone(), size: bytes.len() as i64, media_type: "image/png\n".to_owned() };
+    be::ok!(pages::assets::record(pool, &row, author).await, "the row is recorded by hand")?;
+    be::ok!(store.put(&asset_store::object_key(&id), bytes).await, "its bytes stand whole")?;
+
+    let answer = be::ok!(get_asset(&state, &store, &id, Some(token.as_str())).await, "the GET answers")?;
+    be::eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "a type that is no header value is a fault")?;
+    be::contains!(&answer.text(), "internal_error", "the envelope says so")?;
+    Ok(())
+}

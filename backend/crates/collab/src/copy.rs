@@ -74,8 +74,9 @@ const SUB_PAGE: &str = "page";
 pub struct FreshIds {
     /// Each live block's key → the fresh `Uuid::new_v4` id its copy takes.
     pub ids: HashMap<String, String>,
-    /// The bytes of the live blocks' text without the marks of comments, which the copy does not carry: the copy's
-    /// update holds at least these, so a set whose sum passes the limit can be refused before the rest of it is read.
+    /// The bytes of the live blocks' texts (a block's own text, a table's live cells) without the marks of comments,
+    /// which the copy does not carry: the copy's update holds at least these, so a set whose sum passes the limit can
+    /// be refused before the rest of it is read.
     pub text_bytes: usize,
 }
 
@@ -96,12 +97,49 @@ pub fn fresh_block_ids(source: &[u8]) -> erris::Result<FreshIds> {
         if is_deleted(&block, &read) {
             continue;
         }
-        if let Some(Out::YText(text)) = block.get(&read, HTML) {
-            text_bytes = text_bytes.saturating_add(strip_marks(&text.get_string(&read)).len());
-        }
+        text_bytes = text_bytes.saturating_add(copied_text_bytes(&block, &read));
         ids.insert(id.to_owned(), Uuid::new_v4().to_string());
     }
     Ok(FreshIds { ids, text_bytes })
+}
+
+/// The bytes of the texts the copy of the live block `block` holds, read as `copy_block` and `copy_nested` copy them:
+/// its own text and every text in a nested map, without the marks of comments, a deleted row or column and the cells
+/// under a deleted column left out. A link re-pointed may change a text's length by a few bytes either way; the count
+/// is the floor the early refusal needs, not the copy's size.
+fn copied_text_bytes<T: ReadTxn>(block: &MapRef, read: &T) -> usize {
+    let dead_cols = deleted_columns(block, read);
+    let mut bytes = 0usize;
+    for (key, value) in block.iter(read) {
+        match value {
+            Out::YText(text) if key == HTML => {
+                bytes = bytes.saturating_add(strip_marks(&text.get_string(read)).len());
+            }
+            Out::YMap(nested) => bytes = bytes.saturating_add(nested_text_bytes(&nested, read, &dead_cols, key)),
+            _ => {}
+        }
+    }
+    bytes
+}
+
+/// [`copied_text_bytes`] for a map nested in a block under `path`.
+fn nested_text_bytes<T: ReadTxn>(map: &MapRef, read: &T, dead_cols: &HashSet<String>, path: &str) -> usize {
+    let under_dead = path.ends_with(".cells") || path.ends_with(".colors");
+    let mut bytes = 0usize;
+    for (key, value) in map.iter(read) {
+        if under_dead && dead_cols.contains(key) {
+            continue;
+        }
+        match value {
+            Out::YText(text) => bytes = bytes.saturating_add(strip_marks(&text.get_string(read)).len()),
+            Out::YMap(nested) if !is_deleted(&nested, read) => {
+                let deeper = format!("{path}.{key}");
+                bytes = bytes.saturating_add(nested_text_bytes(&nested, read, dead_cols, &deeper));
+            }
+            _ => {}
+        }
+    }
+    bytes
 }
 
 /// The original document `source`, whole, or nothing: the same refusals as `append_update`.

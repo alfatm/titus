@@ -304,6 +304,37 @@ async fn a_page_that_is_gone_refuses_the_move() -> erris::Result<()> {
     Ok(())
 }
 
+/// A move into a page the tree no longer holds is refused even when it takes no thread along: no edit and no forward
+/// of it is stored.
+///
+/// Mutation this catches: the page's row checked only by the threads' foreign key (a move of a block without threads
+/// would be stored, its forward pointing into a page nobody can open).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_page_that_is_gone_refuses_a_move_without_threads() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let source = page_row(pool, author).await?;
+    let gone = PageId::generate();
+    let journal = journal(pool);
+
+    let forwards = [forward(source, "lonely", "n1", &[])];
+    let meta = EditMeta { forwards: &forwards, ..EditMeta::default() };
+    let refusal =
+        be::err!(journal.append(gone, author, &blob(1, 8), meta).await, "a move into a page that is gone is refused")?;
+    drop(refusal);
+    let edits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(gone.0).fetch_one(pool).await?;
+    be::eq!(edits, 0, "no edit of the gone page stored")?;
+    let forwarded: i64 = sqlx::query_scalar("SELECT count(*) FROM block_forwards WHERE from_page = $1")
+        .bind(source.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(forwarded, 0, "no forward filed")?;
+    Ok(())
+}
+
 /// An Inbox entry of a page's text where the move found it: `(page, block, created_at, read_at)` as text.
 type Told = (Uuid, String, String, Option<String>);
 

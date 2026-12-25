@@ -429,8 +429,9 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022) with the
     /// threads and the Inbox entries that go along, and the thread a comment on selected text opens with its first
     /// comment (D-035). A `restored_from` naming no earlier edit is refused by the table's check, and the whole edit
-    /// rolls back with the refusal. A page with no `pages` row is no error — the copies simply touch zero rows —
-    /// unless a thread or an Inbox entry would come to stand on it: that edit is refused whole. The statements are
+    /// rolls back with the refusal; an edit carrying both a comment and a restore is refused before anything is
+    /// written. A page with no `pages` row is no error — the copies simply touch zero rows — unless the edit moves
+    /// blocks into it or opens a thread on it: that edit is refused whole. The statements are
     /// [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
@@ -457,6 +458,20 @@ pub async fn append_in(
     update: &[u8],
     meta: EditMeta<'_>,
 ) -> erris::Result<()> {
+    // A comment's edit joins a version and a restore opens one: no edit is both, and such an edit is refused before
+    // anything is written, never stored with the restore's marker dropped.
+    let both = meta.comment.is_some() && meta.restored_from.is_some();
+    if both {
+        return Err(erris::report!("page {page}: an edit is a comment's or a restore, never both"));
+    }
+    // A move files forwards into the page and takes threads and Inbox entries there: a page without its `pages` row
+    // refuses it whole, whatever it would take along. The row is held against a purge until the commit.
+    if !meta.forwards.is_empty() {
+        let held: Option<Uuid> = sqlx::query_scalar(HOLD_PAGE).bind(page.0).fetch_optional(&mut *conn).await?;
+        if held.is_none() {
+            return Err(erris::report!("page {page}: blocks cannot move into a page the tree does not hold"));
+        }
+    }
     // One transaction for the number, the row, the version and the copies: a failed append burns no
     // number and leaves no half-written edit, because a rollback takes the bumped `page_heads` row
     // with it. The upsert's row lock orders simultaneous appends of one page — each waits for the
@@ -629,6 +644,9 @@ const INSERT_EDIT: &str = "
     VALUES ($1, $2, $3, clock_timestamp(), $4, $5)
 ";
 
+/// The page's row, held against a purge (`FOR KEY SHARE`) until the edit commits; none when the tree does not hold it.
+const HOLD_PAGE: &str = "SELECT id FROM pages WHERE id = $1 FOR KEY SHARE";
+
 /// The tree's copy of the page's title, written beside the edit that changed it (D-014). The page is the
 /// journal's, not the tree's: a page with no `pages` row simply answers zero rows, which is no error.
 const SET_TITLE: &str = "UPDATE pages SET title = $2 WHERE id = $1";
@@ -661,8 +679,8 @@ const SET_FORWARDS: &str = "
 /// - A resolved thread goes too, and one whose comments are all deleted: a reply reopens the first, and nothing says
 ///   the second is done with.
 ///
-/// A thread's `created_at`, quote and state stay as they are. A page `$1` that is gone fails the foreign key, and the
-/// whole edit rolls back with it: the blocks then stay where they were, and their threads with them.
+/// A thread's `created_at`, quote and state stay as they are. A page `$1` that is gone never gets here: `append_in`
+/// refuses the move before anything is written, and holds the page's row until the commit.
 const MOVE_BLOCK_THREADS: &str = "
     WITH moved AS (
         SELECT t.id, f.to_block

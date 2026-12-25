@@ -129,6 +129,15 @@ pub async fn create(pool: &PgPool, by: UserId, page: PageId, block: Option<&str>
     }
     let mut tx = pool.begin().await?;
     read_committed(&mut tx).await?;
+    // The page's row held against a purge until the thread is in: a purge already under way is waited for, and a
+    // page it took is `NotFound`, never the thread's foreign key failing as a fault.
+    let held: Option<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM pages WHERE id = $1 FOR KEY SHARE")
+        .bind(page.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if held.is_none() {
+        return Err(Error::NotFound(page).into());
+    }
     ensure_standing(&mut tx, page).await?;
     let thread = ThreadId::generate();
     sqlx::query(

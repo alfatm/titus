@@ -204,6 +204,55 @@ async fn a_comment_on_text_walks_the_wire() -> erris::Result<()> {
     Ok(())
 }
 
+/// Ben comments on Ann's words naming her, and the thread cannot be read back once the room stored it (a trigger of the
+/// test's own deletes the comment as it is inserted): the answer is a failure, yet Ann's session on another page hears
+/// that her Inbox changed, since her entry stands.
+///
+/// Mutation this catches: the Inbox told only after the thread is read back (a stored entry nobody is told of).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_comment_on_text_not_read_back_still_tells_whom_it_names() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Unread-Ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "Unread-Ben").await, "Ben signs in")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "Ann's page")?;
+    let elsewhere = be::ok!(pages::create(pool, ann, None, None).await, "where Ann is")?;
+    seed_blocks(&state, page.id, ann, &[("b1", "abcd", false)]).await?;
+    let mut session = be::ok!(state.rooms.join(elsewhere.id, ann).await, "Ann's session")?;
+    sqlx::query(
+        "CREATE FUNCTION hide_new_comment() RETURNS trigger AS $$ BEGIN
+           UPDATE comments SET deleted_at = clock_timestamp() WHERE id = NEW.id;
+           RETURN NULL;
+         END $$ LANGUAGE plpgsql",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER hide_new_comment AFTER INSERT ON comments FOR EACH ROW EXECUTE FUNCTION hide_new_comment()",
+    )
+    .execute(pool)
+    .await?;
+
+    let body = json!({
+        "page_id": page.id.0,
+        "block_id": "b1",
+        "body": format!("@[{}] why these two?", ann.0),
+        "range": {"start": 1, "end": 3, "text": "bc"},
+    });
+    let (_, answer) = be::ok!(call(&state, CREATE, Some(ben_token.as_str()), body).await, "Ben's create answers")?;
+    be::eq!(code_of(&answer)?.as_str(), "not_found", "the thread cannot be read back: {answer}")?;
+    let told: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inbox WHERE user_id = $1").bind(ann.0).fetch_one(pool).await?;
+    be::eq!(told, 1, "Ann's entry stands")?;
+    let next = tokio::time::timeout(std::time::Duration::from_secs(5), session.next()).await;
+    let event = be::some!(be::ok!(next, "an event within 5 s")?, "the session still stands")?;
+    be::sure!(matches!(event, collab::Event::Inbox), "Ann's session hears her Inbox changed: {event:?}")?;
+    Ok(())
+}
+
 /// Each refusal of a comment on text answers its code: text that reads otherwise `comment_text_changed`, a deleted
 /// block `not_found`, a range without a block, a row without a column, an end not past the start and a blank text
 /// `comment_invalid`, a page in the trash `page_trashed`. After them all, no thread and no comment stand, and the
