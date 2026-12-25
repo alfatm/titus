@@ -878,3 +878,60 @@ async fn comments_score_and_rank_as_text() -> erris::Result<()> {
     )?;
     Ok(())
 }
+
+/// A row read through the journal is found by the text of its values (D-052): the entry stands first in the page
+/// under `=values`, the hit names no block to jump to, and a reference to that entry lands nowhere.
+///
+/// Mutation this catches: the values left out of the reindex; their entry written after the blocks; its id answered
+/// as a block to jump to; a reference resolved onto it as if it were a block.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_row_is_found_by_its_values_and_the_hit_names_no_block() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+
+    let row = PageId::generate();
+    tree_page(pool, row, "A row", None, false, author).await?;
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let values = doc.get_or_insert_map("values");
+    {
+        let mut txn = doc.transact_mut();
+        let entry = root.insert(&mut txn, "blk-1", MapPrelim::default());
+        entry.insert(&mut txn, "type", "p");
+        entry.insert(&mut txn, "pos", "a0");
+        entry.insert(&mut txn, "html", TextPrelim::new("Body text"));
+        let value: std::collections::HashMap<String, yrs::Any> =
+            std::collections::HashMap::from([("text".to_owned(), yrs::Any::from("Call the supplier"))]);
+        values.insert(&mut txn, "p1", yrs::Any::from(value));
+    }
+    let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let journal = journal(pool);
+    journal.append(row, author, &update, EditMeta::default()).await?;
+    let reindexed = index::reindex(pool, &journal, row).await?;
+    be::eq!(reindexed.blocks, 2, "the block and the values' entry")?;
+    let first: String = sqlx::query_scalar(
+        "SELECT block_id FROM search_blocks WHERE page_id = $1 ORDER BY pos COLLATE \"C\", block_id LIMIT 1",
+    )
+    .bind(row.0)
+    .fetch_one(pool)
+    .await?;
+    be::eq!(first.as_str(), crate::text::VALUES_ID, "the values stand first in the page")?;
+
+    let ask = Ask { query: "supplier", ..Ask::default() };
+    let found = query::search(pool, &ask).await?;
+    be::eq!(found.total, 1, "the row is found by its value")?;
+    let hit = first_page(&found)?;
+    be::eq!(hit.page.id, row, "and it is the row")?;
+    let block = be::some!(hit.blocks.first(), "the values answer as a hit")?;
+    be::none!(&block.block_id, "naming no block to jump to")?;
+    be::none!(&block.thread_id, "nor a thread")?;
+    be::sure!(!block.snippet.is_empty(), "with a snippet of the value")?;
+
+    let asked = crate::refs::BlockRef { page: row, block: crate::text::VALUES_ID.to_owned() };
+    let resolved = crate::refs::resolve(pool, &[asked]).await?;
+    let landed = be::some!(resolved.first(), "one answer")?;
+    be::eq!(landed.state, crate::refs::State::Gone, "a reference never lands on the values")?;
+    Ok(())
+}

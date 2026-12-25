@@ -43,7 +43,7 @@ pub struct AssetCreateInput {
 /// A block or a comment a search found words in.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct BlockHit {
-    /// The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion.
+    /// The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion, and for the text of a row's values, which stands above its blocks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_id: Option<String>,
     /// For a comment, its thread: open it to show the comment; absent for a block.
@@ -585,7 +585,7 @@ pub struct PageBacklinksInput {
 /// One block as the editor stores it.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageBlockInput {
-    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page.
+    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database.
     #[serde(rename = "type")]
     pub r#type: String,
     /// The depth, 0 to 8.
@@ -615,7 +615,7 @@ pub struct PageBlockInput {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<String>,
-    /// The id of the page a page block opens.
+    /// The id of the page a page block opens, or of the database a database block shows: required for a database block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
