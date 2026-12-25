@@ -583,3 +583,51 @@ fn fresh_block_ids_names_every_live_block_once() -> erris::Result<()> {
     be::sure!(fresh_block_ids(&[0xff, 0x01, 0x02]).is_err(), "a state that does not decode is refused")?;
     Ok(())
 }
+
+/// A copy carries no comment (D-035): the marks go from a paragraph's text and from a cell's, their words and a
+/// mention inside one kept and the mention re-pointed at the copy; the size counted ahead is the text without them.
+///
+/// Catches: the cells forgotten; the marks copied; the marks counted in `text_bytes` (a set near the limit refused
+/// for bytes the copy does not hold).
+#[test]
+fn a_copy_carries_no_comment() -> erris::Result<()> {
+    let u = Uuid::new_v4();
+    let v = Uuid::new_v4();
+    let a = Uuid::from_u128(0xa1);
+    let a2 = Uuid::from_u128(0xa2);
+    let remap = HashMap::from([(a, a2)]);
+    let mention = |page: Uuid| format!("<a href=\"#p/{page}\" data-page=\"{page}\">m</a>");
+    let para = format!("a<span data-comment=\"{u}\">b {}</span>", mention(a));
+    let cell = format!("<span data-comment=\"{v}\">c</span>");
+    let state = written(|txn, _page, blocks| {
+        let block = blocks.insert(txn, "p", MapPrelim::default());
+        block.insert(txn, "pos", "a0");
+        block.insert(txn, "type", "p");
+        block.insert(txn, "html", TextPrelim::new(para.as_str()));
+        let table = blocks.insert(txn, "t", MapPrelim::default());
+        table.insert(txn, "pos", "a1");
+        table.insert(txn, "type", "table");
+        table.insert(txn, "html", TextPrelim::new(""));
+        let cols = table.insert(txn, "cols", MapPrelim::default());
+        let c1 = cols.insert(txn, "c1", MapPrelim::default());
+        c1.insert(txn, "pos", "a0");
+        let rows = table.insert(txn, "rows", MapPrelim::default());
+        let r1 = rows.insert(txn, "r1", MapPrelim::default());
+        r1.insert(txn, "pos", "a0");
+        let cells = r1.insert(txn, "cells", MapPrelim::default());
+        cells.insert(txn, "c1", TextPrelim::new(cell.as_str()));
+    });
+
+    let fresh = fresh_block_ids(&state)?;
+    let stripped = format!("ab {}", mention(a));
+    be::eq!(fresh.text_bytes, stripped.len(), "the size counted ahead is the text without its marks")?;
+    let blocks = own_ids(&state)?;
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
+    let update = be::some!(copied.update, "the copy writes an update")?;
+    let copy = read_doc(&update)?;
+    let paragraph = copy.blocks.iter().find(|block| block.fields.get("type") == Some(&Any::from("p")));
+    let paragraph = be::some!(paragraph, "the paragraph is copied")?;
+    be::eq!(&paragraph.html, &format!("ab {}", mention(a2)), "the paragraph's words kept, the mention re-pointed")?;
+    be::eq!(cell_of(&update)?, "c".to_owned(), "the cell's words kept, its mark gone")?;
+    Ok(())
+}

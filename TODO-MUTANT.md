@@ -942,3 +942,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/mark-clip.browser.test.ts › takes the copies of commented words inside one editable, and leaves the others to the browser: drop the same-editable check or the `intersectsNode` loop in `markedEditable`.
 - frontend/src/lib/editor/mark-clip.browser.test.ts › writes the words with their mark and formatting, and nothing of their look: stop the ancestor walk at the common ancestor; skip `sanitizeInline` in `rangeHtml`.
 - frontend/src/lib/editor/mark-clip.browser.test.ts › types a pasted mark only when the page lets it stay: call `filterMarks` without `keep`, or not at all, in `markedPaste`.
+- backend/crates/model/src/inline.rs › strip_marks_takes_the_marks_and_nothing_else: drop the first `</span>` after a mark instead of its own; drop an unclosed mark's text or a stray `</span>`; end the tag at a `>` inside a quoted value; return `Cow::Owned` for a text without marks. Also: drop the colour of a tag that is a mark too.
+- backend/crates/collab/src/revert_tests.rs › a_comment_made_since_keeps_its_place_in_an_unchanged_text: call `set_text` for cells; compare without stripping the marks; skip the write in `set_rich` for a text whose words changed.
+- backend/crates/collab/src/revert_tests.rs › a_text_that_changed_reads_as_the_version: keep the current marks in a changed text; compare the strings past their words.
+- backend/crates/collab/src/revert_tests.rs › marks_alone_are_no_difference: report `changed` for a text left alone in `set_rich`.
+- backend/crates/collab/src/revert_tests.rs › a_title_is_no_marked_text: call `set_rich` for the title.
+- backend/crates/collab/src/copy_tests.rs › a_copy_carries_no_comment: skip `strip_marks` in `copy_nested` or in `copy_block`; count the unstripped text in `text_bytes`.
+- backend/crates/collab/src/revert_tests.rs › an_embed_beside_a_mark_is_still_a_difference: drop the `embedded` check from `set_rich`.

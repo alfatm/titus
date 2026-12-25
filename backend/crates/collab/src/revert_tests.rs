@@ -5,6 +5,7 @@
 use crate::revert::revert_update;
 use erris::be;
 use erris::prelude::*;
+use model::id::ThreadId;
 use std::collections::BTreeMap;
 use yrs::updates::decoder::Decode;
 use yrs::{Any, Doc, GetString, Map, MapPrelim, Number, Out, ReadTxn, StateVector, Text, TextPrelim, Transact, Update};
@@ -528,6 +529,28 @@ fn an_embed_is_replaced_whole() -> erris::Result<()> {
     be::eq!(html.len(&txn), 11, "and holds exactly the target's characters")
 }
 
+/// A text holding an embed is replaced whole even when its characters differ from the version's by a mark alone: its
+/// string does not show the embed, so the two do not read the same.
+///
+/// Mutation this catches: the embed check gone from `set_rich`, so the embed stays in the restored text.
+#[test]
+fn an_embed_beside_a_mark_is_still_a_difference() -> erris::Result<()> {
+    let target = Page::new(1);
+    target.insert_block("k", &[("type", Any::from("p"))], "abc");
+    let current = Page::new(2);
+    current.insert_block("k", &[("type", Any::from("p"))], &format!("{}bc", mk(ThreadId::generate(), "a")));
+    be::ok!(current.embed_in_html("k", 0), "the test places an embed in the block's text")?;
+    let after = revert_applied(&current, &target.state())?;
+    let (doc, block) = block_of(&after, "k")?;
+    let txn = doc.transact();
+    let held = block.get(&txn, HTML);
+    let Some(Out::YText(html)) = held else {
+        return Err(erris::report!("the reverted block holds no text"));
+    };
+    be::eq!(html.get_string(&txn), "abc".to_owned(), "the text reads as the version's")?;
+    be::eq!(html.len(&txn), 3, "and holds its characters alone")
+}
+
 /// The page's icon is restored with the page: changed value, value the target lacks, and a page root
 /// the current page never had (D-021).
 /// Mutation this catches: the `page` root being skipped; a field the target lacks left in place; a
@@ -843,5 +866,123 @@ fn a_row_map_the_version_lacks_is_emptied_not_marked() -> erris::Result<()> {
     let colors = map_at(&r1, &txn, "colors")?;
     be::none!(colors.get(&txn, DELETED), "no deleted mark is written into a colours map")?;
     be::none!(colors.get(&txn, "c1"), "the colour set since is gone")?;
+    Ok(())
+}
+
+/// `x` marked for thread `thread`: the mark the server writes around a comment's words (D-035).
+fn mk(thread: ThreadId, x: &str) -> String {
+    format!("<span data-comment=\"{thread}\">{x}</span>")
+}
+
+/// A page holding, for each `(key, html)` of `paragraphs`, a paragraph of that text, and a table `t` whose one row
+/// holds a cell of each text of `cells`, under `c1`, `c2`, ….
+fn page_of(client: u64, paragraphs: &[(&str, &str)], cells: &[&str]) -> Page {
+    let page = Page::new(client);
+    for (key, html) in paragraphs {
+        page.insert_block(key, &[("type", Any::from("p"))], html);
+    }
+    let (_, _, _, held) = page.insert_table("t");
+    let mut txn = page.doc.transact_mut();
+    for (at, html) in cells.iter().enumerate() {
+        let name = format!("c{}", at.saturating_add(1));
+        held.insert(&mut txn, name, TextPrelim::new(*html));
+    }
+    drop(txn);
+    page
+}
+
+/// The `html` of each paragraph `keys` names and the text of each cell of table `t`, `c1` first, as `state` holds them.
+fn texts_of(state: &[u8], keys: &[&str], cells: usize) -> erris::Result<Vec<String>> {
+    let doc = Doc::new();
+    apply(&doc, state)?;
+    let txn = doc.transact();
+    let blocks = be::some!(txn.get_map(BLOCKS), "blocks exist")?;
+    let mut out = Vec::new();
+    for key in keys {
+        let block = map_at(&blocks, &txn, key)?;
+        out.push(text_at(&block, &txn, HTML)?);
+    }
+    let table = map_at(&blocks, &txn, "t")?;
+    let rows = map_at(&table, &txn, "rows")?;
+    let row = map_at(&rows, &txn, "r1")?;
+    let held = map_at(&row, &txn, "cells")?;
+    for at in 1..=cells {
+        out.push(text_at(&held, &txn, &format!("c{at}"))?);
+    }
+    Ok(out)
+}
+
+/// A text that reads as the version's but for a mark, in a paragraph and in a cell, is left as it is: a mark made
+/// since stays, and a mark the version held and the page lost is not written back; a second block that does differ is
+/// restored beside them.
+///
+/// Mutation this catches: the rule missing for cells; the version's marks written over the page's; `set_rich` that
+/// leaves a changed text alone.
+#[test]
+fn a_comment_made_since_keeps_its_place_in_an_unchanged_text() -> erris::Result<()> {
+    let u = ThreadId::generate();
+    let v = ThreadId::generate();
+    let marked_now = format!("a{}c", mk(u, "b"));
+    let marked_then = format!("a{}c", mk(v, "b"));
+    let target = page_of(1, &[("p1", "abc"), ("p2", &marked_then), ("q", "old words")], &["abc", &marked_then]);
+    let current = page_of(2, &[("p1", &marked_now), ("p2", "abc"), ("q", "new words")], &[&marked_now, "abc"]);
+    let after = revert_applied(&current, &target.state())?;
+    be::eq!(
+        texts_of(&after, &["p1", "p2", "q"], 2)?,
+        vec![marked_now.clone(), "abc".to_owned(), "old words".to_owned(), marked_now, "abc".to_owned()],
+        "the marks as they were in the texts that read the same; the other block restored"
+    )
+}
+
+/// A text whose words changed since reads as the version did, marks included: the page's mark goes with words that go,
+/// and the version's comes back with its words.
+///
+/// Mutation this catches: the current marks kept in a text whose words went; the comparison made past the words too.
+#[test]
+fn a_text_that_changed_reads_as_the_version() -> erris::Result<()> {
+    let u = ThreadId::generate();
+    let then = format!("a{}", mk(u, "b"));
+    let now = format!("a{}cX", mk(u, "b"));
+    let target = page_of(1, &[("p1", "abc"), ("p2", &then)], &[&then]);
+    let current = page_of(2, &[("p1", &now), ("p2", "abX")], &["abX"]);
+    let after = revert_applied(&current, &target.state())?;
+    be::eq!(
+        texts_of(&after, &["p1", "p2"], 1)?,
+        vec!["abc".to_owned(), then.clone(), then],
+        "each text reads as the version's, its marks included"
+    )
+}
+
+/// A page that differs from the version by marks alone, in its paragraphs and its cells, has nothing to restore.
+///
+/// Mutation this catches: an edit in the history that shows nothing, the marks counted as a difference.
+#[test]
+fn marks_alone_are_no_difference() -> erris::Result<()> {
+    let u = ThreadId::generate();
+    let marked = format!("a{}c", mk(u, "b"));
+    let target = page_of(1, &[("p1", "abc"), ("p2", &marked)], &[&marked, "abc"]);
+    let current = page_of(2, &[("p1", &marked), ("p2", "abc")], &["abc", &marked]);
+    target.set_title("same");
+    current.set_title("same");
+    be::none!(revert_update(&current.state(), &target.state())?, "marks alone ask for no edit")
+}
+
+/// The title is plain text: a `span` with a thread's id in it is words a member typed, and the title is restored to
+/// the letter, in both directions.
+///
+/// Mutation this catches: the rule applied to the title.
+#[test]
+fn a_title_is_no_marked_text() -> erris::Result<()> {
+    let u = ThreadId::generate();
+    let marked = mk(u, "a");
+    for (now, then) in [("a", marked.as_str()), (marked.as_str(), "a")] {
+        let current = Page::new(1);
+        current.set_title(now);
+        let target = Page::new(2);
+        target.set_title(then);
+        let after = revert_applied(&current, &target.state())?;
+        let (title, _, _) = reading(&after)?;
+        be::eq!(title, then.to_owned(), format!("the title {now:?} restored to {then:?}"))?;
+    }
     Ok(())
 }

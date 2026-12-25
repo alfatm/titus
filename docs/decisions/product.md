@@ -329,6 +329,7 @@ copy's first edit stand together, or nothing does.
 | Content | each page as it read at its last stored edit: title, icon and every block not deleted, with its fields, text and order; new block ids |
 | Links | a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page — a block mention, or the address *Copy link to block* gives — names that block's copy; every other link stays as it was: one outside the set, one to a block the copy leaves behind |
 | Pictures and files | the same assets, named again (D-025): nothing is stored twice |
+| Comments (D-035) | not copied, nor their marks in the text: the discussion is the original's |
 | History | its own, starting with one edit by the member who duplicated |
 | Creator | the member who duplicated, at that moment (D-012) |
 | Favorites and Recent | not copied: they are each member's marks of the original (D-015) |
@@ -434,7 +435,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | The history and *last edited* | a comment is neither a version nor an edit of the page (D-019, D-032) |
 | Two threads on the same words | both marks stand, one inside the other |
 | A mention in the selected text | marked whole |
-| A version restored | leaves the comments as they are |
+| A version restored | leaves the comments as they are, and their places in every text that reads the same |
 | A page in the trash | its threads can be read, nothing can be written |
 | The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut |
 
