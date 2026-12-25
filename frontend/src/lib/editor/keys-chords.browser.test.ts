@@ -245,6 +245,27 @@ describe('Ctrl+Enter', () => {
 		await vi.waitFor(() => expect(ed.model.block(t)?.open).toBeFalsy());
 	});
 
+	it('on a toggle keeps the caret where it stands in the toggle’s text, opening and closing', async () => {
+		// Mutation caught: the caret sent to the end of the toggle's text — it stays in sight, and moving it
+		// surprises.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [t] = ed.model.insert({}, [
+			{ type: 'toggle', html: 'Toggle', open: true, indent: 0 },
+			{ type: 'p', html: 'kid', indent: 1 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(t), 2);
+		await user.keyboard('{Control>}{Enter}{/Control}');
+		await tick();
+		expect(ed.model.block(t)?.open).toBeFalsy();
+		expect(caretState()).toEqual([t, 2]);
+		await user.keyboard('{Control>}{Enter}{/Control}');
+		await tick();
+		expect(ed.model.block(t)?.open).toBe(true);
+		expect(caretState()).toEqual([t, 2]);
+	});
+
 	it('on a p splits exactly like Enter', async () => {
 		// Mutation caught: Ctrl+Enter falling through to the browser (nothing would split) or
 		// reaching the code branch instead of `onEnter`.
