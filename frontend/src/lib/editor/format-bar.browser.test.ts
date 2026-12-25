@@ -234,7 +234,7 @@ describe('the format bar', () => {
 		const ops = { create: ok, reply: ok, setBody: ok, remove: ok, setResolved: ok, createOnText: async () => ({ ok: true as const, thread: 't' }) };
 		const app = mount(PageEditor, {
 			target: container,
-			props: { model, undo, pageId: 'page-1', comments: { threads: new Map(), me: 'u-1', ops } }
+			props: { model, undo, pageId: 'page-1', comments: { threads: new Map(), me: 'u-1', ops, drafts: new Map() } }
 		});
 		previews.push({ app, undo, doc, container });
 		await tick();

@@ -250,6 +250,7 @@
 	"comments_badge": "Comments: {count}",
 	"comments_title": "Comments",
 	"comments_add": "Add a comment…",
+	"comments_add_page": "Add comment",
 	"comments_reply": "Reply…",
 	"comments_send": "Send",
 	"comments_edit": "Edit",

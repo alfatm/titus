@@ -15,15 +15,18 @@
 	answer. Above the title, *Backlinks N* opens the list of blocks of other pages that link here, under the title
 	(D-034), and a block others link to shows how many, in its right margin; before that, a block with open comments
 	shows how many, and they open there to be read and answered, or only read while the page is in the trash (D-035).
+	The open threads of the page as a whole stand under the title, after the backlinks list; *Add comment* above the
+	title opens the field for a new one.
 	The page's history opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Copy, Download, FileCode, Printer } from '@lucide/svelte';
+	import { Copy, Download, FileCode, MessageSquare, Printer } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
@@ -50,7 +53,8 @@
 	import BacklinksList from './BacklinksList.svelte';
 	import BacklinksTool from './BacklinksTool.svelte';
 	import { backlinksOptions, refsByBlock, watchTreeForBacklinks } from './backlinks.svelte';
-	import { commentOps, commentsOptions, threadsByBlock } from './comments.svelte';
+	import { commentOps, commentsOptions, pageThreads, threadsByBlock } from './comments.svelte';
+	import PageDiscussion from './PageDiscussion.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
@@ -198,12 +202,19 @@
 	const writes = commentOps(id, client, undefined, () => live.saved());
 	const threads = $derived(threadsByBlock(comments.data));
 	const me = $derived(member.member?.id ?? null);
+	// What was typed in a comment field and not sent, one map for the page while it stands open.
+	const drafts = new SvelteMap<string, string>();
 	const liveComments = $derived<PageComments>({
 		threads,
 		me,
-		ops: live.status.kind === 'gone' ? null : writes
+		ops: live.status.kind === 'gone' ? null : writes,
+		drafts
 	});
-	const trashedComments = $derived<PageComments>({ threads, me, ops: null });
+	const trashedComments = $derived<PageComments>({ threads, me, ops: null, drafts });
+	// The page's own threads, under its title; *Add comment* above it opens the field for a new one.
+	const ownThreads = $derived(pageThreads(comments.data));
+	let composing = $state(false);
+	let discussion = $state<PageDiscussion | undefined>();
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
@@ -446,16 +457,25 @@
 	</div>
 {/if}
 
-{#snippet backlinksTool()}<BacklinksTool {id} />{/snippet}
-{#snippet backlinksList()}<BacklinksList {id} />{/snippet}
+{#snippet headTools()}
+	{#if liveComments.ops !== null}
+		<button type="button" onclick={() => void discussion?.focusNew()}><MessageSquare size={16} />{m.comments_add_page()}</button>
+	{/if}
+	<BacklinksTool {id} />
+{/snippet}
+{#snippet headEnd()}
+	<BacklinksList {id} />
+	<PageDiscussion bind:this={discussion} threads={ownThreads} {me} ops={liveComments.ops} {drafts} bind:composing />
+{/snippet}
+{#snippet trashedHeadEnd()}<PageDiscussion threads={ownThreads} {me} ops={null} {drafts} composing={false} />{/snippet}
 
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} headTools={backlinksTool} headEnd={backlinksList} {blockRefs} comments={liveComments} />
+		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
-		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly comments={trashedComments} />
+		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly headEnd={trashedHeadEnd} comments={trashedComments} />
 	</div>
 {/if}
 

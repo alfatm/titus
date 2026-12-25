@@ -419,7 +419,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | What | Behaviour |
 |---|---|
 | A thread | stands on a block, or on the page as a whole; one level of replies |
-| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block |
+| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block; a discussion of the whole page stands under its title, begun by *Add comment* above it |
 | How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |
 | Resolved threads | behind *Show resolved* in the same place, where they can be reopened |
 | A comment that could not be sent | stays in its field, which says so |
@@ -457,7 +457,8 @@ characters of the text itself, so it moves with the text and merges with typing 
 written by the page's room in the transaction that stores its thread, so neither ever stands alone. The cost: text and
 mark can part — two people formatting the marked words at the same moment can drop it — and then the thread stands
 under *the text was deleted*, with its quote. Whether a mark is lit is read from the thread, not written in the text:
-resolving a discussion is no edit of the page.
+resolving a discussion is no edit of the page. The page's own discussion is not on paper: a printed page is an export,
+and an export carries no comments.
 
 **Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
 back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member

@@ -111,7 +111,7 @@ async function pageWith(
 	const before = navs.length;
 	const app = mount(PageEditor, {
 		target: container,
-		props: { model, undo, pageId: 'page-1', readonly: options.readonly ?? false, blockRefs, comments: { threads, me: ME, ops } }
+		props: { model, undo, pageId: 'page-1', readonly: options.readonly ?? false, blockRefs, comments: { threads, me: ME, ops, drafts: new SvelteMap<string, string>() } }
 	});
 	editors.push({ app, undo, doc, container });
 	await tick();
@@ -213,7 +213,8 @@ describe("a block's comments", () => {
 					};
 				})
 		);
-		ops.create.mockImplementation(async (blockId: string, body: string) => {
+		ops.create.mockImplementation(async (on: string | null, body: string) => {
+			const blockId = on as string;
 			(page as Page).threads.set(blockId, [thread('t-new', blockId, [comment(ME, body)])]);
 			return OK;
 		});

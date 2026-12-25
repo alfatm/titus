@@ -16,10 +16,11 @@ export interface CommentView {
 	editedAt: string | null;
 }
 
-/** A thread standing on a block. */
+/** A thread standing on a block, or on the page as a whole. */
 export interface ThreadView {
 	id: string;
-	blockId: string;
+	/** null: the page as a whole. */
+	blockId: string | null;
 	quote: string | null;
 	resolved: { at: string; by: string } | null;
 	comments: CommentView[];
@@ -43,9 +44,10 @@ export type TextCommentResult =
 	| { ok: true; thread: string }
 	| { ok: false; reason: 'gone' | 'invalid' | 'failed' | 'changed' };
 
-/** The writes a block's comments take. None rejects. */
+/** The writes a page's comments take. None rejects. */
 export interface CommentOps {
-	create(blockId: string, body: string): Promise<CommentResult>;
+	/** A thread on block `blockId`; null: on the page as a whole. */
+	create(blockId: string | null, body: string): Promise<CommentResult>;
 	/** A thread on a text of block `blockId`. `range` is asked once this tab's own edits are stored, for a peer may have
 	 * moved the words meanwhile; null from it is `changed`, and nothing is sent. */
 	createOnText(blockId: string, body: string, range: () => CommentRange | null): Promise<TextCommentResult>;
@@ -63,6 +65,9 @@ export interface PageComments {
 	me: string | null;
 	/** Null: the threads can be read only (the page is in the trash). */
 	ops: CommentOps | null;
+	/** What was typed in a comment field and not sent, by field, for as long as the page stands open. Reactive: the same
+	 * thread shown in two places has one unsent reply. */
+	drafts: Map<string, string>;
 }
 
 /** The badge's number: the comments in the open threads made on the block itself. A thread about a selected text

@@ -22,6 +22,26 @@ export function commentsOptions(id: string): QueryOptionsResult<CommentThread[]>
 	return { ...api.commentsservice.list.queryOptions({ id }), staleTime: 0 };
 }
 
+/** A thread of the answer as the editor shows it. */
+export function viewOf(thread: CommentThread): ThreadView {
+	const resolvedAt = thread.resolved_at;
+	return {
+		id: thread.id,
+		blockId: thread.block_id ?? null,
+		quote: thread.quote ?? null,
+		resolved:
+			resolvedAt === undefined || resolvedAt === null ? null : { at: resolvedAt, by: thread.resolved_by?.name ?? '' },
+		comments: thread.comments.map((comment) => ({
+			id: comment.id,
+			authorId: comment.author.id,
+			author: comment.author.name,
+			body: comment.body,
+			createdAt: comment.created_at,
+			editedAt: comment.edited_at ?? null
+		}))
+	};
+}
+
 /** The answer by block, in its order; a thread of the whole page is in no entry. */
 export function threadsByBlock(answer: readonly CommentThread[] | undefined): ReadonlyMap<string, ThreadView[]> {
 	const byBlock = new Map<string, ThreadView[]>();
@@ -29,29 +49,22 @@ export function threadsByBlock(answer: readonly CommentThread[] | undefined): Re
 	for (const thread of answer) {
 		const blockId = thread.block_id;
 		if (blockId === undefined || blockId === null) continue;
-		const resolvedAt = thread.resolved_at;
-		const view: ThreadView = {
-			id: thread.id,
-			blockId,
-			quote: thread.quote ?? null,
-			resolved:
-				resolvedAt === undefined || resolvedAt === null
-					? null
-					: { at: resolvedAt, by: thread.resolved_by?.name ?? '' },
-			comments: thread.comments.map((comment) => ({
-				id: comment.id,
-				authorId: comment.author.id,
-				author: comment.author.name,
-				body: comment.body,
-				createdAt: comment.created_at,
-				editedAt: comment.edited_at ?? null
-			}))
-		};
+		const view = viewOf(thread);
 		const list = byBlock.get(blockId);
 		if (list === undefined) byBlock.set(blockId, [view]);
 		else list.push(view);
 	}
 	return byBlock;
+}
+
+/** The threads of the page as a whole, in the answer's order. */
+export function pageThreads(answer: readonly CommentThread[] | undefined): ThreadView[] {
+	if (answer === undefined) return [];
+	const own: ThreadView[] = [];
+	for (const thread of answer) {
+		if (thread.block_id === undefined || thread.block_id === null) own.push(viewOf(thread));
+	}
+	return own;
 }
 
 /** The page's threads once a write answered `thread`: it takes its own place, or stands last; `null` takes the thread
@@ -165,7 +178,8 @@ export function commentOps(
 	}
 
 	return {
-		create: (blockId, body) => write(() => calls.create({ page_id: id, block_id: blockId, body })),
+		create: (blockId, body) =>
+			write(() => calls.create(blockId === null ? { page_id: id, body } : { page_id: id, block_id: blockId, body })),
 		createOnText,
 		reply: (threadId, body) => write(() => calls.reply({ thread_id: threadId, body })),
 		setBody: (commentId, body) => write(() => calls.setBody({ comment_id: commentId, body })),

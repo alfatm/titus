@@ -250,6 +250,7 @@
 	"comments_badge": "Комментариев: {count}",
 	"comments_title": "Комментарии",
 	"comments_add": "Добавить комментарий…",
+	"comments_add_page": "Добавить комментарий",
 	"comments_reply": "Ответить…",
 	"comments_send": "Отправить",
 	"comments_edit": "Изменить",

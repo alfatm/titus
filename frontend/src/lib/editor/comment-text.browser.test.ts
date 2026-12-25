@@ -106,7 +106,7 @@ async function pageWith(
 			undo,
 			pageId: 'page-1',
 			readonly: options.readonly ?? false,
-			comments: options.comments === false ? undefined : { threads, me: ME, ops }
+			comments: options.comments === false ? undefined : { threads, me: ME, ops, drafts: new SvelteMap<string, string>() }
 		}
 	});
 	editors.push({ app, undo, doc, container });
