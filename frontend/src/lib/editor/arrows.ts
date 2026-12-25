@@ -1,6 +1,7 @@
 // The arrows that leave a block, ported from offidia's `arrowNav` and `arrowLR` (`edit-keys.js:244-262`)
 // with `onEdgeLine`, `caretRect` and `focusAtX` (`core-caret.js:61-100`): ↑/↓ step to the editable above
-// or below when the caret sits on the block's first or last visual line, keeping its horizontal position;
+// or below when the caret sits on the block's first or last visual line, keeping its horizontal position — where
+// columns stand side by side, within the column and past the row of columns (D-049);
 // ←/→ leave a collapsed caret at the text's start or end to the editable before or after. The page's
 // editables are walked through `EditorNav` — a divider, an image, a diagram shown alone (D-048) or a block hidden under
 // a closed toggle shows no editable and is passed over, and up past the first block sits the title. Arrows move the caret
@@ -40,15 +41,25 @@ export function onEdgeLine(el: HTMLElement, dir: -1 | 1): boolean {
 	return dir < 0 ? c.top - rects[0].top < lh / 2 : rects[rects.length - 1].bottom - c.bottom < lh / 2;
 }
 
-/** The editable to land in: walk `nav.neighbor` in `dir` until an editable is rendered there — a table's is
- * the cell `nav.tableEntry` picks under the caret's `x`; up past the first block reaches the title.
- * Undefined at the page's end. */
-export function targetEditable(nav: EditorNav, key: string, dir: -1 | 1, x: number | null = null): HTMLElement | undefined {
-	let next = nav.neighbor(key, dir);
+/** The editable to land in: walk `nav.neighbor` in `dir` — `up`/`down`: `nav.vertical` first, which crosses
+ * columns as they stand (D-049) — until an editable is rendered there; a table's is the cell `nav.tableEntry` picks
+ * under the caret's `x`; up past the first block reaches the title. Undefined at the page's end. */
+export function targetEditable(
+	nav: EditorNav,
+	key: string,
+	dir: -1 | 1,
+	x: number | null = null,
+	upDown = false
+): HTMLElement | undefined {
+	const step = (from: string): string | undefined => {
+		const v = upDown ? nav.vertical?.(from, dir, x) : undefined;
+		return v === undefined ? nav.neighbor(from, dir) : (v ?? undefined);
+	};
+	let next = step(key);
 	while (next !== undefined) {
 		const node = nav.el(next) ?? nav.tableEntry?.(next, dir, x);
 		if (node !== undefined) return node;
-		next = nav.neighbor(next, dir);
+		next = step(next);
 	}
 	if (dir === -1) return nav.el('title');
 	return undefined;
@@ -123,7 +134,7 @@ export function arrowVertical(
 	const up = event.key === 'ArrowUp';
 	if (!onEdgeLine(el, up ? -1 : 1)) return false;
 	const c = caretRect();
-	const target = targetEditable(nav, key, up ? -1 : 1, c !== null ? c.left : null);
+	const target = targetEditable(nav, key, up ? -1 : 1, c !== null ? c.left : null, true);
 	if (target === undefined) return false;
 	event.preventDefault();
 	focusAtX(target, c !== null ? c.left : null, up);

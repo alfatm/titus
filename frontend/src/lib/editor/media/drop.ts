@@ -6,10 +6,11 @@
 // blocks). A drag without files — text, a link, the block drag — is left entirely alone. A locked page (D-039) takes
 // no file: the drop says so in a toast and writes nothing.
 
+import { dropAt } from '../block-actions';
 import { dropTarget } from '../gutter';
-import type { DropRow } from '../gutter';
 import type { PageModel } from '../model/page';
 import type { PageUndo } from '../model/undo';
+import { dropRows } from '../rows';
 import { insertFiles } from './insert';
 import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
@@ -52,21 +53,10 @@ export function fileDrop(
 		return overDropArea(node, box, event.clientX, event.clientY);
 	}
 
-	/** The rows as `Gutter.svelte`'s `dragTo` reads them; a file drag drags no rows, so none is excluded. */
-	function rowsOf(box: HTMLElement): DropRow[] {
-		const rows: DropRow[] = [];
-		for (const row of box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')) {
-			const rect = row.getBoundingClientRect();
-			rows.push({
-				id: row.dataset.id ?? '',
-				top: rect.top,
-				bottom: rect.bottom,
-				left: rect.left,
-				right: rect.right,
-				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
-			});
-		}
-		return rows;
+	/** Where files dropped at (`x`, `y`) land, as `Gutter.svelte`'s `dragTo` reads the rows; a file drag drags no
+	 * rows, so none is excluded. */
+	function targetAt(box: HTMLElement, x: number, y: number): ReturnType<typeof dropTarget> {
+		return dropTarget(dropRows(box, new Set(), x, y), box.getBoundingClientRect(), x, y, x);
 	}
 
 	function showLine(target: ReturnType<typeof dropTarget>): void {
@@ -104,7 +94,7 @@ export function fileDrop(
 		if (box !== null && inside(box, event)) {
 			event.preventDefault();
 			dt.dropEffect = 'copy';
-			showLine(dropTarget(rowsOf(box), box.getBoundingClientRect(), event.clientX, event.clientY, event.clientX));
+			showLine(targetAt(box, event.clientX, event.clientY));
 			return;
 		}
 		event.preventDefault();
@@ -131,9 +121,9 @@ export function fileDrop(
 			return;
 		}
 		if (opts.readonly) return;
-		const target = dropTarget(rowsOf(box), box.getBoundingClientRect(), event.clientX, event.clientY, event.clientX);
+		const target = targetAt(box, event.clientX, event.clientY);
 		const { model, undo } = opts;
-		const place = { at: target.before === null ? {} : { before: target.before }, indent: target.indent };
+		const place = { at: dropAt(model, target.place), indent: target.indent };
 		void insertFiles({ model, undo }, [...dt.files], place, null);
 	}
 

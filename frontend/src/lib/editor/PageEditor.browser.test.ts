@@ -606,6 +606,82 @@ describe('the DOM shows what the model stored', () => {
 		peer.destroy();
 	});
 
+	it('a peer standing the block being composed in a column waits for the composition’s end, and loses nothing', async () => {
+		// Mutation caught: the drawing not held (the composing editable made anew, the IME's node lost); the hold kept
+		// after the end (the page never drawn as it reads); the caret not put back into the editable made anew.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id, other] = ed.model.insert({}, [
+			{ type: 'p', html: 'ok', indent: 0 },
+			{ type: 'p', html: 'side', indent: 0 }
+		]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 2);
+		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+		el.textContent = 'ok日本';
+		setCaret(el, 4);
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+		await tick();
+
+		const peerDoc = new Y.Doc();
+		Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(ed.doc));
+		const peer = new PageModel(peerDoc);
+		peer.set(id, { col: 'r/ka' });
+		peer.set(other, { col: 'r/kb' });
+		syncInto(peerDoc, ed.doc);
+		await tick();
+		expect(el.isConnected).toBe(true); // the composition's editable stands where it stood
+		expect(ed.container.querySelector('.cols')).toBeNull();
+
+		el.textContent = 'ok日本語';
+		setCaret(el, 5);
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+		await tick();
+		el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+		await tick();
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ok日本語');
+		const now = ed.txt(id);
+		expect(now.closest('.col')).not.toBeNull();
+		expect(document.activeElement).toBe(now);
+		expect(caretOffset(now)).toBe(5);
+		peerDoc.destroy();
+	});
+
+	it('a peer moving the block being typed in into a column keeps every character and the caret', async () => {
+		// Mutation caught: the caret not read before the regrouping or not put back after it; typing after it lost.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id, other] = ed.model.insert({}, [
+			{ type: 'p', html: 'abc', indent: 0 },
+			{ type: 'p', html: 'side', indent: 0 }
+		]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 3);
+		await user.keyboard('d');
+		expect(ed.model.block(id)?.html).toBe('abcd');
+
+		const peerDoc = new Y.Doc();
+		Y.applyUpdate(peerDoc, Y.encodeStateAsUpdate(ed.doc));
+		const peer = new PageModel(peerDoc);
+		peer.set(id, { col: 'r/ka' });
+		peer.set(other, { col: 'r/kb' });
+		syncInto(peerDoc, ed.doc);
+		await tick();
+		const now = ed.txt(id);
+		expect(now).not.toBe(el);
+		expect(now.closest('.col')).not.toBeNull();
+		expect(document.activeElement).toBe(now);
+		expect(caretOffset(now)).toBe(4);
+		await user.keyboard('e');
+		expect(ed.model.block(id)?.html).toBe('abcde');
+		peerDoc.destroy();
+	});
+
 	/** A block holding `html` with a composition opened at `at`, and a peer joined to it by updates. */
 	async function composing(html: string, at: number) {
 		const ed = setup();

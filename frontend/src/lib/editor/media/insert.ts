@@ -6,6 +6,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
 
+import type { Place } from '../model/page';
 import type { NewBlock } from '../model/schema';
 import type { Restore } from '../model/undo';
 import { fmtBytes, kindOfFile } from './files';
@@ -17,7 +18,7 @@ import type { UploadCtx } from './uploads.svelte';
 /** Where files go: at `at` (the model's `insert` anchor), at `indent`; `replace` names an empty paragraph the files
  * take the place of, removed in the same step only while it is still empty and files landed with it. */
 export interface FilePlace {
-	at: { before?: string; after?: string };
+	at: Place;
 	indent: number;
 	replace?: string;
 }

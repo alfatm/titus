@@ -5,6 +5,8 @@
 // the text drag from its mousedown; `Gutter` starts the band from a `+` press that moved ≥ 5px.
 
 import type { BlockSelection } from './block-select.svelte';
+import { rowNear, rowsInBand } from './gutter';
+import { partBoxes, rowBox } from './rows';
 
 /** What the band and the text drag read from the editor: the selection, the rows' box (`.blocks`), read at
  * every move, and the gutter's hide, called once as the drag begins — the gutter then stands nowhere until the
@@ -32,33 +34,6 @@ function scrollerBox(sc: Element): { top: number; bottom: number } {
 	if (sc === document.documentElement) return { top: 0, bottom: window.innerHeight };
 	const r = sc.getBoundingClientRect();
 	return { top: r.top, bottom: r.bottom };
-}
-
-/** The rendered rows as elements, in page order (the rows sit in `.blocks` as `.blk[data-id]`). */
-function rowEls(blocks: HTMLElement): HTMLElement[] {
-	return [...blocks.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')];
-}
-
-/** offidia's `rowNear` (ui-gutter.js:30-35) without columns: the last row whose top is at `y` (2px of
- * slack above), the first row above the page's top. */
-function rowNear(blocks: HTMLElement, y: number): HTMLElement | null {
-	let best: HTMLElement | null = null;
-	for (const row of rowEls(blocks)) {
-		if (row.getBoundingClientRect().top - 2 <= y) best = row;
-		else break;
-	}
-	return best;
-}
-
-/** The ids of the rows whose box meets the band's vertical span (offidia's scan, select-blocks.js:410-419,
- * without columns). */
-function rowsInSpan(blocks: HTMLElement, top: number, bottom: number): string[] {
-	const ids: string[] = [];
-	for (const row of rowEls(blocks)) {
-		const rr = row.getBoundingClientRect();
-		if (rr.bottom >= top && rr.top <= bottom) ids.push(row.dataset.id ?? '');
-	}
-	return ids;
 }
 
 /** The autoscroll in flight (offidia's `AS`, :447): one loop at a time, shared by the band and the text
@@ -110,7 +85,8 @@ function swallowClick(): void {
 /** A primary press on the page's own area (or on the gutter's `+`): the press starts no text selection
  * (prevented, offidia's :369), and once the pointer moved 5px the fixed band is drawn from the press
  * point to it — its top edge keeps the document point as the scroller runs — and every visible row it
- * meets vertically is selected (`keepFocus`: the sink takes the focus on the release). A release before
+ * touches is selected (`rowsInBand`: a full-width row by its height, a row of columns whole once covered from top
+ * to bottom, else the rows it touches in the columns it touches; `keepFocus`: the sink takes the focus on the release). A release before
  * the move is an ordinary click: nothing is selected and a selection standing at the press clears
  * (offidia's `had`, :372). Escape during the drag cancels it — the box goes, the selection clears. Answers the
  * press's end for an editor destroyed while it runs: the listeners, the box and `sel-dragging` go, the selection
@@ -144,7 +120,8 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 		}
 		// none met: `select` clears the standing selection, as offidia's no-row branch does (:420); the page follows the
 		// pointer by the band's own autoscroll alone (:402)
-		selection.select(rows === null ? [] : rowsInSpan(rows, top, bottom), { keepFocus: true, scroll: false });
+		const band = { top, bottom, left: Math.min(x0, x), right: Math.max(x0, x) };
+		selection.select(rows === null ? [] : rowsInBand(partBoxes(rows, rowBox), band), { keepFocus: true, scroll: false });
 		autoScrollAt(y, update, scroller);
 	};
 
@@ -220,33 +197,35 @@ export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): 
 	const selection = hooks.selection;
 	let active = false;
 	let returned = false;
+	let lastX = 0;
 	let lastY = 0;
 
 	const update = (): void => {
 		if (returned) return;
 		const rows = hooks.blocks();
 		if (rows === null) return;
-		const row = rowNear(rows, lastY);
+		const row = rowNear(partBoxes(rows, rowBox), lastX, lastY);
 		if (!active) {
-			if (row === null || row.dataset.id === id) return;
+			if (row === undefined || row === id) return;
 			active = true;
 			document.body.classList.add('sel-dragging');
 			hooks.hideGutter();
 		}
-		if (row === null) return;
-		if (row.dataset.id === id) {
+		if (row === undefined) return;
+		if (row === id) {
 			returned = true;
 			selection.clear();
 			return;
 		}
 		// the focus stays where the press put it and the page does not jump to the focus row on every move
 		// (offidia's `keepFocus: true, scroll: false`, :318); the release hands the sink the focus
-		selection.range(id, row.dataset.id ?? '', { keepFocus: true, scroll: false });
+		selection.range(id, row, { keepFocus: true, scroll: false });
 		document.getSelection()?.removeAllRanges();
 	};
 
 	const move = (ev: MouseEvent): void => {
 		if ((ev.buttons & 1) === 0) return stop();
+		lastX = ev.clientX;
 		lastY = ev.clientY;
 		update();
 		if (active) autoScrollAt(lastY, update, scroller);

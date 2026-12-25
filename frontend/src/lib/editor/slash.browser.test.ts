@@ -285,6 +285,36 @@ describe('the slash menu', () => {
 		await pinned(ed, user, was, [['h1', '', 0]], [a, 0]);
 	});
 
+	it('*3 columns* puts a row of three empty paragraphs in the empty one’s place, the caret in the first; offered at full width only', async () => {
+		// Mutation caught: the blocks made without a column, or one column for all; the empty paragraph kept; the caret
+		// elsewhere; the rows offered inside a column, where a row cannot stand (D-049).
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/3 col');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['3 columns']);
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		await tick();
+		const blocks = ed.model.blocks();
+		expect(blocks.map((b) => [b.type, b.html ?? '', b.indent])).toEqual([['p', '', 0], ['p', '', 0], ['p', '', 0]]);
+		const cols = new Set(blocks.map((b) => b.col));
+		expect(cols.size).toBe(3);
+		expect(new Set(blocks.map((b) => b.col?.split('/')[0])).size).toBe(1);
+		expect(ed.container.querySelectorAll('.cols > .col')).toHaveLength(3);
+		expect(caretState()).toEqual([blocks[0].id, 0]);
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => shape(ed.model)).toEqual(was.blocks);
+		expect(ed.model.block(a)?.html).toBe('/3 col');
+
+		await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+		await tick();
+		const first = ed.model.blocks()[0].id;
+		await focusAt(user, ed.txt(first), 0);
+		await user.keyboard('/column');
+		await opened();
+		await expect.poll(rowLabels).not.toContain('2 columns');
+	});
+
 	it('*Block equation* turns the empty paragraph into an equation block and opens its editor at once, a paragraph waiting under it', async () => {
 		// Mutation caught: the row opening an inline equation, or making no block; the editor not opening; no paragraph
 		// left to write on after the block; the `/query` kept in the block.

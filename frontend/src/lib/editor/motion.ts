@@ -8,6 +8,8 @@
  * shrinks — offidia keeps only opacity fades there (motion.css:124-129).
  */
 
+import { rowEls } from './rows';
+
 /** offidia's `MO_EASE_OUT` (motion.js:34): the slide and every entry ease with it. */
 export const EASE_OUT = 'cubic-bezier(.23,1,.32,1)';
 /** offidia's `MO_DRAWER` (motion.js:34): what the sidebar's slide runs on. */
@@ -81,9 +83,9 @@ export function shrinkOut(el: HTMLElement): HTMLElement | null {
 	return ghost;
 }
 
-/** Where each `.blk[data-id]` row inside `root` stands now, by id; null when `root` holds more than 600 rows. */
+/** Where each drawn row under the rows' box `root` (`rowEls`: full width and in the columns) stands now, by id; null when `root` holds more than 600 rows. */
 export function snapshotRows(root: HTMLElement): Map<string, DOMRectReadOnly> | null {
-	const rows = root.querySelectorAll<HTMLElement>('.blk[data-id]');
+	const rows = rowEls(root);
 	if (rows.length > ROWS_MAX) return null;
 	const at = new Map<string, DOMRectReadOnly>();
 	for (const row of rows) {
@@ -103,7 +105,7 @@ export function snapshotRows(root: HTMLElement): Map<string, DOMRectReadOnly> | 
  */
 export function playRows(root: HTMLElement, before: Map<string, DOMRectReadOnly> | null): number {
 	if (before === null || before.size === 0) return 0;
-	const rows = root.querySelectorAll<HTMLElement>('.blk[data-id]');
+	const rows = rowEls(root);
 	if (rows.length > ROWS_MAX) return 0;
 	const reduced = reducedMotion();
 	const moved: Array<[HTMLElement, number]> = [];

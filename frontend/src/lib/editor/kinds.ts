@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Bell, Braces, CalendarDays, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Network, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Bell, Braces, CalendarDays, Columns2, Columns3, Columns4, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Network, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,8 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'mermaid' | 'inlineEquation' | 'date' | 'remind';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'mermaid' | 'inlineEquation' | 'date' | 'remind'
+	| 'cols2' | 'cols3' | 'cols4' | 'cols5';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -125,6 +126,21 @@ export const REMIND_ITEM: SlashItem = {
 	keywords: 'remind reminder напоминание напомнить'
 };
 
+/** *Advanced blocks*' last rows (offidia's slash rows 26-29, D-049): a row of two to five columns, an empty paragraph in
+ * each. The slash menu offers them to a block at the page's top at full width only. In no list above. */
+export const COLUMN_ITEMS: readonly SlashItem[] = ([2, 3, 4, 5] as const).map((n) => ({
+	kind: `cols${n}` as const,
+	label: () => [m.slash_columns_2, m.slash_columns_3, m.slash_columns_4, m.slash_columns_5][n - 2](),
+	hint: () => m.slash_columns_hint({ n: String(n) }),
+	icon: n === 2 ? Columns2 : n === 3 ? Columns3 : Columns4,
+	keywords: `columns column колонки колонка столбцы рядом ${n}`
+}));
+
+/** How many columns a slash row makes, or undefined for a row that makes no columns. */
+export function columnCount(kind: SlashKind): number | undefined {
+	return kind === 'cols2' ? 2 : kind === 'cols3' ? 3 : kind === 'cols4' ? 4 : kind === 'cols5' ? 5 : undefined;
+}
+
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
 /** offidia's turn list (ui-block-menu.js:7-9, ui-color.js:72): the basic kinds but the divider, then the toggle
@@ -155,6 +171,8 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 	}
 	// no block: the slash menu opens an equation's editor in the text instead, or puts a date there
 	if (kind === 'inlineEquation' || kind === 'date' || kind === 'remind') return;
+	// a row of columns is made beside the block, never by turning it (`slash.ts`)
+	if (kind === 'cols2' || kind === 'cols3' || kind === 'cols4' || kind === 'cols5') return;
 	// a diagram is a code block in Mermaid's language, which no remembered language changes (D-048)
 	if (kind === 'mermaid') {
 		model.convert(id, 'code');

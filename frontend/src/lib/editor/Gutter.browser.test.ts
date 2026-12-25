@@ -7,7 +7,7 @@
  * `c` p "C" indent 1, `e` p empty; the drag pages add `d` p "D" (`dragPage`) and the closed toggle `t` (`togglePage`).
  * Each test names in a comment the mutation it catches.
  */
-import { userEvent } from 'vitest/browser';
+import { page as screen, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
@@ -17,6 +17,7 @@ import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { caretState, focusAt, setup, shape } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
+import { placesOf } from './model/columns';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
 import PageEditor from './PageEditor.svelte';
@@ -580,5 +581,56 @@ describe('the gutter of a destroyed editor', () => {
 				container.remove();
 			}
 		}
+	});
+});
+
+describe('the gutter in a row of columns (D-049)', () => {
+	const cids = { top: '', one: '', two: '', three: '', end: '' };
+	/** `top`, a row of two columns — `one`, `two` | `three` —, then `end`; ids in `cids`. */
+	function columnsPage(): Editor {
+		return setup((model) => {
+			[cids.top, cids.one, cids.two, cids.three, cids.end] = model.insert({}, [
+				{ type: 'p', html: 'top', indent: 0 },
+				{ type: 'p', html: 'one', indent: 0, col: 'r/ka' },
+				{ type: 'p', html: 'two', indent: 0, col: 'r/ka' },
+				{ type: 'p', html: 'three', indent: 0, col: 'r/kb' },
+				{ type: 'p', html: 'end', indent: 0 }
+			]);
+		});
+	}
+
+	beforeEach(async () => {
+		await screen.viewport(1200, 900);
+	});
+
+	it('stands beside the row under the pointer, in the column under it, and hides at the left edge of a gap', async () => {
+		// Mutation caught: the row found by y alone (the first column's `one` beside `three`); the gap's left edge
+		// covered by the gutter, so the gap cannot be taken.
+		const ed = columnsPage();
+		await tick();
+		await hover(ed, cids.three);
+		expect(Math.abs(addBtn(ed).getBoundingClientRect().left - (blk(ed, cids.three).getBoundingClientRect().left - 48))).toBeLessThanOrEqual(1);
+		await hover(ed, cids.one);
+		expect(Math.abs(addBtn(ed).getBoundingClientRect().left - (blk(ed, cids.one).getBoundingClientRect().left - 48))).toBeLessThanOrEqual(1);
+		const gap = ed.container.querySelector<HTMLElement>('.col-gap');
+		if (gap === null) throw new Error('no gap');
+		const g = gap.getBoundingClientRect();
+		pointerTo(g.left + 3, g.top + 8);
+		await expect.poll(() => shown(ed)).toBe(false);
+	});
+
+	it('a block dropped below a column’s last row lands in that column, after it', async () => {
+		// Mutation caught: the drop placed before the block after the row (full width), as before columns were drawn;
+		// or taken for a drop in place.
+		const ed = columnsPage();
+		await tick();
+		await hover(ed, cids.end);
+		pressGrip(ed, cids.end);
+		const b = blk(ed, cids.three).getBoundingClientRect();
+		const y = blk(ed, cids.two).getBoundingClientRect().top + 4; // under `three`, inside the row
+		dragTo(b.left + 40, y);
+		release(b.left + 40, y);
+		await expect.poll(() => placesOf(ed.model.blocks()).get(cids.end)?.key).toBe('kb');
+		expect(order(ed)).toEqual([cids.top, cids.one, cids.two, cids.three, cids.end]);
 	});
 });

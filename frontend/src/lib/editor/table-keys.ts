@@ -178,7 +178,7 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 			if (!onEdgeLine(el, dir)) return false;
 			const x = caretRect()?.left ?? null;
 			const row = grid.rows[r + dir];
-			const target = row === undefined ? targetEditable(nav, id, dir, x) : nav.el(cellKey(id, row.id, ctx.col));
+			const target = row === undefined ? targetEditable(nav, id, dir, x, true) : nav.el(cellKey(id, row.id, ctx.col));
 			if (target === undefined) return false;
 			event.preventDefault();
 			focusAtX(target, x, up);

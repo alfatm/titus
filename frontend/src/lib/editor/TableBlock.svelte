@@ -618,10 +618,10 @@
 	}
 
 	/* Titus only: an empty grid (no live row or column) keeps room for one cell, so its bars, the way back, stand
-	   wide enough to be clicked; a grid with a cell is larger anyway. */
+	   wide enough to be clicked; a grid with a cell is larger anyway. Never wider than a narrow column it stands in. */
 	.tbl-wrap.editing {
 		padding: 0 26px 26px 0;
-		min-width: 146px;
+		min-width: min(146px, 100%);
 		min-height: 66px;
 	}
 

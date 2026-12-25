@@ -29,13 +29,15 @@ import { isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { closeMenu, fillMenu, openMenu } from '#lib/ui/menu-state.svelte';
 import { caretRect } from './arrows';
+import { afterSubtree } from './block-actions';
 import { rangeOf } from './assist';
 import type { AssistCtx } from './assist';
 import { planDelete, planDuplicate, runPlan } from './block-actions';
+import { newName, placesOf } from './model/columns';
 import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, DATE_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, MERMAID_ITEM, REMIND_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
+import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, COLUMN_ITEMS, DATE_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, MERMAID_ITEM, REMIND_ITEM, TABLE_ITEM, TOC_ITEM, columnCount, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import { ACCEPT } from './media/files';
@@ -141,7 +143,8 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
  * row, `paint` for a chosen colour row, `act` for a chosen action row. With `media`, the *Media* rows for
  * the two v1 kinds stand after *Basic blocks*, and `media` runs for a chosen one. With `pages`, the
  * *Pages* rows (sub-page, page link) stand right after *Media* — after *Basic blocks* when there is no
- * media — and `pages` runs for a chosen one; the caller offers them only where the editor has `nav.ops`. */
+ * media — and `pages` runs for a chosen one; the caller offers them only where the editor has `nav.ops`. With
+ * `columns`, the rows *2 columns* … *5 columns* close *Advanced blocks* (D-049). */
 export function slashEntries(
 	query: string,
 	pick: (kind: SlashKind) => void,
@@ -149,9 +152,10 @@ export function slashEntries(
 	act: (action: SlashAction) => void,
 	moves = false,
 	media?: (kind: SlashMedia) => void,
-	pages?: (row: 'subpage' | 'link') => void
+	pages?: (row: 'subpage' | 'link') => void,
+	columns = false
 ): MenuEntry[] {
-	const [basic, advanced] = blockSections(pick);
+	const [basic, advanced] = blockSections(pick, columns);
 	return slashMenu(query, [
 		basic,
 		...(media === undefined ? [] : [mediaSection(media)]),
@@ -168,6 +172,13 @@ function canMove(state: SlashState): boolean {
 	const { nav, model, id } = state.assist;
 	if (nav.ops === null) return false;
 	return !anyInFlight(model, [id]);
+}
+
+/** Whether the slash menu offers the rows of columns: its block stands at the page's top at full width (D-049). */
+function canColumn(state: SlashState): boolean {
+	const { model, id } = state.assist;
+	const view = model.block(id);
+	return view !== undefined && view.indent === 0 && (placesOf(model.blocks()).get(id) ?? null) === null;
 }
 
 /** The *Pages* seam for this menu, or none while the editor cannot reach the pages around the open
@@ -211,7 +222,8 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 			(action) => actSlash(action, state),
 			moves,
 			(kind) => applyMedia(kind, state),
-			pagePicker(state)
+			pagePicker(state),
+			canColumn(state)
 		),
 		{
 			keyboard: true,
@@ -259,7 +271,8 @@ export function updateSlash(): boolean {
 		(action) => actSlash(action, state),
 		moves,
 		(kind) => applyMedia(kind, state),
-		pagePicker(state)
+		pagePicker(state),
+		canColumn(state)
 	);
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
@@ -277,7 +290,7 @@ export function closeSlashIn(id: string): void {
 }
 
 /** The block rows, as *Basic blocks* and *Advanced blocks*. */
-function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSection] {
+function blockSections(pick: (kind: SlashKind) => void, columns: boolean): [SlashSection, SlashSection] {
 	const row = (item: SlashItem): SlashRow => ({
 		item: { label: item.label(), hint: item.hint(), icon: item.icon, action: () => pick(item.kind) },
 		words: [...item.keywords.split(' '), item.kind]
@@ -286,7 +299,18 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
 		{
 			title: m.slash_section_advanced(),
-			rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM, EQUATION_BLOCK_ITEM, MERMAID_ITEM, EQUATION_ITEM, DATE_ITEM, REMIND_ITEM].map(row)
+			rows: [
+				...ADVANCED_ITEMS,
+				TABLE_ITEM,
+				TOC_ITEM,
+				BREADCRUMB_ITEM,
+				EQUATION_BLOCK_ITEM,
+				MERMAID_ITEM,
+				EQUATION_ITEM,
+				DATE_ITEM,
+				REMIND_ITEM,
+				...(columns ? COLUMN_ITEMS : [])
+			].map(row)
 		}
 	];
 }
@@ -411,6 +435,22 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 		nav.focus(id, state.start + dateText(date).length + 1);
 		const chip = chipAt(el, state.start, DATE_SEL);
 		if (chip !== null) openDateChip(state.assist, chip);
+		return;
+	}
+	const count = columnCount(kind);
+	if (count !== undefined) {
+		// a row of `count` columns, an empty paragraph in each, after the block or in an empty one's place (D-049)
+		let first = '';
+		undo.structural({ caret: { id, offset: end } }, () => {
+			rangeOf(el, state.start, end).deleteContents();
+			model.setText(id, el.innerHTML);
+			const empty = (el.textContent ?? '').trim() === '';
+			const row = newName();
+			const blocks = Array.from({ length: count }, () => ({ type: 'p' as const, indent: 0, col: `${row}/${newName()}` }));
+			first = model.insert(afterSubtree(model, id), blocks)[0] ?? '';
+			if (empty && first !== '' && model.subtreeEnd(id) === model.index(id) + 1) model.remove([id]);
+		});
+		if (first !== '') nav.focus(first, 0);
 		return;
 	}
 	let focusId = '';
