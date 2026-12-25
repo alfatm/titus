@@ -123,3 +123,106 @@ export function tagEnd(html: string, i: number): number {
 	}
 	return html.length;
 }
+
+/** One change to a shared text as Yjs reports it (`Y.TextEvent.delta`): its offsets count the stored string's
+ * UTF-16 units, an embed one. */
+export type TextDelta = ReadonlyArray<{ insert?: unknown; retain?: number; delete?: number }>;
+
+/** `before` with `delta` applied; undefined when the delta does not fit it — it reaches past its end, or inserts an
+ * embed, which no string holds — so `before` was not the text the change was made to. */
+export function applyDelta(before: string, delta: TextDelta): string | undefined {
+	let out = '';
+	let at = 0;
+	for (const op of delta) {
+		if (typeof op.insert === 'string') out += op.insert;
+		else if (op.insert !== undefined) return undefined;
+		else {
+			const n = op.retain ?? op.delete ?? 0;
+			if (at + n > before.length) return undefined;
+			if (op.retain !== undefined) out += before.slice(at, at + n);
+			at += n;
+		}
+	}
+	return out + before.slice(at);
+}
+
+/** Where index `at` of the text before `delta` stands after it; text inserted exactly at `at` stands after it (a
+ * caret stays after the character it was after). Undefined when the change deleted the character on either side of
+ * `at`: the delta then cannot say where it belongs. */
+export function mapIndex(delta: TextDelta, at: number): number | undefined {
+	let old = 0;
+	let now = 0;
+	for (const op of delta) {
+		if (op.insert !== undefined) {
+			if (old >= at) return now;
+			now += typeof op.insert === 'string' ? op.insert.length : 1;
+		} else if (op.delete !== undefined) {
+			if (old <= at && old + op.delete >= at) return undefined;
+			old += op.delete;
+		} else if (op.retain !== undefined) {
+			if (old + op.retain > at) return now + (at - old);
+			old += op.retain;
+			now += op.retain;
+		}
+	}
+	return now + (at - old);
+}
+
+/** The index after the piece of `html` that opens at `i`: a tag whole, an entity whole, else one UTF-16 unit. */
+function pieceEnd(html: string, i: number): number {
+	if (html[i] === '<') return tagEnd(html, i);
+	return html[i] === '&' && entityLengthAt(html, i) > 0 ? html.indexOf(';', i) + 1 : i + 1;
+}
+
+/** `at`, or the ends of the tag or the entity of `html` it stands inside: a cut at `at` would split that one. */
+export function pieceAround(html: string, at: number): [start: number, end: number] {
+	let i = 0;
+	while (i < at) {
+		const end = pieceEnd(html, i);
+		if (end > at) return [i, end];
+		i = end;
+	}
+	return [at, at];
+}
+
+/** A stretch `[from, to)` of a stored string. */
+interface Stretch {
+	html: string;
+	from: number;
+	to: number;
+}
+
+/** The text pieces (no tags) lying whole inside `of`, as `[start, end)`. */
+function textPieces(of: Stretch): Array<[number, number]> {
+	const out: Array<[number, number]> = [];
+	for (let i = 0; i < of.to; ) {
+		const end = pieceEnd(of.html, i);
+		if (i >= of.from && end <= of.to && of.html[i] !== '<') out.push([i, end]);
+		i = end;
+	}
+	return out;
+}
+
+/**
+ * For each index of the stretch `now`, the index of `was.html` whose character it repeats, or -1. A change that wraps
+ * words in a tag, or takes one off, reaches the text as "these characters deleted, those put in": read so, the words
+ * would seem gone. The two stretches' text is compared without its tags, from both ends.
+ */
+export function repeated(was: Stretch, now: Stretch): number[] {
+	const out = new Array<number>(now.to - now.from).fill(-1);
+	const a = textPieces(was);
+	const b = textPieces(now);
+	const same = (i: number, j: number): boolean =>
+		was.html.slice(a[i][0], a[i][1]) === now.html.slice(b[j][0], b[j][1]);
+	const keep = (i: number, j: number): void => {
+		for (let k = 0; k < b[j][1] - b[j][0]; k++) out[b[j][0] + k - now.from] = a[i][0] + k;
+	};
+	const shorter = Math.min(a.length, b.length);
+	let head = 0;
+	while (head < shorter && same(head, head)) {
+		keep(head, head);
+		head++;
+	}
+	for (let k = 1; k <= shorter - head && same(a.length - k, b.length - k); k++) keep(a.length - k, b.length - k);
+	return out;
+}

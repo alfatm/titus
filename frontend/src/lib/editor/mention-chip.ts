@@ -13,6 +13,9 @@
 // offidia's `↗`, shows its block's current text once the server's index has answered for it (its stored label until
 // then), and reads as missing when the block is gone or in the trash, or the tree no longer holds its page.
 //
+// A chip whose page or block is not known now — missing, pending, or no answer at all — shows the label stored in the
+// text, never the last live one it showed: the stored label is read off the chip the first time it is painted.
+//
 // A person's chip (`<span data-person="ID">@Name</span>`, offidia's `people.js`) shows `@` and the member's current
 // name and their e-mail as its `title` while the member list holds them, its stored text otherwise; it opens
 // nothing, and is one unit in an editable as a page's chip is.
@@ -40,6 +43,24 @@ function paintIcon(chip: HTMLElement, mask: string, color: string): void {
 	chip.style.setProperty('--mention-icon', mask);
 	if (color === '') chip.style.removeProperty('--mention-icon-color');
 	else chip.style.setProperty('--mention-icon-color', `var(--t-${color})`);
+}
+
+/** Each chip's label as the text stores it, read off the chip the first time it is painted: once a live title or text
+ * has been written over it, the DOM no longer knows it. */
+const storedLabels = new WeakMap<Element, string>();
+
+/** The label `chip` carries in the stored text. */
+function storedLabel(chip: Element): string {
+	const known = storedLabels.get(chip);
+	if (known !== undefined) return known;
+	const label = chip.textContent ?? '';
+	storedLabels.set(chip, label);
+	return label;
+}
+
+/** `chip` showing `label`, written only when it differs. */
+function showLabel(chip: Element, label: string): void {
+	if (chip.textContent !== label) chip.textContent = label;
 }
 
 /** The icon names `iconSvg` answered null for: their chips keep the plain mark, as a page with no icon does. */
@@ -77,10 +98,11 @@ function undrawIcon(chip: HTMLElement): void {
 }
 
 /** offidia's `decorateBlockMention` (ui-block-menu.js:89-97): the classes `mention` and `blockref`; `missing` when
- * `pages` is known and lacks the chip's page, or `blocks` answers `missing` (its text stays), its `title`
- * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title while the tree is known;
- * `live` shows `labelOf` the block's current text (written only when it differs); `pending` or no answer keeps the
- * text shown. `contenteditable="false"` when `edit`. `data-icon` is never set: the CSS draws offidia's `↗`. */
+ * `pages` is known and lacks the chip's page, or `blocks` answers `missing`, its `title`
+ * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title while the tree is known,
+ * and no `title` while it is not; `live` shows `labelOf` the block's current text (written only when it differs);
+ * missing, `pending` or no answer shows the stored label. `contenteditable="false"` when `edit`. `data-icon` is never
+ * set: the CSS draws offidia's `↗`. */
 function decorateBlockMention(
 	a: HTMLAnchorElement,
 	pages: MentionPage[] | undefined,
@@ -88,19 +110,17 @@ function decorateBlockMention(
 	blocks: BlockLookup | undefined
 ): void {
 	a.classList.add('mention', 'blockref');
+	const stored = storedLabel(a);
 	const pageId = a.getAttribute('data-page') ?? '';
 	const landing = blocks?.(pageId, a.getAttribute('data-block') ?? '');
 	const page = pages === undefined ? undefined : (pages.find((one) => one.id === pageId) ?? null);
 	const missing = page === null || landing?.state === 'missing';
-	if (pages !== undefined || landing !== undefined) a.classList.toggle('missing', missing);
+	a.classList.toggle('missing', missing);
 	if (missing) a.setAttribute('title', m.block_mention_missing());
 	else if (page !== undefined && page !== null) {
 		a.setAttribute('title', m.block_mention_open({ title: page.title === '' ? m.editor_ph_title() : page.title }));
-	}
-	if (!missing && landing?.state === 'live') {
-		const label = labelOf(landing.text);
-		if (a.textContent !== label) a.textContent = label;
-	}
+	} else a.removeAttribute('title');
+	showLabel(a, !missing && landing?.state === 'live' ? labelOf(landing.text) : stored);
 	if (edit) a.setAttribute('contenteditable', 'false');
 }
 
@@ -120,9 +140,9 @@ function decoratePerson(span: HTMLElement, person: MentionPerson | undefined, ed
 
 /** offidia's `decorateMentions`: every `a[data-page]` inside `root` shows the page's current title
  * (`m.editor_ph_title()` while untitled), gets the class `mention`, the class `missing` when `pages` is
- * known and lacks the id (trashed or deleted; its stored text stays and its `title` attribute says
+ * known and lacks the id (trashed or deleted; it shows its stored label and its `title` attribute says
  * `m.mention_missing()`), and `contenteditable="false"` when `edit`. `pages` undefined: only the class
- * and contenteditable. A block mention (`data-block` set) gets `decorateBlockMention` instead, read through
+ * and contenteditable, the stored label shown and anything an earlier answer painted taken off. A block mention (`data-block` set) gets `decorateBlockMention` instead, read through
  * `blocks` (`PageOps.block`; absent: the stored label), and nothing of the page chip's look. Every
  * `span[data-person]` gets `decoratePerson` over `people`. */
 export function decorateMentions(
@@ -143,15 +163,22 @@ export function decorateMentions(
 			continue;
 		}
 		a.classList.add('mention');
-		if (byId !== null) {
+		const stored = storedLabel(a);
+		if (byId === null) {
+			a.classList.remove('missing', 'drawing');
+			a.removeAttribute('title');
+			a.removeAttribute('data-icon');
+			undrawIcon(a);
+			showLabel(a, stored);
+		} else {
 			const page = byId.get(a.getAttribute('data-page') ?? '') ?? null;
 			a.classList.toggle('missing', page === null);
 			if (page === null) {
 				a.setAttribute('title', m.mention_missing());
+				showLabel(a, stored);
 			} else {
 				a.removeAttribute('title');
-				const title = page.title === '' ? m.editor_ph_title() : page.title;
-				if (a.textContent !== title) a.textContent = title;
+				showLabel(a, page.title === '' ? m.editor_ph_title() : page.title);
 			}
 			// a missing page, or an icon a peer stored that is no emoji and no icon value (a plain word), rides
 			// the empty `data-icon`: the plain mark, as a page with no icon

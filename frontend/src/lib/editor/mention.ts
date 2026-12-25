@@ -108,7 +108,7 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 				label: page.title === '' ? m.editor_ph_title() : page.title,
 				icon: drawableIcon(page.icon) ?? undefined,
 				hint: page.path === '' ? undefined : page.path,
-				action: () => pickMention(state, page.id)
+				action: () => pickMention(state, page)
 			});
 		}
 	}
@@ -223,11 +223,14 @@ function putChip(state: MentionMenuState, chip: HTMLElement): boolean {
 	return written;
 }
 
-/** A page row's pick: its chip put in (`putChip`). On a block no longer there, or a page the tree gave up since the
- * row was drawn, nothing. */
-function pickMention(state: MentionMenuState, pageId: string): void {
+/** A page row's pick: its chip put in (`putChip`), the title as the tree has it now. On a block no longer there, or a
+ * page the tree gave up since the row was drawn, nothing; with no tree answer in the cache any more, the chip of the
+ * row that was picked, its title as the row showed it. */
+function pickMention(state: MentionMenuState, row: MentionPage): void {
 	if (!pickable(state)) return;
-	const page = state.assist.nav.ops?.pages()?.find((one) => one.id === pageId);
+	const pageId = row.id;
+	const pages = state.assist.nav.ops?.pages();
+	const page = pages === undefined ? row : pages.find((one) => one.id === pageId);
 	if (page === undefined) return;
 	const a = document.createElement('a');
 	a.setAttribute('href', '#p/' + pageId);

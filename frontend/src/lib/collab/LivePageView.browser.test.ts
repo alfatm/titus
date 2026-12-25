@@ -9,6 +9,7 @@ import { setQueryClientContext } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { mount, tick, unmount } from 'svelte';
 import type { Component } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import * as Y from 'yjs';
 import { userEvent } from 'vitest/browser';
 
@@ -108,7 +109,8 @@ function mountView(
 		roomText?: string;
 		roomTitle?: string;
 		roomBlocks?: Array<{ id: string; text: string }>;
-		hash?: string;
+		/** The address's hash; a reader of reactive state stands for an address that changes. */
+		hash?: string | (() => string);
 		/** Answers the provider's `check()`; default: `'retry'`. */
 		check?: () => Promise<CheckAnswer>;
 		/** The deps of the trashed-page read, for a page the room calls gone. */
@@ -140,7 +142,9 @@ function mountView(
 			client,
 			viewProps: {
 				id: 'abc-123',
-				hash: options.hash ?? '',
+				get hash() {
+					return typeof options.hash === 'function' ? options.hash() : (options.hash ?? '');
+				},
 				trashed: options.trashed,
 				deps: {
 					open: () => {
@@ -423,9 +427,10 @@ describe('the open page', () => {
 		expect(anyUnsaved()).toBe(false);
 	});
 
-	it('a name picked and not told is said when the page is closed', async () => {
-		// Mutations caught: `close` not called on destroy (the pick waiting on its timer would die with the page, unsaid);
-		// the call sent under another page's id or the cell's key; the pick told through nothing at all.
+	it('a name picked and not told is kept when the page is closed, and sent by the next page', async () => {
+		// Mutations caught: `close` not called on destroy (no last try); the pick lost with the page instead of kept
+		// under the member who picked; the kept pick not sent by the next page; the call sent under another page's id or
+		// the cell's key; the pick told through nothing at all.
 		const MENTION = '/v1/api/pages/block/mention/create';
 		const P = '33333333-3333-4333-8333-333333333333';
 		const sent: Array<{ path: string; input: unknown }> = [];
@@ -465,9 +470,25 @@ describe('the open page', () => {
 			await unmount(v.app);
 			v.container.remove();
 			await expect.poll(told).toBe(2); // the last try, at the close
-			await expect.poll(() => toastStub.mock.calls.filter(([word]) => word === notTold).length).toBe(1);
+			const kept = `titus:mention-pick:u-1:abc-123:b-1:${P}`;
+			await expect.poll(() => localStorage.getItem(kept)).not.toBeNull();
+			expect(toastStub).not.toHaveBeenCalledWith(notTold); // kept, so nobody is said to be missed
+
+			spy.mockImplementation(async (path: string, input: unknown) => {
+				sent.push({ path, input });
+				return {};
+			});
+			mountView({ roomTitle: 'T' }); // the member's next page
+			await expect.poll(told).toBe(3);
+			expect(sent.filter((one) => one.path === MENTION)[2]?.input).toEqual({
+				page_id: 'abc-123',
+				block_id: 'b-1',
+				member_id: P
+			});
+			await expect.poll(() => localStorage.getItem(kept)).toBeNull();
 		} finally {
 			spy.mockRestore();
+			localStorage.clear();
 			void unmount(host);
 			queryClient.removeQueries({ queryKey: api.pagesservice.tree.queryKey() });
 			queryClient.removeQueries({ queryKey: api.membersservice.list.queryKey() });
@@ -658,6 +679,30 @@ describe('the open page', () => {
 		expect(toastStub).not.toHaveBeenCalled();
 	});
 
+	it("a search hit on the open page, then the same block's address typed by hand, reveals the block again", async () => {
+		// Mutation caught: the hand-typed hash taken for the one that follows the jump already made (a search hit on the
+		// open page changes no address, so no hash follows it), revealing nothing.
+		toastStub.mockClear();
+		blockJump.pending = null;
+		const blockId = '6ba7b810-9dad-11d1-80b4-00c04fd430c9';
+		const address = new SvelteMap<string, string>([['hash', '']]);
+		const v = mountView({
+			roomBlocks: [{ id: 'a', text: 'first' }, { id: blockId, text: 'the found block' }],
+			hash: () => address.get('hash') ?? ''
+		});
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const row = () => v.container.querySelector<HTMLElement>(`.blk[data-id="${blockId}"]`);
+		await expect.poll(row, { timeout: 5000 }).not.toBeNull();
+		requestBlockJump('abc-123', blockId); // the search dialog's hit in *In current page*
+		await expect.poll(() => row()?.getAnimations().length ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+		await expect.poll(() => row()?.getAnimations().length ?? 0, { timeout: 5000 }).toBe(0);
+		address.set('hash', '#' + blockId); // typed by hand: no `goto` behind it
+		await expect.poll(() => row()?.getAnimations().length ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+		expect(toastStub).not.toHaveBeenCalled();
+	});
+
 	it('a hash that names no block asks for no jump and toasts nothing', async () => {
 		// Mutation caught: `blockIdOf` bypassed — any hash requests a jump, and a slug like `#intro`
 		// toasts "block missing" for a block that was never named.
@@ -763,6 +808,49 @@ describe('the open page', () => {
 		const badge = () => v.container.querySelector<HTMLElement>('.blk[data-id="b"] .refs-badge');
 		await expect.poll(() => badge()?.querySelector('span')?.textContent, { timeout: 5000 }).toBe('1');
 		expect(v.container.querySelector('.blk[data-id="a"] .refs-badge')).toBeNull();
+	});
+
+	it("a block's list of references is walked by keyboard once opened by it; opened by mouse it keeps the caret", async () => {
+		// Mutations caught: the badge out of the Tab order, or the list opened by the keyboard leaving the focus outside
+		// (its rows unreachable); the arrows not walking the rows; closing not giving the focus back to the badge; a
+		// mouse opening taking the focus from the caret.
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }, { id: 'b', text: 'second' }] });
+		v.client.setQueryData(api.pagesservice.backlinks.queryKey({ id: 'abc-123' }), {
+			links: [
+				{ page: { ...pageRow('One'), id: 'other-1' }, block_id: 'b-1', text: 'see b', target_block_id: 'b' },
+				{ page: { ...pageRow('Two'), id: 'other-2' }, block_id: 'b-2', text: 'and b', target_block_id: 'b' }
+			],
+			total: 2,
+			pages: 1
+		});
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const badge = () => v.container.querySelector<HTMLElement>('.blk[data-id="b"] .refs-badge');
+		await expect.poll(badge, { timeout: 5000 }).not.toBeNull();
+		const rows = () => [...document.querySelectorAll<HTMLElement>('.refs-pop a.ref')];
+		const user = userEvent.setup();
+		expect(badge()?.tabIndex).toBe(0);
+		badge()?.focus();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => rows().length).toBe(2);
+		await expect.poll(() => document.activeElement).toBe(rows()[0]);
+		await user.keyboard('{ArrowDown}');
+		expect(document.activeElement).toBe(rows()[1]);
+		await user.keyboard('{ArrowDown}');
+		expect(document.activeElement).toBe(rows()[0]);
+		await user.keyboard('{End}');
+		expect(document.activeElement).toBe(rows()[1]);
+		await user.keyboard('{Escape}');
+		await expect.poll(() => rows().length).toBe(0);
+		await expect.poll(() => document.activeElement).toBe(badge());
+
+		const text = v.container.querySelector<HTMLElement>('.blk[data-id="a"] .txt') as HTMLElement;
+		await focusAt(user, text, 2);
+		await user.click(badge() as HTMLElement);
+		await expect.poll(() => rows().length).toBe(2);
+		await tick();
+		expect(document.activeElement).toBe(text);
 	});
 
 	it("a block's comments show on the live page and in the trash, there to be read only", async () => {

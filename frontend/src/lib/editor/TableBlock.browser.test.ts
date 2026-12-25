@@ -169,6 +169,44 @@ describe('typing in a cell', () => {
 		expect(ed.model.cell(t, r0, c0)).toBe('PabZcd');
 	});
 
+	it("a peer's typing in a cell mid-composition waits for its end, and the composed word goes in whole", async () => {
+		// Mutation caught: the table's observer redrawing a composing cell (the IME loses its node); the cell's write
+		// made "the text equal to the DOM" (the peer's `P` and `Z` taken back); `compositionend` not drawing the cell.
+		const { ed, user, t } = await tablePage({
+			cols: [{}, {}],
+			rows: [{ cells: [{ html: 'ab' }, { html: '' }] }, { cells: [{ html: '' }, { html: '' }] }]
+		});
+		const { rows, cols } = grid(ed.model, t);
+		const [r0, c0] = [rows[0].id, cols[0].id];
+		const el = cellEl(ed.container, cellKey(t, r0, c0));
+		await focusAt(user, el, 2);
+		const peer = peerOf(ed);
+		const step = async (shown: string): Promise<void> => {
+			el.textContent = shown;
+			const range = document.createRange();
+			range.selectNodeContents(el);
+			range.collapse(false);
+			document.getSelection()?.removeAllRanges();
+			document.getSelection()?.addRange(range);
+			el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+			await tick();
+		};
+		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+		await step('ab日');
+		syncInto(ed.doc, peer.doc);
+		peer.model.setCell(t, r0, c0, 'Pab日');
+		peer.model.setCell(t, r0, c0, 'Pab日Z');
+		syncInto(peer.doc, ed.doc);
+		await tick();
+		expect(el.textContent).toBe('ab日');
+		await step('ab日本');
+		expect(ed.model.cell(t, r0, c0)).toBe('Pab日本Z');
+		el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+		await tick();
+		expect(el.textContent).toBe('Pab日本Z');
+		expect(caretOffset(el)).toBe(5);
+	});
+
 	it('two keystrokes into a crossing cell stay in order, and Ctrl+Z takes them back but not the cell', async () => {
 		// Mutation caught: `syncCells` skipping only `LOCAL` writes (the `CROSSING` making re-reads the cell
 		// mid-keystroke: `wq`); the making inside the undo step.
