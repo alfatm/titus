@@ -146,7 +146,8 @@ describe('the language switch and the row menu', () => {
 			m.shell_theme(),
 			m.shell_language(),
 			m.shortcuts_title(),
-			m.shell_members()
+			m.shell_members(),
+			m.tpl_menu()
 		]);
 		const language = menuRow(m.shell_language());
 		if (language === null) throw new Error('no language row');
@@ -183,7 +184,9 @@ describe('the language switch and the row menu', () => {
 		await expect.poll(() => menuLabels()[0]).toBe(m.tree_add_inside());
 		expect(menuLabels()).toEqual([
 			m.tree_add_inside(),
+			m.tpl_new_page(),
 			m.tree_duplicate(),
+			m.tpl_save_as(),
 			m.tree_move_up(),
 			m.tree_move_down(),
 			m.tree_rename(),

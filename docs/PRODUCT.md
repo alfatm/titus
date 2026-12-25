@@ -29,7 +29,8 @@ Where two of them disagree, the earlier one wins.
 |---|---|
 | a page tree: create, rename, move, duplicate, trash, restore | databases and their views |
 | blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files, videos, audio, PDFs, bookmarks, embeds of other sites' pages, a table of contents, a breadcrumb, equations, inside text and as blocks, Mermaid diagrams, dates inside text; blocks side by side in two to five columns, made from the slash or by dragging a block, a file or a page beside another, their widths dragged (D-049) | synced blocks, buttons |
-| links between pages; comments on pages and their blocks | page templates |
+| links between pages; comments on pages and their blocks | |
+| page templates: a page saved as one, or a built-in, used to make a page or to fill a blank one; templates stand outside the tree (D-050) | |
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
 | search over titles and text | |

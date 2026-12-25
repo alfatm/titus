@@ -14,6 +14,7 @@ import { isRow } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import { menuState } from '#lib/ui/menu-state.svelte';
 import { tasksView } from '#lib/tasks/tasks.svelte';
+import { closeTemplates, templatesDialog } from '#lib/templates/templates-dialog.svelte';
 import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import Breadcrumbs from './Breadcrumbs.svelte';
 
@@ -143,5 +144,29 @@ describe('Breadcrumbs', () => {
 		tasksView.shown = false;
 		await tick();
 		expect(view.container.querySelector('nav')).toBeNull();
+	});
+
+	it('a template\'s page reads its trail from the templates, after *Templates*, which opens the dialog', async () => {
+		// Mutation caught: a template's page showing no crumbs (the tree lacks it); the *Templates* crumb missing or
+		// opening nothing; the template's own crumb not a link back to it.
+		const templates: Page[] = [{ ...wire('t1', null), template: true }, wire('s1', 't1')];
+		const client = testQueryClient();
+		client.setQueryData(api.pagesservice.tree.queryKey(), SHALLOW);
+		client.setQueryData(api.pagesservice.templates.queryKey(), templates);
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const data = String(url).endsWith('/api/pages/templates') ? templates : SHALLOW;
+			return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+		});
+		openTitle.id = 's1';
+		openTitle.title = 'Title s1';
+		const view = render(Breadcrumbs, {}, { wrapper: QueryClientWrapper, wrapperProps: { client } });
+		await tick();
+		const nav = view.container.querySelector('nav');
+		expect(nav?.textContent?.replace(/\s*\/\s*/g, ' / ').trim()).toBe('Templates / Title t1 / Title s1');
+		expect(hrefs(nav as Element)).toEqual(['/p/t1']);
+		const crumb = view.container.querySelector<HTMLElement>('[data-crumb-templates]');
+		await fireEvent.click(crumb as HTMLElement);
+		expect(templatesDialog.open).toBe(true);
+		closeTemplates();
 	});
 });

@@ -166,12 +166,19 @@ describe('the sidebar sections’ menu', () => {
 		localStorage.clear();
 	});
 
-	it('the ⋯ menu lists Sort only on Pages, then Show, Move up, Move down and Hide', async () => {
-		// Mutation: *Sort* on every section or on none; the rows out of offidia's order; *Move up* enabled
-		// on the first shown section, or *Move down* on the last.
+	it('the ⋯ menu lists New page from template and Sort only on Pages, then Show, Move up, Move down and Hide', async () => {
+		// Mutation: *Sort* or *New page from template…* on every section or on none; the rows out of offidia's order;
+		// *Move up* enabled on the first shown section, or *Move down* on the last.
 		mountShell();
 		await openSectionMenuOf(m.tree_section_pages());
-		expect(menuLabels()).toEqual([m.side_sort(), m.side_show(), m.tree_move_up(), m.tree_move_down(), m.side_hide()]);
+		expect(menuLabels()).toEqual([
+			m.tpl_new_page(),
+			m.side_sort(),
+			m.side_show(),
+			m.tree_move_up(),
+			m.tree_move_down(),
+			m.side_hide()
+		]);
 		expect(menuRow(m.tree_move_down())?.hasAttribute('data-disabled')).toBe(true);
 		expect(menuRow(m.tree_move_up())?.hasAttribute('data-disabled')).toBe(false);
 		closeMenu();

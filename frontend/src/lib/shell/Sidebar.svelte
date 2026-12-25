@@ -12,7 +12,7 @@
 	with its head). A hidden Pages keeps its tree mounted, drawing nothing: the Favorites and Recent rows'
 	page menu is that tree's. The buttons at the foot are the
 	trash door, the member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries
-	them in offidia opens from the workspace name for theme and shortcut help. The name shows the server's version as a
+	them in offidia opens from the workspace name for theme and shortcut help, the members and the page templates. The name shows the server's version as a
 	hover tip once the query answers; while the answer is unknown or failed it carries none — a missing version
 	is not worth a broken corner.
 
@@ -42,6 +42,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
+	import { openTemplates } from '#lib/templates/templates-dialog.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
 	import { tasksView } from '#lib/tasks/tasks.svelte';
@@ -123,7 +124,8 @@
 				action: () => setLocale(one)
 			})) },
 			{ label: m.shortcuts_title(), hint: helpShortcutLabel('Ctrl+Shift+/'), action: openShortcutHelp },
-			{ label: m.shell_members(), action: openMembers }
+			{ label: m.shell_members(), action: openMembers },
+			{ label: m.tpl_menu(), action: () => openTemplates() }
 		]);
 	}
 

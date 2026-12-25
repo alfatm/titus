@@ -9,7 +9,9 @@
 	last two; the `…` opens the menu kit's menu listing the hidden pages, root-most first, each going to its
 	page. The tree query is read here itself — the cache the sidebar's tree fills serves it too — so
 	nothing shows while no page is open, until the query has answered, or when the open page is not in
-	the tree: no flicker of a lone title. The Tasks page (D-046) is one crumb, *Tasks*.
+	the tree: no flicker of a lone title. The Tasks page (D-046) is one crumb, *Tasks*. A template's page, and a page
+	under one, stands outside the tree (D-050): its trail is read from `templates` and starts with *Templates*, which
+	opens the Templates dialog.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -23,10 +25,14 @@
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { tasksView } from '#lib/tasks/tasks.svelte';
+	import { templatesOptions } from '#lib/templates/actions';
+	import { openTemplates } from '#lib/templates/templates-dialog.svelte';
+	import { treePagesOf } from '#lib/templates/templates';
 	import { crumbTrail, foldTrail } from './breadcrumbs';
 	import type { TreePage } from './page-tree';
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+	const templates = createQuery(() => templatesOptions());
 
 	/** The tree's pages, in the server's order; no answer yet is no pages to draw. */
 	const pages: TreePage[] = $derived(
@@ -35,13 +41,20 @@
 		})
 	);
 
-	/** The crumbs to draw, folded; null while nothing here can answer: no page open, no answer yet, or the page not in the tree. */
+	/** The open page's trail among the templates' pages, empty when it stands in none or the tree holds it. */
+	const templateTrail = $derived.by(() => {
+		const id = openTitle.id;
+		if (id === null || crumbTrail(pages, id).length > 0) return [];
+		return crumbTrail(treePagesOf(templates.data ?? []), id);
+	});
+
+	/** The crumbs to draw, folded; null while nothing here can answer: no page open, no answer yet, or the page neither
+	 * in the tree nor in a template. A template's page folds its trail after the *Templates* crumb. */
 	const folded = $derived.by(() => {
 		const id = openTitle.id;
 		if (id === null) return null;
-		const trail = crumbTrail(pages, id);
-		if (trail.length === 0) return null;
-		return foldTrail(trail);
+		const trail = templateTrail.length > 0 ? templateTrail : crumbTrail(pages, id);
+		return trail.length === 0 ? null : foldTrail(trail);
 	});
 
 	/** A crumb's title as the tree shows it: the live one while the editor holds the page, *Untitled* while nothing names it. */
@@ -68,6 +81,12 @@
 	</nav>
 {:else if folded !== null}
 	<nav class="crumbs" aria-label={m.shell_breadcrumbs()}>
+		{#if templateTrail.length > 0}
+			<span class="crumb">
+				<button type="button" class="tt more" onclick={() => openTemplates()} data-crumb-templates>{m.tpl_crumb()}</button>
+			</span>
+			<span class="sep" aria-hidden="true">/</span>
+		{/if}
 		{#each folded.head as page, index (page.id)}
 			{@const last = folded.hidden.length === 0 && index === folded.head.length - 1}
 			{#if index > 0}

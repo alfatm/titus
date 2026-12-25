@@ -29,10 +29,13 @@
 	badge then offers to lock again until it is clicked or another page opens.
 	The ⋯'s foot tells how long the page is, read as it opens: words, characters, blocks and reading time, the selection's
 	first when something is selected, and who made the page and last edited it, when, as the tree tells it.
+	A page of a template (D-050) reads its last edit and the pages around it from `templates`, says above its title that
+	it is a template, with *Use*, and offers no *Save as template*; any other page offers it in the ⋯. A blank page shows
+	the templates' hint under its line while it is live, unlocked and no template's.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { ALargeSmall, Copy, Lock, MessageSquare, MoveHorizontal, Upload } from '@lucide/svelte';
+	import { ALargeSmall, Copy, LayoutTemplate, Lock, MessageSquare, MoveHorizontal, Upload } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 
@@ -62,6 +65,10 @@
 	import { showLockBadge } from '#lib/shell/page-lock.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
+	import { pageFromTemplate, refreshTemplates, saveAsTemplate, templatesOptions } from '#lib/templates/actions';
+	import TemplateHint from '#lib/templates/TemplateHint.svelte';
+	import { withTemplatePages } from '#lib/templates/template-ops';
+	import { isBlank, templateOf } from '#lib/templates/templates';
 	import { copyText } from '#lib/ui/clipboard';
 	import { emojiFavicon, pageFavicon } from '#lib/ui/favicon';
 	import { parseIcon } from '#lib/ui/page-icon';
@@ -98,8 +105,9 @@
 	// (D-036), kept under the member who picked: bound to the initial id, like the live page.
 	// svelte-ignore state_referenced_locally
 	const tells = new MentionTells(id, undefined, () => member.member?.id ?? null);
+	// The pages a template's page reads around it come from `templates` (D-050).
 	// svelte-ignore state_referenced_locally
-	const ops = livePageOps(id, tells);
+	const ops = withTemplatePages(livePageOps(id, tells), id, queryClient);
 	// The read of the page while the room calls it gone (D-028): bound to the initial id, like the two above.
 	// svelte-ignore state_referenced_locally
 	const trashedPage = new TrashedPage(id, trashedDeps);
@@ -168,7 +176,11 @@
 		restoring = true;
 		void trashedPage.restore().then((result) => {
 			restoring = false;
-			if (result === 'restored') live.reconnect();
+			if (result === 'restored') {
+				live.reconnect();
+				// a template restored comes back among the templates, which the tree does not hold
+				refreshTemplates(client);
+			}
 			else if (result === 'deleted') restoreDeleted = true;
 		});
 	}
@@ -179,6 +191,10 @@
 	// rejoins. An answer from before the stop still holds the page it has not yet seen trashed: it is
 	// ignored, so a stale cache neither spends the rejoin nor loops one (each new gone stop starts later).
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+	// A template and the pages under it stand outside the tree (D-050): `templates` answers them, the same way.
+	const templates = createQuery(() => templatesOptions());
+	/** The template this page stands in, itself or above it; null for a page of no template. */
+	const template = $derived(templateOf(templates.data, id));
 	/** When the current gone stop came, 0 while the status is anything else. */
 	let goneAt = 0;
 
@@ -188,15 +204,18 @@
 			return;
 		}
 		if (goneAt === 0) goneAt = Date.now();
-		const pages = tree.data;
-		if (!trashBanner || pages === undefined || tree.dataUpdatedAt < goneAt) return;
-		if (!pages.some((one) => one.id === id)) return;
+		if (!trashBanner) return;
+		const inTree = tree.data !== undefined && tree.dataUpdatedAt >= goneAt && tree.data.some((one) => one.id === id);
+		const inTemplates =
+			templates.data !== undefined && templates.dataUpdatedAt >= goneAt && templates.data.some((one) => one.id === id);
+		if (!inTree && !inTemplates) return;
 		goneAt = Number.POSITIVE_INFINITY; // this stop rejoins once; the next gone stop starts afresh
 		live.reconnect();
 	});
 
-	// The line under the title: the tree's last edit of this page (D-032), null while the tree holds no such page.
-	const lastEdit = $derived(lastEditOf(tree.data, id));
+	// The line under the title: the tree's last edit of this page (D-032), or the templates' for a template's page; null
+	// while neither holds the page.
+	const lastEdit = $derived(lastEditOf(tree.data, id) ?? lastEditOf(templates.data, id));
 	/** The present day the line words its moment against: read when the view opens and again at each local
 	 * midnight, so a page left open into a new day or a new year does not go on wording it against the old one. */
 	let today = $state(new Date());
@@ -466,6 +485,43 @@
 	// The offer stands while this view lives, at rank 10: the export rows come before history's.
 	const releaseMdMenu = offerPageMenu(exportEntries, 10);
 
+	/** The ⋯'s *Save as template* (offidia's `saveAsTemplate`): a copy of the page and what stands under it as a template
+	 * (D-050). Not on a template's page, nor before the templates answered, which tells whether it is one. */
+	function templateEntries(): MenuEntry[] {
+		if (templates.data === undefined || template !== null) return [];
+		return [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(client, id) }];
+	}
+
+	// The offer stands while this view lives, at rank 15: after the export rows, before history's.
+	const releaseTemplateMenu = offerPageMenu(templateEntries, 15);
+
+	/** Whether the page's blocks are blank (offidia's `isBlankPage`): read at once and again at each change of them. */
+	let blank = $state(false);
+	$effect(() => {
+		if (!live.ready) return;
+		const model = live.model;
+		blank = isBlank(model.blocks());
+		return model.observe(() => {
+			blank = isBlank(model.blocks());
+		});
+	});
+	/** The templates' hint shows on a blank page that is live, unlocked and no template's — once the templates have
+	 * answered whether it is one. Their answer, not the query's state: a read under way with no answer yet stands
+	 * pending, and the hint, which reads the templates too, would come and go with each read. */
+	const showHint = $derived(
+		live.ready && blank && !locked && live.status.kind !== 'gone' && templates.data !== undefined && template === null
+	);
+	/** *Use* on a template's page: a new page from the template, at the top level, opened. */
+	let using = $state(false);
+	async function useTemplate(templateId: string): Promise<void> {
+		using = true;
+		try {
+			await pageFromTemplate(client, templateId, null);
+		} finally {
+			using = false;
+		}
+	}
+
 	/** What is selected on the live page now: whole blocks, their subtrees with them, or words of its title or blocks;
 	 * null for nothing. */
 	function selectedNow(): Selected | null {
@@ -703,6 +759,7 @@
 		releaseUnsaved();
 		releaseSignedIn();
 		releaseMdMenu();
+		releaseTemplateMenu();
 		releaseCommentsMenu();
 		releaseLookMenu();
 		releaseStatsMenu();
@@ -813,11 +870,24 @@
 {/snippet}
 {#snippet trashedHeadEnd()}<PageDiscussion threads={ownThreads} {me} ops={null} {drafts} composing={false} />{/snippet}
 
+{#if template !== null}
+	{@const held = template}
+	<!-- A template's page says so above its title (D-050), with the way to make a page from it. -->
+	<div class="template-line" class:wide={live.look.fullWidth === true} data-template-line>
+		<LayoutTemplate size={14} aria-hidden="true" />
+		<span>{held.id === id ? m.tpl_line() : m.tpl_line_under({ name: held.title === '' ? m.tpl_untitled() : held.title })}</span>
+		<button class="reconnect" type="button" disabled={using} onclick={() => void useTemplate(held.id)}>{m.tpl_use()}</button>
+	</div>
+{/if}
+
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
 		{#key locked}
 			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} {locked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
 		{/key}
+		{#if showHint && entryEl !== null}
+			<TemplateHint pageId={id} entry={entryEl} hasIcon={() => live.icon !== null} />
+		{/if}
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
@@ -864,8 +934,30 @@
 	/* What this tab's connection is doing is no part of the page on paper, nor is the trash's way back. */
 	@media print {
 		.status,
-		.trash-banner {
+		.trash-banner,
+		.template-line {
 			display: none;
+		}
+	}
+
+	/* A template's line (D-050): the status line's column and tone, its way out at the end. */
+	.template-line {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		max-width: 780px;
+		margin: 0 auto;
+		padding: 12px 72px 0;
+		color: var(--muted);
+		font-size: 13.5px;
+		font-family: var(--font);
+	}
+
+	@media (min-width: 761px) {
+		.template-line.wide {
+			max-width: none;
+			padding-left: 96px;
+			padding-right: 96px;
 		}
 	}
 
@@ -901,6 +993,7 @@
 	   380ms `EASE_OUT`. The route keys this view by id, so the entry plays once per page opened and
 	   never on a sync; under reduced motion the rise is dropped and the fade stays, as motion.css:126. */
 	.page-entry {
+		position: relative;
 		animation: page-in 380ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 

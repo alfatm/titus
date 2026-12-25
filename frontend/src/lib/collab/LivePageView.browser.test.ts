@@ -489,7 +489,8 @@ describe('the open page', () => {
 
 			spy.mockImplementation(async (path: string, input: unknown) => {
 				sent.push({ path, input });
-				return {};
+				// the templates are a list: the page reads whether it is one of them
+				return path.endsWith('/api/pages/templates') ? [] : {};
 			});
 			mountView({ roomTitle: 'T' }); // the member's next page
 			await expect.poll(told).toBe(3);
@@ -1469,5 +1470,70 @@ describe('the open page', () => {
 		await unmount(v.app);
 		v.container.remove();
 		expect(pageLock.badge).toBeNull();
+	});
+});
+
+describe('the open page and templates (D-050)', () => {
+	/** The templates' answer, seeded into the view's cache: `abc-123` a template when `template`, else none. */
+	function seedTemplates(v: View, template: boolean): void {
+		v.client.setQueryData(api.pagesservice.templates.queryKey(), template ? [{ ...pageRow('My plan'), template: true }] : []);
+	}
+
+	/** A peer's edit of the room, sent down the socket and kept in the room, so the next edit starts from it. */
+	function peerEdit(v: View, socket: FakeSocket, change: (peer: Y.Doc) => void): void {
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(v.room));
+		change(peer);
+		const update = Y.encodeStateAsUpdate(peer, Y.encodeStateVector(v.room));
+		Y.applyUpdate(v.room, update);
+		socket.serverSend(editFrame(update));
+	}
+
+	const hintOf = (v: View): HTMLElement | null => v.container.querySelector<HTMLElement>('[data-template-hint]');
+
+	it('a blank page shows the hint, which a lock hides and the first character a peer types takes away', async () => {
+		// Mutation caught: the hint on a locked page; the hint kept after someone typed (blankness read once at the
+		// open); the hint waiting for no answer, or shown before the templates said the page is none of theirs.
+		// one empty paragraph: blank, and the title does not count
+		const v = mountView({ roomTitle: 'Titled', roomBlocks: [{ id: 'b-0', text: '' }] });
+		seedTemplates(v, false);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => hintOf(v) !== null, { timeout: 5000 }).toBe(true);
+		peerEdit(v, socket, (peer) => peer.getMap('page').set('locked', true));
+		await expect.poll(() => hintOf(v)).toBeNull();
+		peerEdit(v, socket, (peer) => peer.getMap('page').delete('locked'));
+		await expect.poll(() => hintOf(v) !== null).toBe(true);
+		peerEdit(v, socket, (peer) => {
+			const block = new Y.Map<unknown>();
+			block.set('type', 'p');
+			block.set('pos', 'a1');
+			block.set('html', new Y.Text('x'));
+			peer.getMap('blocks').set('b-typed', block);
+		});
+		await expect.poll(() => hintOf(v)).toBeNull();
+	});
+
+	it('a template\'s page says so above its title with Use, and neither shows the hint nor offers Save as template', async () => {
+		// Mutation caught: no line on a template's page; the hint offered inside a template; *Save as template* offered
+		// on a template, or not offered on an ordinary page, or offered before the templates answered.
+		const v = mountView();
+		const rows = (): string[] => (pageMenu.entries?.() ?? []).filter(isRow).map((row) => row.label);
+		expect(rows()).not.toContain(m.tpl_save_as());
+		seedTemplates(v, true);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		const line = v.container.querySelector<HTMLElement>('[data-template-line]');
+		expect(line?.textContent).toContain(m.tpl_line());
+		expect(line?.querySelector('button')?.textContent?.trim()).toBe(m.tpl_use());
+		expect(hintOf(v)).toBeNull();
+		expect(rows()).not.toContain(m.tpl_save_as());
+		seedTemplates(v, false);
+		await expect.poll(() => v.container.querySelector('[data-template-line]')).toBeNull();
+		const labels = rows();
+		expect(labels.indexOf(m.tpl_save_as())).toBe(labels.indexOf(m.tree_export()) + 1);
 	});
 });

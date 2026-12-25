@@ -16,7 +16,8 @@
 	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one; left of the star, the
 	open page's lock badge while its view puts one up (D-039). Between the
 	toggle and the star the breadcrumbs show the open page's ancestors and itself, or *Tasks* on its page. Opening another page puts the
-	scroll box back at its top.
+	scroll box back at its top. A template's page, and a page under one, has no star (D-050): no list of favourites
+	shows a template. The shell holds the one Templates dialog too.
 -->
 <script lang="ts">
 	import { page } from '$app/state';
@@ -35,6 +36,9 @@
 	import { isSearchShortcut } from '#lib/search/search';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
 	import SearchDialog from '#lib/search/SearchDialog.svelte';
+	import { templatesOptions } from '#lib/templates/actions';
+	import TemplatesDialog from '#lib/templates/TemplatesDialog.svelte';
+	import { templateOf } from '#lib/templates/templates';
 	import { theme } from '#lib/theme/theme.svelte';
 	import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
@@ -63,6 +67,9 @@
 	const openId = $derived(page.params.id ?? null);
 	const favs = createQuery(() => favoritesQuery());
 	const isFav = $derived(openId !== null && (favs.data ?? []).some((one) => one.id === openId));
+	// A template's page stands outside every list of favourites (D-050): it offers no star.
+	const templates = createQuery(() => templatesOptions());
+	const starred = $derived(openId !== null && templateOf(templates.data, openId) === null);
 
 	/** The scroll box the route's page shows in. */
 	let scrollerEl = $state<HTMLDivElement | null>(null);
@@ -350,7 +357,7 @@
 					<Lock size={13} aria-hidden="true" />{badge.relock ? m.page_lock_again() : m.page_locked()}
 				</button>
 			{/if}
-			{#if openId !== null}
+			{#if openId !== null && starred}
 				<!-- The open page's favourite star (offidia's `favBtn`): filled while the page is one of the
 				     member's favourites, disabled until the favourites list answers. -->
 				<Button
@@ -367,7 +374,7 @@
 			{/if}
 			{#if pageMenu.entries !== null}
 				<Button
-					class={openId === null && pageLock.badge === null ? `ml-auto ${topbarButton}` : topbarButton}
+					class={!starred && pageLock.badge === null ? `ml-auto ${topbarButton}` : topbarButton}
 					onclick={openPageMenu}
 					title={m.shell_page_more()}
 					aria-label={m.shell_page_more()}
@@ -388,6 +395,7 @@
 <ToastHost />
 <SearchDialog />
 <TrashDialog />
+<TemplatesDialog />
 <LibraryDialog />
 <ShortcutHelp />
 <MembersDialog />

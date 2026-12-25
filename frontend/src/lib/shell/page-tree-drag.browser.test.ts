@@ -18,6 +18,7 @@ import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import PageTreeProbe from '#lib/test-support/PageTreeProbe.svelte';
+import { closeTemplates, templatesDialog } from '#lib/templates/templates-dialog.svelte';
 import { folds } from './page-tree-folds.svelte';
 import { sideSections } from './side-sections.svelte';
 
@@ -408,7 +409,9 @@ describe('dragging a page in the tree', () => {
 		await rightClick('t1');
 		await expect.poll(menuLabels).toEqual([
 			m.tree_add_inside(),
+			m.tpl_new_page(),
 			m.tree_duplicate(),
+			m.tpl_save_as(),
 			m.tree_move_up(),
 			m.tree_move_down(),
 			m.tree_rename(),
@@ -428,6 +431,30 @@ describe('dragging a page in the tree', () => {
 			.poll(() => menuRow(m.tree_move_down())?.hasAttribute('data-disabled'))
 			.toBe(true);
 		expect(menuRow(m.tree_move_up())?.hasAttribute('data-disabled')).toBe(false);
+	});
+
+	it('the menu\'s template rows open the dialog ticked for this page, and save the page as a template', async () => {
+		// Mutation caught: *New page from template…* opening the dialog for the page open rather than the row's, or
+		// unticked; *Save as template* sending another page, or saving without a word.
+		const user = userEvent.setup();
+		await rightClick('t1');
+		await user.click(menuRow(m.tpl_new_page())!);
+		expect(templatesDialog.open).toBe(true);
+		expect(templatesDialog.mode).toEqual({ kind: 'new', under: { id: 't1', title: 'Top one' } });
+		closeTemplates();
+		const answer = fetchStub.getMockImplementation();
+		fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
+			if (String(url).endsWith('/template/create')) return envelope({ data: { ...wire('tt', { title: 'Top one' }), template: true } });
+			return answer?.(url, init);
+		});
+		await rightClick('t1');
+		await user.click(menuRow(m.tpl_save_as())!);
+		const sent = (): unknown[] =>
+			fetchStub.mock.calls
+				.filter(([url]) => String(url).endsWith('/template/create'))
+				.map(([, init]) => JSON.parse(String((init as { body: string }).body)));
+		await expect.poll(sent).toEqual([{ from: 't1' }]);
+		await expect.poll(() => toastStub.mock.calls.map((call) => call[0])).toContain(m.tpl_saved({ name: 'Top one' }));
 	});
 
 	it('the menu\'s Move down sends one setPlace after the next sibling, with no parent_id key', async () => {
