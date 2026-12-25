@@ -10,8 +10,8 @@
  * `Ctrl+Shift+Z` re-applying the change.
  */
 
-import { userEvent } from 'vitest/browser';
-import { describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { tick } from 'svelte';
 
@@ -24,6 +24,7 @@ import {
 	state,
 	syncInto
 } from './editor-test-utils';
+import { setCaret } from './caret';
 import { PageModel } from './model/page';
 
 describe('Enter', () => {
@@ -1005,5 +1006,127 @@ describe('data safety', () => {
 		expect(blocks.map((b) => b.html)).toEqual(['hello', ' brave world']);
 		expect((blocks[0].html ?? '') + (blocks[1].html ?? '')).toBe('hello brave world');
 		peer.destroy();
+	});
+});
+
+describe('at a column’s border (D-049)', () => {
+	/** `top`, a row of two columns — `one`, `two` | `three` (or empty) —, then `end`; the ids in page order. */
+	function columns(model: PageModel, third = 'three'): string[] {
+		return model.insert({}, [
+			{ type: 'p', html: 'top', indent: 0 },
+			{ type: 'p', html: 'one', indent: 0, col: 'r/ka' },
+			{ type: 'p', html: 'two', indent: 0, col: 'r/ka' },
+			{ type: 'p', html: third, indent: 0, col: 'r/kb' },
+			{ type: 'p', html: 'end', indent: 0 }
+		]);
+	}
+
+	beforeEach(async () => {
+		await page.viewport(1200, 900);
+	});
+
+	it('Backspace at the start of a column’s first block joins nothing: the caret goes to the end of the block before', async () => {
+		// Mutation caught: the text merged into the column before (the old merge across the border).
+		let ids: string[] = [];
+		const ed = setup((model) => {
+			ids = columns(model);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(ids[3]), 0);
+		const before = shape(ed.model);
+		await user.keyboard('{Backspace}');
+		await tick();
+		expect(shape(ed.model)).toEqual(before);
+		expect(caretState()).toEqual([ids[2], 3]);
+	});
+
+	it('Backspace in an empty block alone in its column takes it and its column away, one step', async () => {
+		// Mutation caught: the empty block kept; a step that Ctrl+Z does not take back; the caret left in nothing.
+		let ids: string[] = [];
+		const ed = setup((model) => {
+			ids = columns(model, '');
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(ids[3]), 0);
+		const was = state(ed);
+		await user.keyboard('{Backspace}');
+		await pinned(
+			ed,
+			user,
+			was,
+			[['p', 'top', 0], ['p', 'one', 0], ['p', 'two', 0], ['p', 'end', 0]],
+			[ids[2], 3]
+		);
+		expect(ed.container.querySelector('.cols')).toBeNull(); // one column left: no row
+	});
+
+	it('Delete at the end of a column’s last block joins nothing; an empty first block of the next column goes', async () => {
+		// Mutation caught: the next column's text pulled across the border; the empty block kept; the caret moved.
+		let ids: string[] = [];
+		const ed = setup((model) => {
+			ids = columns(model);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(ids[2]), 3);
+		const before = shape(ed.model);
+		await user.keyboard('{Delete}');
+		await tick();
+		expect(shape(ed.model)).toEqual(before);
+		expect(caretState()).toEqual([ids[2], 3]);
+
+		ed.model.setText(ids[3], '');
+		await tick();
+		await focusAt(user, ed.txt(ids[2]), 3);
+		const was = state(ed);
+		await user.keyboard('{Delete}');
+		await pinned(
+			ed,
+			user,
+			was,
+			[['p', 'top', 0], ['p', 'one', 0], ['p', 'two', 0], ['p', 'end', 0]],
+			[ids[2], 3]
+		);
+	});
+
+	it('Backspace at the start of the block after a row joins nothing: the caret goes to the end of the last column', async () => {
+		// Mutation caught: `end` merged into the last column's last block.
+		let ids: string[] = [];
+		const ed = setup((model) => {
+			ids = columns(model);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(ids[4]), 0);
+		const before = shape(ed.model);
+		await user.keyboard('{Backspace}');
+		await tick();
+		expect(shape(ed.model)).toEqual(before);
+		expect(caretState()).toEqual([ids[3], 5]);
+	});
+
+	it('↓ and ↑ enter a row in the column under the caret and leave a column past the row', async () => {
+		// Mutation caught: the arrows walking page order through the row (↓ from a column's last block into the next
+		// column, ↓ into a row always into its first column).
+		let ids: string[] = [];
+		const ed = setup((model) => {
+			ids = columns(model);
+			model.setText(ids[0], 'x'.repeat(60));
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(ids[0]), 58); // far right: over the second column
+		await user.keyboard('{ArrowDown}');
+		expect(caretState()[0]).toBe(ids[3]);
+		await user.keyboard('{ArrowDown}');
+		expect(caretState()[0]).toBe(ids[4]); // past the row, not into another column
+		setCaret(ed.txt(ids[4]), 0); // far left: under the first column
+		await user.keyboard('{ArrowUp}');
+		expect(caretState()[0]).toBe(ids[2]); // the first column's last block
+		await focusAt(user, ed.txt(ids[1]), 0);
+		await user.keyboard('{ArrowUp}');
+		expect(caretState()[0]).toBe(ids[0]); // up out of the row from its first block
 	});
 });

@@ -10,7 +10,8 @@ import { caretInside, caretOffset, codeCaretOffset } from './caret';
 import { convertTo, kindOf } from './kinds';
 import type { SlashKind } from './kinds';
 import { openTexBlock } from './math-chip';
-import type { PageModel } from './model/page';
+import type { DropPlace } from './gutter';
+import type { PageModel, Place } from './model/page';
 import { TEXT_TYPES } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
@@ -59,6 +60,23 @@ export function afterSubtree(model: PageModel, id: string): { after?: string } {
 	const order = model.blocks();
 	const last = order[model.subtreeEnd(id) - 1];
 	return last === undefined || model.index(id) < 0 ? {} : { after: last.id };
+}
+
+/** A drop's place (`gutter.ts`'s `dropTarget`) as `PageModel.move` and `insert` take it: after a row means after the
+ * last block of its subtree that is not among `moving`, so the drop stays in that row's column (D-049). */
+export function dropAt(model: PageModel, place: DropPlace, moving: ReadonlySet<string> = new Set()): Place {
+	if (place.after === undefined) {
+		if (place.before === undefined) return {};
+		return place.col === null ? { before: place.before, col: null } : { before: place.before };
+	}
+	const order = model.blocks();
+	const i = order.findIndex((b) => b.id === place.after);
+	if (i < 0) return { after: place.after };
+	let last = place.after;
+	for (let j = i + 1; j < order.length && order[j].indent > order[i].indent; j++) {
+		if (!moving.has(order[j].id)) last = order[j].id;
+	}
+	return { after: last };
 }
 
 /** Whether block `id` can move one row up (-1) or down (1): at the page's edge it cannot (the logic of

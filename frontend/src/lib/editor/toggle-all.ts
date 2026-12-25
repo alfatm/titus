@@ -6,7 +6,7 @@
 
 import type { BlockView } from './model/schema';
 
-/** Whether the block folds its subtree: a `toggle`, or a heading carrying `toggle` (as `rowsOf` reads it). */
+/** Whether the block folds its subtree: a `toggle`, or a heading carrying `toggle` (as `layoutOf` reads it). */
 export function folds(type: string, toggle: boolean | undefined): boolean {
 	return type === 'toggle' || (toggle === true && (type === 'h1' || type === 'h2' || type === 'h3'));
 }

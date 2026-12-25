@@ -1,7 +1,8 @@
 <!--
 	offidia's gutter (ui-gutter.js): one floating `+`/`⋮⋮` handle, absolutely placed in `.blocks`, that follows
-	the row under the pointer — on every `pointermove` over the page with no button down, while the pointer's x is
-	within `[blocks.left − 96, blocks.right + 48]`. It hides when the pointer leaves the page, on any scroll or
+	the row under the pointer — in a row of columns the one in the column under it (D-049) — on every `pointermove`
+	over the page with no button down, while the pointer's x is within `[blocks.left − 96, blocks.right + 48]`; at
+	the left edge of a gap between columns it hides, so the gap can be taken. It hides when the pointer leaves the page, on any scroll or
 	resize, on a key pressed in the page without Ctrl or Meta, and whenever the rows re-render — except while the
 	block menu it opened is open: then it stays on its row, wearing the hover look.
 
@@ -20,18 +21,19 @@
 	import { GripVertical, Plus } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { closeMenu, openMenu } from '#lib/ui/menu-state.svelte';
-	import { afterSubtree, heads, members, restoreAt } from './block-actions';
+	import { afterSubtree, dropAt, heads, members, restoreAt } from './block-actions';
 	import { blockMenuEntries } from './block-menu';
-	import { dropTarget, rowAtY } from './gutter';
-	import type { DropRow, RowBox } from './gutter';
+	import { dropTarget, rowAt } from './gutter';
+	import { placesOf } from './model/columns';
 	import { overDropArea } from './media/drop';
-	import type { PageModel } from './model/page';
+	import type { PageModel, Place } from './model/page';
 	import { htmlToText } from './model/sanitize';
 	import type { PageUndo, Restore } from './model/undo';
 	import { anyInFlight, moveBlocks } from './move-to';
 	import type { EditorNav } from './nav';
 	import { registerBodyDrop } from './page-drop';
 	import { findScroller, startRubberBand } from './rubber';
+	import { dropRows, partBoxes, rowBox, rowEl, rowEls } from './rows';
 	import { slashTrigger } from './slash';
 
 	let {
@@ -86,15 +88,7 @@
 		const order = model.blocks();
 		const own = order.find((one) => one.type === 'page' && one.page === id);
 		const moving = new Set(own === undefined ? [] : members(model, [own.id]));
-		const rows: DropRow[] = [];
-		for (const row of box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')) {
-			if (moving.has(row.dataset.id ?? '')) continue;
-			const r = row.getBoundingClientRect();
-			rows.push({
-				id: row.dataset.id ?? '', top: r.top, bottom: r.bottom, left: r.left, right: r.right,
-				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
-			});
-		}
+		const rows = dropRows(box, moving, x, y);
 		const target = dropTarget(rows, rect, x, y, x, own === undefined ? 0 : depthBelow(order, [...moving], own.indent));
 		bodyTarget = { id, target };
 		if (bodyLine === null) {
@@ -113,12 +107,14 @@
 		clearBody();
 		if (held === null || held.id !== id || !nav.alive()) return false;
 		const { target } = held;
-		if (target.before !== null && model.block(target.before) === undefined) return false;
+		const anchor = target.place.before ?? target.place.after;
+		if (anchor !== undefined && model.block(anchor) === undefined) return false;
 		const order = model.blocks();
 		const own = order.find((one) => one.type === 'page' && one.page === id);
 		const ids = own === undefined ? [] : members(model, [own.id]);
-		if (target.before !== null && ids.includes(target.before)) return false;
-		if (own !== undefined && target.before === (order[model.subtreeEnd(own.id)]?.id ?? null) && target.indent === own.indent) return true;
+		if (anchor !== undefined && ids.includes(anchor)) return false;
+		const at = dropAt(model, target.place, new Set(ids));
+		if (own !== undefined && inPlace(ids, at, target.indent - own.indent)) return true;
 		const sel = nav.selection;
 		const active = document.activeElement instanceof HTMLElement
 			? document.activeElement.closest<HTMLElement>('[data-edit]')?.dataset.edit
@@ -127,11 +123,9 @@
 			: active === undefined ? null : restoreAt({ model, undo, nav }, active);
 		undo.structural(before, () => {
 			if (own === undefined) {
-				model.insert(target.before === null ? {} : { before: target.before }, [
-					{ type: 'page', indent: target.indent, page: id }
-				]);
+				model.insert(at, [{ type: 'page', indent: target.indent, page: id }]);
 			} else {
-				model.move(ids, target.before === null ? {} : { before: target.before }, target.indent - own.indent);
+				model.move(ids, at, target.indent - own.indent);
 			}
 			const opener = target.after === null ? undefined : model.block(target.after);
 			const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
@@ -157,16 +151,29 @@
 		return order.reduce((d, one) => (set.has(one.id) ? Math.max(d, head - one.indent) : d), 0);
 	}
 
-	/** The rendered rows as boxes, in page order (the rows sit top to bottom). */
-	function rowBoxes(): RowBox[] {
-		if (blocks === null) return [];
-		return [...blocks.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')].map((row) => {
-			const rect = row.getBoundingClientRect();
-			return { id: row.dataset.id ?? '', top: rect.top, bottom: rect.bottom };
-		});
+	/** Whether moving `ids` to `at`, each shifted by `shift` levels, leaves the page as it is: they stand one after
+	 * another, the place is right beside them, and the block they land beside stands where the first of them stands. */
+	function inPlace(ids: readonly string[], at: Place, shift: number): boolean {
+		if (shift !== 0 || ids.length === 0) return false;
+		const order = model.blocks();
+		const first = order.findIndex((b) => b.id === ids[0]);
+		if (first < 0 || order.slice(first, first + ids.length).some((b, k) => b.id !== ids[k])) return false;
+		const next = order[first + ids.length]?.id;
+		const prev = order[first - 1]?.id;
+		const places = placesOf(order);
+		const same = (other: string | undefined): boolean => {
+			const a = places.get(ids[0]) ?? null;
+			const b = other === undefined ? null : (places.get(other) ?? null);
+			return a === null || b === null ? a === b : a.row === b.row && a.key === b.key;
+		};
+		if (at.after !== undefined) return at.after === prev && same(prev);
+		if (at.before === undefined) return next === undefined && same(undefined);
+		return at.before === next && (at.col === null ? same(undefined) : same(next));
 	}
 
-	/** offidia's `onScrollerMove` (ui-gutter.js:37-47) without the mode, lock and column rules. */
+	/** offidia's `onScrollerMove` (ui-gutter.js:37-47) without the mode and lock rules: the row under the pointer, in
+	 * a row of columns the one in the column under it; the left edge of a gap between columns is the gap's own, where
+	 * the gutter hides so the gap can be taken. */
 	function onMove(event: PointerEvent): void {
 		if (pinned || event.buttons !== 0 || blocks === null) return;
 		const box = blocks.getBoundingClientRect();
@@ -174,7 +181,14 @@
 			hide();
 			return;
 		}
-		const id = rowAtY(rowBoxes(), event.clientY);
+		for (const gap of blocks.querySelectorAll<HTMLElement>(':scope > .cols > .col-gap')) {
+			const g = gap.getBoundingClientRect();
+			if (event.clientX >= g.left && event.clientX < g.left + 9 && event.clientY >= g.top && event.clientY <= g.bottom) {
+				hide();
+				return;
+			}
+		}
+		const id = rowAt(partBoxes(blocks, rowBox), event.clientX, event.clientY);
 		if (id === undefined) hide();
 		else show(id);
 	}
@@ -184,7 +198,7 @@
 	 * the row's top + 14. Rounded to whole pixels, relative to `.blocks`. */
 	function show(id: string): void {
 		if (blocks === null) return;
-		const row = blocks.querySelector<HTMLElement>(`:scope > .blk[data-id="${CSS.escape(id)}"]`);
+		const row = rowEl(blocks, id);
 		if (row === null) return;
 		const base = blocks.getBoundingClientRect();
 		const rect = row.getBoundingClientRect();
@@ -340,8 +354,7 @@
 
 	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth, how
 	 * many levels the carried rows reach below it and above it, the `Restore` taken at the press, the press's x, the ghost and the
-	 * line, the last drop target, the rendered rows wearing `data-dragging`, and `next` — the first rendered row
-	 * after the dragged ones — for the in-place check. */
+	 * line, the last drop target, and the rendered rows wearing `data-dragging`. */
 	interface DragState {
 		ids: string[];
 		headIndent: number;
@@ -352,8 +365,6 @@
 		ghost: HTMLElement;
 		line: HTMLElement;
 		rows: HTMLElement[];
-		next: string | null;
-		contiguous: boolean;
 		treeRow: HTMLElement | null;
 		target: ReturnType<typeof dropTarget> | { page: string } | null;
 	}
@@ -373,24 +384,9 @@
 		const before: Restore = selected ? { selection: [...sel.ids] } : restoreAt({ model, undo, nav }, id);
 		const ids = selected ? members(model, sel.heads()) : order.slice(start, model.subtreeEnd(id)).map((b) => b.id);
 		if (!selected) sel?.clear();
-		const first = model.index(ids[0]);
-		const last = model.index(ids[ids.length - 1]);
-		const contiguous = last - first + 1 === ids.length;
-		const headIndent = order[first].indent;
+		const headIndent = order[model.index(ids[0])].indent;
 		const dragged = new Set(ids);
-		const rows = [...box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')];
-		const dragRows = rows.filter((row) => dragged.has(row.dataset.id ?? ''));
-		let next: string | null = null;
-		let lastRendered = -1;
-		rows.forEach((row, index) => {
-			if (dragged.has(row.dataset.id ?? '')) lastRendered = index;
-		});
-		for (const row of rows.slice(lastRendered + 1)) {
-			if (!dragged.has(row.dataset.id ?? '')) {
-				next = row.dataset.id || null;
-				break;
-			}
-		}
+		const dragRows = rowEls(box).filter((row) => dragged.has(row.dataset.id ?? ''));
 		const ghost = document.createElement('div');
 		ghost.className = 'drag-ghost';
 		ghost.style.width = `${Math.min(box.offsetWidth, 600)}px`;
@@ -426,8 +422,6 @@
 			ghost,
 			line,
 			rows: dragRows,
-			next,
-			contiguous,
 			treeRow: null,
 			target: null
 		};
@@ -452,20 +446,7 @@
 			state.line.hidden = true;
 			return;
 		}
-		const dragged = new Set(state.ids);
-		const rows: DropRow[] = [];
-		for (const row of box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')) {
-			if (dragged.has(row.dataset.id ?? '')) continue;
-			const rect = row.getBoundingClientRect();
-			rows.push({
-				id: row.dataset.id ?? '',
-				top: rect.top,
-				bottom: rect.bottom,
-				left: rect.left,
-				right: rect.right,
-				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
-			});
-		}
+		const rows = dropRows(box, new Set(state.ids), x, y);
 		const rect = box.getBoundingClientRect();
 		const target = landed(dropTarget(rows, rect, x, y, state.x0, state.depth), state.rise, rect);
 		state.target = target;
@@ -486,10 +467,10 @@
 	}
 
 	/** The end of the drag (drag-blocks.js:177-201): the ghost, the line, the faint rows and the body state go,
-	 * the gutter unpins; with a target and a drop, one structural step moves the block and its subtree before the
-	 * row below the gap (or to the page's end) at the depth the drag set — opening a closed toggle it landed
-	 * inside — and the selection or caret comes back as it was at the press. A contiguous drop in place records
-	 * nothing. A sidebar drop uses the shared cross-page move. */
+	 * the gutter unpins; with a target and a drop, one structural step moves the block and its subtree where the line
+	 * stood (`dropTarget`'s place: before the row below the gap, or at a column's border after the row above, in its
+	 * column) at the depth the drag set — opening a closed toggle it landed inside — and the selection or caret comes
+	 * back as it was at the press. A drop in place records nothing. A sidebar drop uses the shared cross-page move. */
 	function endDrag(drop: boolean): void {
 		const state = drag;
 		if (state === null) return;
@@ -516,10 +497,13 @@
 			}).catch(() => {});
 			return;
 		}
-		if (state.contiguous && target.before === state.next && target.indent === state.headIndent) return; // in place
 		const { ids, headIndent, before } = state;
+		const anchor = target.place.before ?? target.place.after;
+		if (anchor !== undefined && (model.block(anchor) === undefined || ids.includes(anchor))) return;
+		const at = dropAt(model, target.place, new Set(ids));
+		if (inPlace(ids, at, target.indent - headIndent)) return;
 		undo.structural(before, () => {
-			model.move(ids, target.before === null ? {} : { before: target.before }, target.indent - headIndent);
+			model.move(ids, at, target.indent - headIndent);
 			const opener = target.after === null ? undefined : model.block(target.after);
 			const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
 			if (closed && target.indent > opener.indent) model.set(opener.id, { open: true });
@@ -550,7 +534,7 @@
 		}
 		sel?.clear();
 		const before = restoreAt(ctx, id);
-		const row = blocks?.querySelector<HTMLElement>(`:scope > .blk[data-id="${CSS.escape(id)}"]`) ?? null;
+		const row = blocks === null ? null : rowEl(blocks, id);
 		pinned = true;
 		row?.setAttribute('data-picked', '');
 		openMenu(node, blockMenuEntries(ctx, [id], nav.pageId, before), {

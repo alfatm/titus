@@ -172,7 +172,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageTags.svelte: a tag picked before the workspace's list answered is put on in the case typed, not in the workspace's form.
 - frontend/src/lib/editor/PageTags.svelte: the row's motion (offidia's slide of the page as the row opens and goes) is not ported; the row appears and goes at once.
 - frontend/src/lib/search/SearchDialog.svelte: the search dialog's tag list counts the open page as the index last read it, a few seconds behind.
-- frontend/src/lib/editor/Gutter.svelte:130: a drop places blocks "before the block under the line", so at a column's border it lands in the next column; drops learn columns with the dragging of columns.
 - frontend/src/lib/editor/model/page.ts (moveBy): a full-width block moved one step up into a row lands at the top of the row's last column (it swaps with that column's last block's place in page order), not at its bottom.
-- frontend/src/lib/editor/keys.ts: Backspace at the start of a column's first block still joins it into the last block of the column before; the keys learn columns when columns are drawn.
 - backend/crates/collab/src/append.rs: blocks appended at a page's end keep their row's name; moved back to the page they came from beside the rest of that row, they join it again. No test of append or of a page's copy pins `col` and `colw` (both carry every field as it is).
+- frontend/src/lib/editor/PageEditor.svelte (vertical): ↓ in the title, with a row of columns first on the page, lands in the first column, not in the one under the caret.
+- frontend/src/lib/editor/keys.ts (emptyInColumn): Backspace or Delete at a column's border leaves an empty block that has blocks under it; nothing is joined and nothing goes.
+- frontend/src/lib/editor/motion.ts:120: the slide after a move measures only the vertical shift, so a block moved into another column of a row jumps sideways.

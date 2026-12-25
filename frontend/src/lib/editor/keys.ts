@@ -17,7 +17,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
-import { arrowHorizontal, arrowVertical, caretRect } from './arrows';
+import { arrowHorizontal, arrowVertical, caretRect, targetEditable } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { openChip, openTexBlock, selectedChip, texCommand } from './math-chip';
 import { DATE_SEL, openDateChip } from './date-chip';
@@ -40,6 +40,8 @@ import {
 } from './caret';
 import { lastCodeLang } from './code-lang';
 import { diagramOnly } from './mermaid';
+import { placesOf } from './model/columns';
+import { htmlToText } from './model/sanitize';
 import type { PageModel } from './model/page';
 import { CAPTIONED, MAX_INDENT, SELECTED_FIRST, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
@@ -126,6 +128,24 @@ function isToggle(v: BlockView): boolean {
 function anchorOffset(ctx: KeyCtx): number {
 	const v = ctx.model.block(ctx.id);
 	return v !== undefined && v.type === 'code' ? codeCaretOffset(ctx.el) : caretOffset(ctx.el);
+}
+
+/** Whether blocks `a` and `b` stand in different places: one in a column and the other at full width or in another
+ * column (D-049). */
+function apart(model: PageModel, a: string, b: string): boolean {
+	const places = placesOf(model.blocks());
+	const pa = places.get(a) ?? null;
+	const pb = places.get(b) ?? null;
+	return pa === null || pb === null ? pa !== pb : pa.row !== pb.row || pa.key !== pb.key;
+}
+
+/** Whether block `id` stands in a column, holds no text and has no block under it: Backspace or Delete at a column's
+ * border takes it away, and its column with it when it was the last (D-049). */
+function emptyInColumn(model: PageModel, id: string): boolean {
+	const v = model.block(id);
+	if (v === undefined || !TEXT_TYPES.has(v.type) || htmlToText(v.html ?? '') !== '') return false;
+	if (model.subtreeEnd(id) !== model.index(id) + 1) return false;
+	return (placesOf(model.blocks()).get(id) ?? null) !== null;
 }
 
 /** One undo step from the caret as it sits now, then the caret to `key` at `at`. The split is the one
@@ -627,6 +647,14 @@ function onBackspace(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	const pv = model.block(prev);
 	if (pv === undefined) return true;
+	if (apart(model, id, prev)) {
+		// a column's border (D-049): nothing joins across it; the caret goes to the end of the block before, and an
+		// empty block of a column goes on the way, its column with it when it was the last
+		const key = targetEditable(ctx.nav, id, -1)?.dataset.edit ?? 'title';
+		if (empty && emptyInColumn(model, id)) structural(ctx, () => model.remove([id]), key, 'end');
+		else ctx.nav.focus(key, 'end');
+		return true;
+	}
 	if (SELECTED_FIRST.has(pv.type) || diagramOnly(pv)) {
 		// offidia edit-keys.js:209-213 — one of offidia's registered kinds above (a table, a table of contents) is
 		// selected, not deleted: a second Backspace deletes it. An empty row with no children goes first, in its
@@ -671,6 +699,13 @@ function onDelete(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (next === undefined) return false;
 	const nv = model.block(next);
 	if (nv === undefined) return false;
+	if (apart(model, id, next)) {
+		// a column's border (D-049): nothing joins across it and the caret stays; an empty block of the column after
+		// goes, its column with it when it was the last
+		event.preventDefault();
+		if (emptyInColumn(model, next)) structural(ctx, () => model.remove([next]), id, caretOffset(el));
+		return true;
+	}
 	// a diagram shown alone is selected as one of offidia's registered kinds is (D-048)
 	const selects = SELECTED_FIRST.has(nv.type) || diagramOnly(nv);
 	if (nv.type === 'code' && !selects) return false; // offidia :235 — code is not pulled into a text row by Delete

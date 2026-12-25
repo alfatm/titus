@@ -25,6 +25,10 @@ export interface EditorNav {
 	/** The block rendered just before (`-1`) or after (`1`) `id`, skipping blocks hidden under a closed
 	 * toggle; undefined at either end of the page. */
 	neighbor(id: string, dir: -1 | 1): string | undefined;
+	/** The block ↑ (`dir` -1) or ↓ (1) reaches from `id` with the caret at `x`, where columns stand side by side
+	 * (D-049): null when nothing is that way, undefined to walk `neighbor` instead. Optional, so a nav built by hand
+	 * (a test's) walks page order. */
+	vertical?(id: string, dir: -1 | 1, x: number | null): string | null | undefined;
 	/** The editable rendered under the editor's root with the edit key `key` (`'title'` or a block id);
 	 * undefined when nothing on screen carries it — an unrendered block, or a kind that shows no
 	 * editable (a divider, an image, a file, a page). */

@@ -143,7 +143,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 
 Every item, in unfiltered order (label — hint shown as the second line — icon). Hints that name a Markdown
 shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortcuts.js:4-10). Titus: rows 1–12, 15, 19,
-22–25, 30, 31 and 48–66 **done** (row 19's File is a card with download; rows 30 and 31 are *Table of contents* and
+22–31 and 48–66 **done** (rows 26–29 make a row of columns, D-049; row 19's File is a card with download; rows 30 and 31 are *Table of contents* and
 *Breadcrumb*, D-038); every other row **missing**.
 
 | # | Group | Label | Hint | Icon | Source |
@@ -198,8 +198,8 @@ shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortc
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Mouse move over the scroller (edit mode, no button down, no drag, page not locked) | One floating gutter follows the row under the pointer (binary search, ±2px); shown while x ∈ [blocks.left − 96, blocks.right + 48]; on a columns block only over the first column's empty area, at the pointer's y (ui-gutter.js:18-28,37-64) | **done** — without columns and zoom |
-| Gutter position | left = row.left + indent×26×zoom − 48 (≥ scroller.left+2); vertical centre on the first text line (`.txt` top + padding-top + line-height/2 − 12); code/image: row top + 14; synced: row middle (ui-gutter.js:66-77) | **done** — without columns and zoom |
+| Mouse move over the scroller (edit mode, no button down, no drag, page not locked) | One floating gutter follows the row under the pointer (binary search, ±2px); shown while x ∈ [blocks.left − 96, blocks.right + 48]; on a columns block only over the first column's empty area, at the pointer's y (ui-gutter.js:18-28,37-64) | **done** — without zoom; in a row of columns beside the block under the pointer in its column (D-049) |
+| Gutter position | left = row.left + indent×26×zoom − 48 (≥ scroller.left+2); vertical centre on the first text line (`.txt` top + padding-top + line-height/2 − 12); code/image: row top + 14; synced: row middle (ui-gutter.js:66-77) | **done** — without zoom; in a column from the column's left |
 | Gutter hides | mouseleave scroller, scroll, window resize, typing without Ctrl/Meta, every block re-render, locked page, over a column resize gap (events.js:29,36,39; edit-keys.js:30; view-page.js:112; ui-gutter.js:39,44) | **done** |
 | Gutter look | Two 22×24 buttons, colour `--faint`, radius 4; hover: bg `--hover`, colour `--muted`; `+` cursor pointer, `⋮⋮` cursor grab, `touch-action:none`; during drag the handle keeps the hover look (`.gutter.active`) (gutter-select.css:2-6); fades in .14s only when it was hidden (motion.css:104); colour/bg transition .12s (motion.css:117) | **done** |
 | Gutter tooltips (native `title`) | `+`: "Click: add a block below\nAlt+click: add above"; `⋮⋮`: "Drag to move\nClick to open menu" (view-shell.js:44-45) | **done** |
@@ -258,7 +258,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Shift+click on another block (caret in a block, or a selection exists) | Range from the caret block / anchor to the clicked block (select-blocks.js:238-243) | **done** |
 | Shift+Ctrl/Alt+click (Mac: Shift+Cmd+click) on a block | Toggles that block in the selection (select-blocks.js:227-233,295-300) | **done** — Alt+Shift+click, ⌘+Shift+click on a Mac, as offidia reads it |
 | Text drag from one block into another | Becomes a block selection of the spanned rows; text selection removed; `body.sel-dragging` (no user-select); gutter hidden; autoscroll (select-blocks.js:305-365) | **done** — the spanned rows select (`range`), the body wears `sel-dragging`, the gutter hides, autoscroll runs; back inside the press row the selection clears (offidia reselects that row alone) and the drag stops picking |
-| Mouse down on empty page area (not inputs, buttons, links, editables, figures, images, icons, DB) or on the gutter `+` | Rubber band after 5px: `.rubber` fixed box (fill rgba(35,131,226,.1), 1px rgba(35,131,226,.5)); rows whose box meets it vertically are selected (a columns block fully covered = itself, partly = rows inside touched columns); release without drag clears the selection; the click after a drag is swallowed (select-blocks.js:367-443, gutter-select.css:11) | **done** — band, vertical-span rows, Escape cancels, release-without-drag clears, click swallowed; the `+` starts it from `Gutter` (columns do not exist yet) |
+| Mouse down on empty page area (not inputs, buttons, links, editables, figures, images, icons, DB) or on the gutter `+` | Rubber band after 5px: `.rubber` fixed box (fill rgba(35,131,226,.1), 1px rgba(35,131,226,.5)); rows whose box meets it vertically are selected (a columns block fully covered = itself, partly = rows inside touched columns); release without drag clears the selection; the click after a drag is swallowed (select-blocks.js:367-443, gutter-select.css:11) | **done** — band, vertical-span rows, Escape cancels, release-without-drag clears, click swallowed; the `+` starts it from `Gutter`; a row covered whole taken whole, one covered in part by its touched blocks in the crossed columns (D-049) |
 | Autoscroll during rubber / text-drag / block drag | Within 48px of the scroller edge: speed = distance/3, capped at 40px per frame (select-blocks.js:446-463) | **partial** — the rubber band and the text drag autoscroll, one loop, stopping on release, Escape and the edge zone; the block drag's autoscroll is left (the gutter's lane allows only the `+` rule) |
 | Undo after a selection action | The selection comes back with the undone state (core-state.js:105) | **done** |
 

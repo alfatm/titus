@@ -1005,6 +1005,25 @@ Every write is an ordinary field of an ordinary block:
 | Markdown | page order, one column after another |
 | A paste of HTML | a `column-list` of `column`s, Notion's or ours, is a row; a column's share from its `flex`, or its `width` in percent against an even split |
 
+On the screen a member meets:
+
+| What | Behaviour |
+|---|---|
+| Making a row | the slash's *2 columns* to *5 columns* (found by "columns", "колонки", "рядом" too), offered only in a full-width block at the page's top: that many empty paragraphs after the block, the caret in the first; the block typed in goes when left empty; one undo step |
+| Drawing | the columns side by side, each growing by its share, 46px apart; one under another in a window narrower than 760px; nothing in a column (a long word, a table, a picture, code) is wider than the column: it wraps or scrolls in its own box |
+| The gap between two columns | dragged, or focused and moved by ← →: its two neighbours re-share their joint width, neither under 60px, one undo step, peers see it on release; a double-click makes every column of the row equal; a screen reader meets a vertical separator holding the left column's share in percent; inert in the history, the trash, a locked or read-only page |
+| ↑ ↓ | through a column's blocks; ↓ in a column's last line to the block after the row, ↑ in its first line to the block before; into a row from above or below, the column under the caret; stacked, page order |
+| ← → | page order, from a column's end into the next column |
+| Backspace at the start of a column's first block | empty: the block goes, its column with it when it was the last, the caret to the end of the block before; not empty: nothing joined, the caret to the end of the block before |
+| Delete at the end of a column's last block | the mirror: an empty block across the border, in a column, goes; a full one is not joined; the caret stays |
+| Backspace at the start of the block after a row | the caret to the end of the row's last column; nothing joined |
+| The gutter | beside the block under the pointer, in its column; hidden over a gap |
+| Dropping a dragged block or a file | at a column's border: inside a column, into it (after its last block, before its first); between the rows, full width |
+| The band | a row it covers whole is taken whole; one covered in part gives the blocks it touches in the columns it crosses |
+| Numbered lists | count anew in each column and after the row |
+| A peer moves the block one is composing in (an input method) into or out of a column | the screen keeps the old grouping until the composition ends, then draws the new one; the composed text is in the document all along |
+| Any regrouping of the block holding the caret | the caret stays where it stood in the text |
+
 **Why:**
 - Each change is one field of one block, which the document merges as it merges any field: two members moving blocks
   into and out of columns at once can only cross at a border, where page order, not the name, decides. Nothing is ever
@@ -1016,6 +1035,11 @@ Every write is an ordinary field of an ordinary block:
   before the one it names), and a column alone away from its row reads as full width until a neighbour joins it; a
   random name is drawn for every new row, so a row copied and pasted is another row, and its shares are written on each
   of its blocks.
+- Columns stack in a narrow window rather than shrink, as offidia's do: five columns on a phone hold a word each.
+- Backspace and Delete never join across a column's border: the text would jump between columns a member sees apart.
+- Redrawing a block in another place ends the input method's session in it, and the half-composed word with it; the
+  text is already in the document, so waiting costs only a moment of the old layout.
+- The gap writes once, on release: one undo step and one change for peers, not one per pixel.
 
 **Rejected:**
 - offidia's marker blocks with a repair after every change: two repairs at once double the markers or drop them, and a
@@ -1023,3 +1047,6 @@ Every write is an ordinary field of an ordinary block:
 - A block holding its columns' content (Notion's model): a block could not be moved between a column and the page, or
   between columns, without being removed and inserted again, which loses typing that lands meanwhile (D-011).
 - Columns as a page-level list of block ids: a second order beside `pos` that two members can make disagree with it.
+- A gap writing the widths while it is dragged: peers and the history get a change per pixel.
+- Backspace joining a column's first block into the block before, as on the full width: it moves text into the other
+  column, out of sight of where it was typed.

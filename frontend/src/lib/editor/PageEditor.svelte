@@ -63,6 +63,7 @@
 	import type { Snippet } from 'svelte';
 
 	import Block from './Block.svelte';
+	import Columns from './Columns.svelte';
 	import CommentPopover from './CommentPopover.svelte';
 	import FormatBar from './FormatBar.svelte';
 	import Gutter from './Gutter.svelte';
@@ -80,7 +81,8 @@
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { crumbsOf } from './breadcrumb';
 	import { BlockSelection } from './block-select.svelte';
-	import { caretOffset, setCaret } from './caret';
+	import { caretOffset, codeOffsetAt, holdSelection, offsetOf, putSelection, setCaret } from './caret';
+	import type { HeldSelection } from './caret';
 	import { domRange, followRange, lightPending, storedText } from './comment-range';
 	import type { SelectedText, StoredRange } from './comment-range';
 	import {
@@ -121,8 +123,13 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 	import { revealBlock, showRow } from './reveal';
+	import { colAt, stacked } from './gutter';
+	import type { ColBox } from './gutter';
+	import { columnsOf, isRow } from './model/columns';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
 	import type { DragHooks } from './rubber';
+	import { rowEl } from './rows';
+	import type { DrawnCols, DrawnRow } from './rows';
 	import { cellCaret, cellKey } from './table-cell';
 	import { tableEntry } from './table-keys';
 	import { turnIntoPage } from './turn-page';
@@ -265,7 +272,90 @@
 		if (active instanceof HTMLElement && active.isContentEditable && root !== null && root.contains(active)) active.blur();
 	}
 
-	const rows = $derived(rowsOf(version, model));
+	/** The page as it now reads, and as it is drawn: the drawing waits for an open composition the change would move
+	 * (`held`). */
+	const fresh = $derived(layoutOf(version, model));
+	/** The layout last drawn, read by the next one; null before the first. */
+	let drawn: Layout | null = null;
+	/** The block an IME composition is open in, or null. */
+	let composingIn: string | null = null;
+	/** Bumped as a composition ends: the drawing catches up then. */
+	let composed = $state(0);
+	const layout = $derived.by(() => {
+		void composed;
+		const next = held(drawn, fresh, composingIn);
+		drawn = next;
+		return next;
+	});
+	const rows = $derived(layout.rows);
+
+	/** The layout to draw: `next`, unless a composition is open in block `composing` and `next` would move that block
+	 * into another column, out of one, or into one: its editable would be made anew and the composition lost, so the
+	 * page stays drawn as `prev` until the composition ends (D-049). Typing goes on into the model meanwhile, and the
+	 * blocks still show their own text as it changes. */
+	function held(prev: Layout | null, next: Layout, composing: string | null): Layout {
+		if (prev === null || composing === null) return next;
+		const was = prev.where.get(composing);
+		const now = next.where.get(composing);
+		return was !== undefined && now !== undefined && was !== now ? prev : next;
+	}
+
+	/** A composition starts in a block of this page: the drawing will not move that block until it ends. */
+	function onCompositionStart(event: CompositionEvent): void {
+		const target = event.target;
+		composingIn = target instanceof Element ? (target.closest<HTMLElement>('.blk[data-id]')?.dataset.id ?? null) : null;
+	}
+
+	/** The composition ended, or the focus left its block (the browser may then send no `compositionend`): the page is
+	 * drawn as it now reads. */
+	function onCompositionEnd(): void {
+		if (composingIn === null) return;
+		composingIn = null;
+		composed += 1;
+	}
+
+	function onFocusOut(event: FocusEvent): void {
+		const target = event.target;
+		if (composingIn === null || !(target instanceof Element)) return;
+		if (target.closest<HTMLElement>('.blk[data-id]')?.dataset.id === composingIn) onCompositionEnd();
+	}
+
+	// A block that moves into a column, out of one or between two is drawn anew, and its editable with it: the caret
+	// or the selection standing in an editable of the rows is read before the drawing changes and put back into the
+	// same editable after, when the focus fell out with the old one. Another member's move or a peer's new row thus
+	// leaves the member typing where they were.
+	let keptCaret: { key: string; held: HeldSelection } | null = null;
+	$effect.pre(() => {
+		void layout;
+		keptCaret = untrack(readCaret);
+	});
+	$effect(() => {
+		void layout;
+		const kept = keptCaret;
+		keptCaret = null;
+		if (kept !== null) untrack(() => putCaret(kept));
+	});
+
+	/** The caret or the selection in the focused editable of the rows, by its edit key, as plain-text offsets. */
+	function readCaret(): { key: string; held: HeldSelection } | null {
+		const el = document.activeElement;
+		if (!(el instanceof HTMLElement) || !el.isContentEditable || blocksEl === null || !blocksEl.contains(el)) return null;
+		const key = el.dataset.edit;
+		if (key === undefined) return null;
+		const code = el.getAttribute('contenteditable') === 'plaintext-only';
+		const caret = holdSelection(el, (node, offset) => (code ? codeOffsetAt(el, node, offset) : offsetOf(el, node, offset)));
+		return caret === null ? null : { key, held: caret };
+	}
+
+	/** The kept caret back in its editable, made anew, when the focus fell out of the page with the old one. */
+	function putCaret(kept: { key: string; held: HeldSelection }): void {
+		const active = document.activeElement;
+		if (active !== null && active !== document.body && active.isConnected) return;
+		const el = nav.el(kept.key);
+		if (el === undefined) return;
+		el.focus({ preventScroll: true });
+		putSelection(el, kept.held, (offset) => offset);
+	}
 
 	// offidia's FLIP around the list re-render (motion.js:274-317, kept by `motion.ts`): the row
 	// tops are measured while the DOM still stands as before, and replayed once the `each` caught
@@ -298,38 +388,128 @@
 		const scope = blocksEl;
 		if (scope === null) return;
 		for (const row of rows) {
-			const el = scope.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(row.view.id)}"]`);
+			const el = rowEl(scope, row.view.id);
 			if (el === null) continue;
 			if (covered.has(row.view.id)) el.setAttribute('data-selected', '');
 			else el.removeAttribute('data-selected');
 		}
 	});
 
+	/** The page as drawn: the rows in page order, the parts they stand in (full-width rows and rows of columns), and
+	 * where each row stands (`''` at full width, else its row of columns' `id` and the column's key). */
+	interface Layout {
+		rows: DrawnRow[];
+		parts: Array<{ row: DrawnRow } | DrawnCols>;
+		where: Map<string, string>;
+	}
+
 	/**
-	 * The rows to render, in page order: offidia's `renderRange` without columns — after a closed toggle
-	 * the deeper blocks are skipped until a block at its depth or shallower, and the number marker counts
-	 * per indent level, reset by any block that is not a `number` (`view-page.js:118-127`). `_version` is
-	 * read only so the derived list re-runs on every change.
+	 * The rows to render, in page order, read into full-width rows and rows of columns (`columnsOf`, D-049): offidia's
+	 * `renderRange` — after a closed toggle the deeper blocks are skipped until a block at its depth or shallower, and
+	 * the number marker counts per indent level, reset by any block that is not a `number` (`view-page.js:118-127`);
+	 * both start anew in each column and after a row. `_version` is read only so the derived list re-runs on every
+	 * change.
 	 */
-	function rowsOf(_version: number, page: PageModel): Array<{ view: BlockView; num: number }> {
-		const out: Array<{ view: BlockView; num: number }> = [];
-		const counters: number[] = [];
+	function layoutOf(_version: number, page: PageModel): Layout {
+		const rows: DrawnRow[] = [];
+		const parts: Layout['parts'] = [];
+		const where = new Map<string, string>();
+		let counters: number[] = [];
 		let hideBelow = -1;
-		for (const view of page.blocks()) {
+		const take = (view: BlockView, into: DrawnRow[] | null, place: string): void => {
 			const ind = view.indent;
 			if (hideBelow >= 0) {
-				if (ind > hideBelow) continue;
+				if (ind > hideBelow) return;
 				hideBelow = -1;
 			}
 			counters.length = ind + 1;
 			counters[ind] = view.type === 'number' ? (counters[ind] ?? 0) + 1 : 0;
-			out.push({ view, num: counters[ind] });
+			const row = { view, num: counters[ind] };
+			rows.push(row);
+			where.set(view.id, place);
+			if (into === null) parts.push({ row });
+			else into.push(row);
 			const headingToggle =
 				view.toggle === true && (view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
 			// offidia's read-only preview: every toggle shows its children (`openOf`)
 			if ((view.type === 'toggle' || headingToggle) && !openOf(view)) hideBelow = ind;
+		};
+		const restart = (): void => {
+			counters = [];
+			hideBelow = -1;
+		};
+		const met = new Map<string, number>();
+		for (const part of columnsOf(page.blocks())) {
+			if (!isRow(part)) {
+				take(part.block, null, '');
+				continue;
+			}
+			const nth = (met.get(part.row) ?? 0) + 1;
+			met.set(part.row, nth);
+			const id = nth === 1 ? part.row : `${part.row}:${nth}`;
+			const cols = part.cols.map((col) => {
+				restart();
+				const into: DrawnRow[] = [];
+				for (const view of col.blocks) take(view, into, `${id}/${col.key}`);
+				return { key: col.key, share: col.share, rows: into };
+			});
+			restart();
+			parts.push({ id, name: part.row, cols });
+		}
+		return { rows, parts, where };
+	}
+
+	/** Where row `id` stands among the drawn parts: the part, and in a row of columns the column and the place in it. */
+	function locate(id: string): { part: number; col: number; at: number } | undefined {
+		const parts = layout.parts;
+		for (let p = 0; p < parts.length; p++) {
+			const part = parts[p];
+			if ('row' in part) {
+				if (part.row.view.id === id) return { part: p, col: -1, at: 0 };
+				continue;
+			}
+			for (let c = 0; c < part.cols.length; c++) {
+				const at = part.cols[c].rows.findIndex((row) => row.view.id === id);
+				if (at >= 0) return { part: p, col: c, at };
+			}
+		}
+		return undefined;
+	}
+
+	/** The columns of the drawn row `id`, left to right; empty when it is not drawn. */
+	function colBoxes(id: string): ColBox[] {
+		const el = blocksEl?.querySelector<HTMLElement>(`:scope > .cols[data-row="${CSS.escape(id)}"]`) ?? null;
+		const out: ColBox[] = [];
+		for (const col of el?.querySelectorAll<HTMLElement>(':scope > .col') ?? []) {
+			const r = col.getBoundingClientRect();
+			out.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, rows: [] });
 		}
 		return out;
+	}
+
+	/** The row ↑ (`dir` -1) or ↓ (1) reaches from row `id` with the caret at `x` (D-049): within a column, the row
+	 * above or below in it; past a column's first or last row, the row before or after the row of columns; entering a
+	 * row of columns, the column under `x`, its last row from below, its first from above. A narrow window stacks the
+	 * columns, and the page order is walked there (undefined). Null: nothing that way. */
+	function vertical(id: string, dir: -1 | 1, x: number | null): string | null | undefined {
+		const at = locate(id);
+		if (at === undefined) return undefined;
+		const parts = layout.parts;
+		const here = parts[at.part];
+		if (!('row' in here)) {
+			if (stacked(colBoxes(here.id))) return undefined;
+			const next = here.cols[at.col].rows[at.at + dir];
+			if (next !== undefined) return next.view.id;
+		}
+		const part = parts[at.part + dir];
+		if (part === undefined) return null;
+		if ('row' in part) return part.row.view.id;
+		const boxes = colBoxes(part.id);
+		if (stacked(boxes)) return undefined;
+		const hit = x === null ? undefined : colAt(boxes, x, 0);
+		const col = part.cols[hit === undefined ? 0 : boxes.indexOf(hit)] ?? part.cols[0];
+		const row = dir > 0 ? col?.rows[0] : col?.rows.at(-1);
+		return row === undefined ? null : row.view.id;
 	}
 
 	/**
@@ -351,6 +531,7 @@
 			const i = rows.findIndex((row) => row.view.id === id);
 			return i < 0 ? undefined : rows[i + dir]?.view.id;
 		},
+		vertical,
 		el: (key: string): HTMLElement | undefined =>
 			root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`) ?? undefined,
 		tableEntry: (id: string, dir: -1 | 1, x: number | null): HTMLElement | undefined =>
@@ -400,7 +581,7 @@
 	function markAnchor(id: string, thread: string): { getBoundingClientRect: () => DOMRectReadOnly } {
 		return {
 			getBoundingClientRect: () => {
-				const row = root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"]`) ?? null;
+				const row = blocksEl === null ? null : rowEl(blocksEl, id);
 				let box: DOMRect | null = null;
 				for (const span of row?.querySelectorAll<HTMLElement>('.txt span[data-comment]') ?? []) {
 					if (span.getAttribute('data-comment') !== thread) continue;
@@ -433,7 +614,7 @@
 	function commentAnchor(id: string): { getBoundingClientRect: () => DOMRectReadOnly } {
 		return {
 			getBoundingClientRect: () => {
-				const row = root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"]`) ?? null;
+				const row = blocksEl === null ? null : rowEl(blocksEl, id);
 				const badge = row?.querySelector<HTMLElement>(':scope > .marks > .cm-badge') ?? null;
 				return (badge ?? row)?.getBoundingClientRect() ?? new DOMRect();
 			}
@@ -478,7 +659,7 @@
 			getBoundingClientRect: () => {
 				const box = pendingRange(id, text)?.getBoundingClientRect();
 				if (box !== undefined && (box.width > 0 || box.height > 0)) return box;
-				const row = root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"]`) ?? null;
+				const row = blocksEl === null ? null : rowEl(blocksEl, id);
 				return row?.getBoundingClientRect() ?? new DOMRect();
 			}
 		};
@@ -904,7 +1085,7 @@
 				openSelectionCommand(
 					{ model, undo, nav },
 					selection,
-					focus === null ? null : (root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(focus)}"]`) ?? null)
+					focus === null || blocksEl === null ? null : rowEl(blocksEl, focus)
 				);
 				return true;
 			}
@@ -1013,7 +1194,7 @@
 	/** Where no rubber band starts (offidia's `NO_RUBBER`, select-blocks.js:294): the inputs, buttons,
 	 * links, editables, figures, images and icons of the page — the gutter answers its own presses
 	 * (`+` and `⋮⋮`), so it is out of the page's own area too. */
-	const NO_RUBBER = 'input,button,a,select,textarea,summary,[contenteditable],figure,img,.c-icon,.page-icon';
+	const NO_RUBBER = 'input,button,a,select,textarea,summary,[contenteditable],figure,img,.c-icon,.page-icon,.col-gap';
 
 	/** What the band and the text drag read from the editor, and the gutter they hide as they begin. */
 	const dragHooks: DragHooks = { selection, blocks: () => blocksEl, hideGutter: () => gutter?.hide() };
@@ -1391,7 +1572,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} oncompositionstart={onCompositionStart} oncompositionend={onCompositionEnd} onfocusout={onFocusOut} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} addCover={still || look.cover !== undefined ? undefined : addCover} addTag={still || tagCount > 0 || tagRow ? undefined : () => void addTag()} />
 		<Title {model} {undo} readonly={still} diff={titleDiff} />
@@ -1403,8 +1584,15 @@
 		{#if !still}
 			<Gutter bind:this={gutter} {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
-		{#each rows as row (row.view.id)}
+		{#snippet drawRow(row: DrawnRow)}
 			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} readonly={still} open={locked ? openOf(row.view) : undefined} onToggle={locked ? () => readerOpen.set(row.view.id, !openOf(row.view)) : undefined} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
+		{/snippet}
+		{#each layout.parts as part ('row' in part ? part.row.view.id : 'row:' + part.id)}
+			{#if 'row' in part}
+				{@render drawRow(part.row)}
+			{:else}
+				<Columns {model} {undo} {part} {still} draw={drawRow} />
+			{/if}
 		{/each}
 	</div>
 	{#if !still}

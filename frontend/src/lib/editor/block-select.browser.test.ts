@@ -7,7 +7,7 @@
  * runs in the `browser` project (`*.browser.test.ts`). Each test names the mutation it would catch.
  */
 
-import { userEvent } from 'vitest/browser';
+import { page as screen, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 
@@ -688,6 +688,41 @@ describe('the block selection', () => {
 			expect(document.querySelector('.rubber')).toBeNull();
 			expect(selected(ed)).toEqual(ids);
 			expect(document.activeElement).toBe(sink());
+		} finally {
+			await after();
+		}
+	});
+
+	it('a band over part of a row of columns takes the rows it touches in the column it crosses, and the whole row once it covers it', async () => {
+		// Mutation caught: the band reading heights alone (`three` taken with `one` from the first column), or a row
+		// covered from top to bottom not taken whole (D-049).
+		before();
+		await screen.viewport(1200, 900);
+		try {
+			let ids: string[] = [];
+			const ed = setup((model) => {
+				ids = model.insert({}, [
+					{ type: 'p', html: 'one', indent: 0, col: 'r/ka' },
+					{ type: 'p', html: 'two', indent: 0, col: 'r/ka' },
+					{ type: 'p', html: 'three', indent: 0, col: 'r/kb' },
+					{ type: 'p', html: 'end', indent: 0 }
+				]);
+			});
+			await tick();
+			const page = ed.container.querySelector<HTMLElement>('.page');
+			if (page === null) throw new Error('no page');
+			const b = blk(ed, ids[2]).getBoundingClientRect();
+			const x = b.right - 4; // beside the second column's text, on the column's own area
+			const yPress = blk(ed, ids[3]).getBoundingClientRect().bottom + 30;
+			pressAt(page, x, yPress);
+			dragTo(x + 20, b.top + b.height / 2); // up into the row, not over its top
+			await tick();
+			expect(selected(ed)).toEqual([ids[2], ids[3]]);
+			dragTo(x + 20, blk(ed, ids[0]).getBoundingClientRect().top - 4); // past the row's top: the row whole
+			await tick();
+			expect(selected(ed)).toEqual(ids);
+			releaseAt(x + 20, blk(ed, ids[0]).getBoundingClientRect().top - 4);
+			await tick();
 		} finally {
 			await after();
 		}
