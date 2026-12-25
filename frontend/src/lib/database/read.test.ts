@@ -1,0 +1,176 @@
+/**
+ * A database's document read tolerantly (D-052): malformed entries skipped, marked ones absent, a view's references to
+ * what is gone left out of what is read and kept in the document, the table shown while no view stands, and one call
+ * of the observer a transaction. Each test names the mutation it catches.
+ */
+
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+
+import { observeDatabase, readDatabase } from './read';
+
+function entry(fields: Record<string, unknown>): Y.Map<unknown> {
+	const map = new Y.Map<unknown>();
+	for (const [k, v] of Object.entries(fields)) map.set(k, v);
+	return map;
+}
+
+/** A document whose roots hold `props` and `views` as given (nested plain objects of maps become maps). */
+function docOf(props: Record<string, unknown>, views: Record<string, unknown> = {}): Y.Doc {
+	const doc = new Y.Doc();
+	doc.transact(() => {
+		for (const [id, v] of Object.entries(props)) doc.getMap('props').set(id, v);
+		for (const [id, v] of Object.entries(views)) doc.getMap('views').set(id, v);
+	});
+	return doc;
+}
+
+function options(list: Record<string, Record<string, unknown>>): Y.Map<unknown> {
+	const map = new Y.Map<unknown>();
+	for (const [id, o] of Object.entries(list)) map.set(id, entry(o));
+	return map;
+}
+
+describe('readDatabase', () => {
+	// Mutation: a malformed entry read or thrown on (a bad id, a plain object, an unknown type, a marked one), the
+	// title's entry taken for a property, a colour or a status group not checked, a format kept on text.
+	it('skips what is malformed and reads the rest', () => {
+		const doc = docOf({
+			title: entry({ name: 'Task' }),
+			'bad id': entry({ name: 'x', type: 'text', pos: 'a0' }),
+			plain: { name: 'x', type: 'text' },
+			odd: entry({ name: 'x', type: 'formula', pos: 'a1' }),
+			gone: entry({ name: 'x', type: 'text', pos: 'a2', deleted: true }),
+			st: entry({
+				name: 'Status',
+				type: 'status',
+				pos: 'a4',
+				options: options({ o2: { name: 'B', pos: 'a2', group: 'weird', color: 'red_bg' }, o1: { name: 'A', pos: 'a1', group: 'done', color: 'red' }, o3: { name: 'C', pos: 'a3', deleted: true } })
+			}),
+			t: entry({ name: 'Notes', type: 'text', pos: 'a3', format: 'comma' })
+		});
+		const db = readDatabase(doc);
+		expect(db.titleName).toBe('Task');
+		expect(db.properties).toEqual([
+			{ id: 't', name: 'Notes', type: 'text', options: [] },
+			{
+				id: 'st',
+				name: 'Status',
+				type: 'status',
+				options: [
+					{ id: 'o1', name: 'A', color: 'red', group: 'done' },
+					{ id: 'o2', name: 'B', group: 'todo' }
+				]
+			}
+		]);
+	});
+
+	// Mutation: the name of a title's entry a restore marked deleted read all the same, so the restored version keeps
+	// the later name.
+	it("forgets the title column's name once its entry is marked", () => {
+		const doc = docOf({ title: entry({ name: 'Task', deleted: true }) });
+		expect(readDatabase(doc).titleName).toBe('');
+	});
+
+	// Mutation: a view's column, group, filter or sort on a deleted property read, or dropped from the document too.
+	it("leaves a view's references to a deleted property out of what is read, in the document still", () => {
+		const cols = new Y.Map<unknown>();
+		const doc = docOf(
+			{ a: entry({ name: 'A', type: 'select', pos: 'a1', deleted: true }), b: entry({ name: 'B', type: 'number', pos: 'a2' }) },
+			{ v: entry({ name: 'V', kind: 'gallery', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
+		);
+		doc.transact(() => cols.set('a', entry({ width: 300 })));
+		const [view] = readDatabase(doc).views;
+		expect(view).toEqual({
+			id: 'v',
+			name: 'V',
+			kind: 'table',
+			columns: [
+				{ prop: 'title', hidden: false, wrap: false },
+				{ prop: 'b', hidden: false, wrap: false }
+			],
+			hideEmpty: false,
+			filter: null,
+			sorts: [{ prop: 'b', desc: true }]
+		});
+		const stored = doc.getMap('views').get('v') as Y.Map<unknown>;
+		expect(stored.get('group')).toBe('a');
+		expect(stored.get('sorts')).toHaveLength(2);
+	});
+
+	// Mutation: columns not in the view's own order, the title not first while unmoved, a width not clamped, a
+	// calculation that does not fit kept, the title hidden.
+	it("reads columns in the view's order with their settings", () => {
+		const cols = new Y.Map<unknown>();
+		const doc = docOf(
+			{ a: entry({ name: 'A', type: 'number', pos: 'a1' }), b: entry({ name: 'B', type: 'text', pos: 'a2' }), c: entry({ name: 'C', type: 'checkbox', pos: 'a3' }) },
+			{ v: entry({ kind: 'table', pos: 'a0', cols }) }
+		);
+		doc.transact(() => {
+			cols.set('c', entry({ pos: 'a0', width: 5000, calc: 'sum' }));
+			cols.set('a', entry({ hidden: true, calc: 'sum', wrap: true }));
+			cols.set('title', entry({ hidden: true, width: 10 }));
+		});
+		expect(readDatabase(doc).views[0].columns).toEqual([
+			{ prop: 'title', hidden: false, wrap: false, width: 60 },
+			{ prop: 'c', hidden: false, wrap: false, width: 1200 },
+			{ prop: 'a', hidden: true, wrap: true, calc: 'sum' },
+			{ prop: 'b', hidden: false, wrap: false }
+		]);
+	});
+
+	// Mutation: a board left ungrouped when it names nothing, or falling back to a select before a status.
+	it('groups a board by its first status, then select', () => {
+		const doc = docOf(
+			{ s: entry({ name: 'S', type: 'select', pos: 'a1' }), st: entry({ name: 'St', type: 'status', pos: 'a2' }), n: entry({ name: 'N', type: 'number', pos: 'a3' }) },
+			{ b: entry({ kind: 'board', pos: 'a0', group: 'n' }), t: entry({ kind: 'table', pos: 'a1' }) }
+		);
+		const [board, table] = readDatabase(doc).views;
+		expect(board.group).toBe('st');
+		expect(table.group).toBeUndefined();
+	});
+
+	// Mutation: no view shown while none stands, or the table read under an id a first change would not write.
+	it('shows a table over every property while no view stands', () => {
+		const doc = docOf({ a: entry({ name: 'A', type: 'text', pos: 'a1' }) }, { default: entry({ kind: 'board', deleted: true }) });
+		expect(readDatabase(doc).views).toEqual([
+			{
+				id: 'default-1',
+				name: '',
+				kind: 'table',
+				columns: [
+					{ prop: 'title', hidden: false, wrap: false },
+					{ prop: 'a', hidden: false, wrap: false }
+				],
+				hideEmpty: false,
+				filter: null,
+				sorts: []
+			}
+		]);
+		expect(readDatabase(new Y.Doc()).views[0].id).toBe('default');
+	});
+});
+
+describe('observeDatabase', () => {
+	// Mutation: the observer called once a change instead of once a transaction, for another root, after the
+	// unsubscribe, or not for a change deep inside an option.
+	it('calls once a transaction that touched properties or views', () => {
+		const opts = options({ o: { name: 'A', pos: 'a1' } });
+		const doc = docOf({ s: entry({ name: 'S', type: 'select', pos: 'a1', options: opts }) });
+		let calls = 0;
+		const stop = observeDatabase(doc, () => calls++);
+		doc.transact(() => {
+			doc.getMap('props').set('x', entry({ name: 'X', type: 'text' }));
+			doc.getMap('views').set('v', entry({ kind: 'table' }));
+		});
+		expect(calls).toBe(1);
+		doc.transact(() => (opts.get('o') as Y.Map<unknown>).set('name', 'B'));
+		expect(calls).toBe(2);
+		doc.getMap('blocks').set('b', entry({ type: 'paragraph' }));
+		doc.getText('title').insert(0, 'T');
+		expect(calls).toBe(2);
+		stop();
+		doc.getMap('props').set('y', entry({ name: 'Y', type: 'text' }));
+		expect(calls).toBe(2);
+	});
+});

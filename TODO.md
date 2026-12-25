@@ -179,3 +179,11 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/pages.rs (`blocks_of`): a sub-page block (`page`) with no `page` is admitted, while a database block with none is refused; the two differ only because the sub-page block's rule predates databases.
 - backend/crates/collab/src/room.rs (`tell_database`): the journal is asked where the page stands after every edit of any page's title or icon, a row or not: one read a title keystroke; the room could learn once whether its page is a row.
 - backend/crates/svc/src/page_copy.rs: a copy's first edit carries no copy of its values yet (`values: None`), so a duplicated row's values are missing from `row_values` until its next edit of them; the copy's meta is to read them from the copy's bytes.
+- frontend/src/lib/database/edit.ts:320 (`viewEntry`): two members making the first change of a database with no view at once both write the table under the same id; the later map wins whole and the other's first change (a width, a calculation) is lost. Only that first change can be lost; no duplicate view is made.
+- frontend/src/lib/database/edit.ts:441 (`moveColumn`): a column whose property has an invalid or twin key is re-keyed into the view's own `cols`, pinning its place in this view; property moves no longer carry it there.
+- frontend/src/lib/database/csv.ts:116 (`fromCsv`): neither a title's length nor the database's 10 000 rows are checked; the server refuses those (`title_too_long`, `database_full`), so the caller must list them in what fits nowhere.
+- frontend/src/lib/database/csv.ts:170 (`cellValue`): an option name holding a comma is written by the export as is and split in two by an import into a multi-select.
+- frontend/src/lib/database/values.ts:288 (`parseValue`): a URL, an e-mail or a phone is taken as any text; nothing checks its form.
+- frontend/src/lib/database/group.ts:71 (`groupRows`): dates are grouped by month only; the shape keeps no setting for days, weeks, years or relative words.
+- frontend/src/lib/database/changes.ts:23 (`CellChanges`): each recorded change is a step of its own; typing in one cell is recorded once by the caller or it takes several Ctrl+Z.
+- frontend/src/lib/database/types.ts:206 (`Words.untitled`): none of these functions uses it yet: a title with no text shows, sorts and exports as empty, so a CSV reads back in the same.

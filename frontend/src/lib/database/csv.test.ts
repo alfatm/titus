@@ -1,0 +1,132 @@
+/**
+ * CSV export and import (D-053, D-051) and a member's own undo of cells (D-052). Each test names the mutation it
+ * catches.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { CellChanges } from './changes';
+import { fromCsv, guessType, toCsv } from './csv';
+import { ALICE, database, prop, row, words } from './test-rows';
+import type { Value, View } from './types';
+
+const status = prop('st', 'status', { options: [{ id: 'o1', name: 'Todo', group: 'todo' }] });
+const db = database([prop('n', 'number'), prop('c', 'checkbox'), prop('d', 'date'), status, prop('who', 'person'), prop('t', 'text'), prop('at', 'created_at')]);
+
+function tableView(hidden: string[] = []): View {
+	return {
+		id: 'v',
+		name: '',
+		kind: 'table',
+		columns: ['title', 'n', 'c', 'd', 'st', 'who', 't'].map((p) => ({ prop: p, hidden: hidden.includes(p), wrap: false })),
+		hideEmpty: false,
+		filter: null,
+		sorts: []
+	};
+}
+
+describe('toCsv', () => {
+	// Mutation: the BOM or CRLF left out, a quote not doubled, a formula not defused, a negative number defused, a
+	// hidden column written.
+	it('writes RFC 4180 with a BOM, CRLF, and formulas defused', () => {
+		const rows = [
+			row('a', { n: { number: -5 }, c: { check: true }, d: { date: '2026-12-25T10:00', end: '2026-12-26' }, st: { options: ['o1'] }, who: { people: [ALICE] }, t: { text: 'say "hi", now' } }, { title: '=SUM(A1)' }),
+			row('b', { t: { text: 'line\nbreak' } }, { title: '@me' })
+		];
+		const csv = toCsv(rows, tableView(['who']), db, words());
+		expect(csv).toBe(
+			'﻿Name,n,c,d,st,t\r\n' +
+				`'=SUM(A1),-5,Yes,2026-12-25 10:00 → 2026-12-26,Todo,"say ""hi"", now"\r\n` +
+				`'@me,,No,,,"line\nbreak"`
+		);
+	});
+});
+
+describe('fromCsv', () => {
+	// Mutation: the apostrophe of an exported cell kept, so a phone or a title comes back changed.
+	it('takes back the apostrophe an export put before a cell', () => {
+		const phones = database([prop('p', 'phone')]);
+		const out = fromCsv([['Name', 'p'], ["'@me", "'+7 900 000"], ["'tis", "'quoted'"]], phones, words());
+		expect(out.rows.map((r) => [r.title, r.values.get('p')])).toEqual([
+			['@me', { text: '+7 900 000' }],
+			["'tis", { text: "'quoted'" }]
+		]);
+	});
+
+	// Mutation: a guess out of offidia's order (a column of 1 and 0 read as ticks), dates in words guessed, a comma list
+	// missed.
+	it("guesses offidia's types", () => {
+		expect(guessType(['1', '0', '12.5'])).toBe('number');
+		expect(guessType(['yes', 'No'])).toBe('checkbox');
+		expect(guessType(['2026-12-25', '25.12.2026 10:00'])).toBe('date');
+		expect(guessType(['Monday'])).toBe('text');
+		expect(guessType(['https://a.org', 'http://b.org'])).toBe('url');
+		expect(guessType(['a, b', 'b, c'])).toBe('multi_select');
+		expect(guessType(['high', 'low', 'high', 'low'])).toBe('select');
+	});
+
+	// Mutation: the title column not found by name, a column not matched to its property, a new option made twice, a
+	// cell that fits nowhere dropped unsaid.
+	it('fills the properties it names, makes the others, and lists what fits nowhere', () => {
+		const table = [
+			['N', 'Title', 'st', 'AT', 'Kind'],
+			['5', 'First', 'todo', '2026', 'a'],
+			['five', 'Second', 'Blocked', '', 'b'],
+			['', 'Third', 'blocked', '', 'a']
+		];
+		const out = fromCsv(table, db, words());
+		expect(out.titleName).toBeNull();
+		expect(out.properties.map((p) => [p.name, p.type])).toEqual([['Kind', 'select']]);
+		const [kind] = out.properties;
+		expect(out.options.map((o) => [o.prop, o.option.name, o.option.group])).toEqual([['st', 'Blocked', 'todo']]);
+		const blocked = out.options[0].option.id;
+		expect(out.rows.map((r) => r.title)).toEqual(['First', 'Second', 'Third']);
+		expect(Object.fromEntries(out.rows[0].values)).toEqual<Record<string, Value>>({ n: { number: 5 }, st: { options: ['o1'] }, [kind.id]: { options: [kind.options[0].id] } });
+		expect(out.rows[2].values.get('st')).toEqual({ options: [blocked] });
+		expect(out.left).toEqual([
+			{ row: 1, column: 3, text: '2026', why: 'computed' },
+			{ row: 2, column: 0, text: 'five', why: 'unreadable' }
+		]);
+	});
+
+	// Mutation: a new database's title column left unnamed, or the first column not taken when none is named so.
+	it('takes the first column as titles for a new database when none is named so', () => {
+		const out = fromCsv([['Thing', 'When'], ['Pen', '2026-12-25']], null, words());
+		expect(out.titleName).toBe('Thing');
+		expect(out.properties.map((p) => p.type)).toEqual(['date']);
+		expect(out.rows).toEqual([{ title: 'Pen', values: new Map([[out.properties[0].id, { date: '2026-12-25' }]]) }]);
+	});
+});
+
+describe('CellChanges', () => {
+	// Mutation: a cell another member changed since taken back over their value, or a stale step kept for redo.
+	it('takes back only the cells that still hold what this member wrote', () => {
+		const changes = new CellChanges();
+		changes.record([
+			{ row: 'r1', prop: 'n', was: undefined, now: { number: 1 } },
+			{ row: 'r2', prop: 'n', was: { number: 7 }, now: { number: 2 } }
+		]);
+		const cells = new Map<string, Value | undefined>([
+			['r1', { number: 1 }],
+			['r2', { number: 99 }]
+		]);
+		const writes = changes.undo((r) => cells.get(r));
+		expect(writes).toEqual([{ row: 'r1', prop: 'n', was: { number: 1 }, now: undefined }]);
+		cells.set('r1', undefined);
+		expect(changes.redo((r) => cells.get(r))).toEqual([{ row: 'r1', prop: 'n', was: undefined, now: { number: 1 } }]);
+		expect(changes.undo(() => ({ number: 5 }))).toEqual([]);
+		expect(changes.canRedo()).toBe(false);
+		expect(changes.undo(() => undefined)).toBeNull();
+	});
+
+	// Mutation: a change that changed nothing kept as a step, or a new step leaving the redo stack.
+	it('keeps no empty step and clears redo on a new one', () => {
+		const changes = new CellChanges();
+		changes.record([{ row: 'r', prop: 'c', was: { check: true }, now: { check: true } }]);
+		expect(changes.canUndo()).toBe(false);
+		changes.record([{ row: 'r', prop: 'c', was: undefined, now: { check: true } }]);
+		changes.undo(() => ({ check: true }));
+		changes.record([{ row: 'r', prop: 't', was: undefined, now: { text: 'x' } }]);
+		expect(changes.canRedo()).toBe(false);
+	});
+});
