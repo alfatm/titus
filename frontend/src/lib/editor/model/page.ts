@@ -36,6 +36,7 @@
 import * as Y from 'yjs';
 
 import { tagEnd } from './caret-map';
+import { filterMarks } from './comment-marks';
 import { byPos, drawKeys, rekeyed } from './order';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
@@ -622,7 +623,8 @@ export class PageModel {
 					if (key === 'html') {
 						// always a text of its own, empty when a peer's source had none: two people typing into
 						// the copy must share one `Y.Text`, never create one each
-						fresh.set(key, new Y.Text(v instanceof Y.Text ? v.toString() : ''));
+						// and without the page's comment marks: a thread stands in one place (D-035)
+						fresh.set(key, new Y.Text(v instanceof Y.Text ? filterMarks(v.toString()) : ''));
 					} else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
 						fresh.set(key, v);
 					}

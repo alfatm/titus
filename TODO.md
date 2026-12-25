@@ -308,3 +308,6 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/comments_db_tests.rs › a_page_lists_its_threads_oldest_first_open_and_resolved: "order threads by id" is caught only when the random ids fall out of order, five runs in six.
 - backend/crates/pages/src/comments.rs: a page purged while `create` runs answers `internal_error`, not `not_found`; only an operator's SQL purges a page.
 - backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
+- frontend/src/lib/editor/paste-html.ts:598: no caller hands a paste its `keep` yet, so text cut and pasted within its own page loses its comment's mark until the paste paths are wired.
+- frontend/src/lib/editor/model/page.ts:257: `blockData` keeps the marks, so *Move to* carries them to another page, where they stand for no thread of it until comments move with their blocks.
+- frontend/src/lib/editor/model/sanitize.ts:81: a peer formatting the marked words at the same moment as the server writes the mark can drop it (two diffs of one span, as D-035 says).

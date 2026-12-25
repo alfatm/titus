@@ -2,6 +2,7 @@
 // version-history.js:170-188, read the other way round: offidia compares with the page as it stands).
 // A table kept by a version is compared by its rows' and columns' ids (D-031).
 
+import { filterBlock, filterMarks } from './comment-marks';
 import type { BlockView, TableView } from './schema';
 
 /** `add`: only in the later page (it added the block); `del`: only in the earlier one (it removed the block);
@@ -24,10 +25,11 @@ export interface TitleDiff {
 	icon: string | null;
 }
 
-/** A block's content, for telling a change: every field but `id`, `pos` and `open`. */
+/** A block's content, for telling a change: every field but `id`, `pos` and `open`, its text and cells read past
+ * their comment marks (a comment changes nothing in the text, D-035). */
 export function blockSig(block: BlockView): string {
 	const { id: _id, pos: _pos, open: _open, ...content } = block;
-	return JSON.stringify(content);
+	return JSON.stringify(filterBlock(content));
 }
 
 /** offidia's `diffBlocks`: the later page's blocks in its order, each block only in `before` slotted in after the
@@ -66,7 +68,7 @@ export interface TableDiff {
 	/** Column id → the same, for columns. */
 	cols: Map<string, 'add' | 'del'>;
 	/** `${row}:${col}` → the earlier cell's stored HTML, for each cell whose row and column are live in both tables
-	 * and whose stored HTML differs. */
+	 * and whose stored HTML differs, comment marks read past. */
 	cells: Map<string, string>;
 }
 
@@ -91,7 +93,10 @@ export function diffTable(after: TableView, before: TableView): TableDiff {
 		if (was === undefined) continue;
 		for (const cell of row.cells) {
 			const html = was.get(cell.col);
-			if (html !== undefined && html !== cell.html) cells.set(`${row.id}:${cell.col}`, html);
+			// a comment on the cell's words is no change of them (D-035); the earlier HTML is kept as stored
+			if (html !== undefined && filterMarks(html) !== filterMarks(cell.html)) {
+				cells.set(`${row.id}:${cell.col}`, html);
+			}
 		}
 	}
 	return { rows, cols, cells };

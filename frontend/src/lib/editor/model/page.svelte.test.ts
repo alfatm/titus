@@ -1065,3 +1065,24 @@ describe('caption', () => {
 		expect(model.block(rule)?.html).toBeUndefined();
 	});
 });
+
+describe('comment marks', () => {
+	it('a duplicate carries no comment', () => {
+		// Catches: the mark copied, so one thread stands in two places (D-035); the original changed with the copy.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const marked = `a<span data-comment="${U}">b</span>c`;
+		const { model } = freshPage();
+		const [para] = model.insert({}, [
+			p(marked),
+			{ type: 'table', indent: 1, table: { cols: [{}], rows: [{ cells: [{ html: marked }] }] } }
+		]);
+		const copy = model.duplicate(para);
+		const all = model.blocks();
+		expect(all.map((b) => b.id)[2]).toBe(copy);
+		expect(all[0].html).toBe(marked);
+		expect(all[1].table?.rows[0].cells[0].html).toBe(marked);
+		expect(all[2].html).toBe('abc');
+		expect(all[3].type).toBe('table');
+		expect(all[3].table?.rows[0].cells[0].html).toBe('abc');
+	});
+});

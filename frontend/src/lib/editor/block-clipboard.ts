@@ -8,11 +8,13 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import { afterSubtree, members } from './block-actions';
+import { filterBlock } from './model/comment-marks';
+import type { MarkFilter } from './model/comment-marks';
 import { blocksToHtml } from './model/html';
 import { blocksToMarkdown } from './model/markdown';
 import type { PageTitleOf } from './model/markdown';
 import type { BlockData, PageModel } from './model/page';
-import { htmlToText } from './model/sanitize';
+import { htmlToText, sanitizeInline } from './model/sanitize';
 import { BLOCK_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './model/schema';
 import { tableFits } from './model/table';
@@ -103,10 +105,31 @@ function dataBlock(one: unknown): BlockData | null {
 	return out;
 }
 
+/** `html` in the form the sanitiser keeps when it holds a comment's mark, else as it is: the clipboard is anyone's,
+ * and a mark is read past only in that form (one span holding a colour too becomes two). */
+function canonMarks(html: string): string {
+	return html.includes('data-comment') ? sanitizeInline(html) : html;
+}
+
+/** `b` with its text and cells read through `canonMarks`, then without the marks `keep` refuses. */
+function ownMarks(b: BlockData, keep: MarkFilter | undefined): BlockData {
+	const canon: BlockData = { ...b, html: canonMarks(b.html) };
+	if (b.table !== undefined) {
+		const rows = b.table.rows.map((row) => ({
+			...row,
+			cells: row.cells.map((cell) => ({ ...cell, html: canonMarks(cell.html) }))
+		}));
+		canon.table = { ...b.table, rows };
+	}
+	return filterBlock(canon, keep);
+}
+
 /** Read `BLOCKS_MIME` from `dt`: the blocks it holds, or null when the type is absent, the payload is
  * not JSON, is not `{ titus: 1, blocks: [...] }`, or holds an entry `dataBlock` refuses — one bad
- * block refuses the whole paste, so a foreign or broken clipboard answers the same null. */
-export function readBlocks(dt: DataTransfer | null): BlockData[] | null {
+ * block refuses the whole paste, so a foreign or broken clipboard answers the same null. Each block comes without
+ * the comment marks `keep` refuses (all of them by default: a mark stands for a thread of the page it was copied
+ * from, D-035). */
+export function readBlocks(dt: DataTransfer | null, keep?: MarkFilter): BlockData[] | null {
 	if (dt === null) return null;
 	const raw = dt.getData(BLOCKS_MIME);
 	if (raw === '') return null;
@@ -123,7 +146,7 @@ export function readBlocks(dt: DataTransfer | null): BlockData[] | null {
 	for (const one of clip.blocks) {
 		const b = dataBlock(one);
 		if (b === null) return null;
-		out.push(b);
+		out.push(ownMarks(b, keep));
 	}
 	return out;
 }

@@ -245,3 +245,48 @@ describe('the canonical form, without a tag or entity in the input', () => {
 		expect(htmlToText(long)).toBe(long);
 	});
 });
+
+describe("a comment's mark (D-035)", () => {
+	const U = '11111111-1111-4111-8111-111111111111';
+	const V = '22222222-2222-4222-8222-222222222222';
+	/** `x` marked for thread `t`. */
+	const mk = (x: string, t = U): string => `<span data-comment="${t}">${x}</span>`;
+
+	it("keeps a comment's mark, and nothing else on it", () => {
+		// Catches: the attribute kept with a value that is no uuid; both attributes left on one span; the class the
+		// editor paints, a style or a handler kept; an empty mark kept; a second pass that changes the first's output.
+		const cases: Array<[string, string]> = [
+			['<span data-color="red">r</span>', '<span data-color="red">r</span>'],
+			[`a<span data-comment="${U}" class="commented" style="background: yellow" onclick="x()">b</span>c`, `a${mk('b')}c`],
+			[`<span data-comment="${U}" data-color="red">ab</span>`, mk('<span data-color="red">ab</span>')],
+			[`<span data-color="red" data-comment="${U}">ab</span>`, mk('<span data-color="red">ab</span>')],
+			[`<span data-comment="${U}" data-color="nope">ab</span>`, mk('ab')],
+			['<span data-comment="not-a-uuid">ab</span>', 'ab'],
+			[`<span data-comment="${U.replace(/1/g, 'A')}">ab</span>`, 'ab'],
+			['<span data-comment="not-a-uuid" data-color="red">ab</span>', '<span data-color="red">ab</span>'],
+			[`a<span data-comment="${U}"></span>b`, 'ab'],
+			[`a<span data-comment="${U}"><b></b></span>b`, 'ab']
+		];
+		for (const [html, want] of cases) {
+			const once = sanitizeInline(html);
+			expect(once, html).toBe(want);
+			expect(sanitizeInline(once), `second pass of ${html}`).toBe(once);
+		}
+	});
+
+	it('leaves what the server writes as it is', () => {
+		// Catches: a server mark rewritten by the first keystroke, so that every member who types sends one more edit;
+		// marks of two threads, or two of one, merged or reordered.
+		const stored = [
+			`a${mk('bc')}d`,
+			`a<b>${mk('bc')}</b>${mk('d')}`,
+			`x ${mk('&amp; y&nbsp;')}z`,
+			`o${mk('ne')}<br>${mk('tw')}o`,
+			`se${mk('e ')}${mk(`<a href="#p/${V}" data-page="${V}">Plan</a>`)}${mk(' ')}now`,
+			`<a href="https://x.y">${mk('link')} text</a>`,
+			`a<span data-comment="${V}">b${mk('c')}</span>${mk('d')}`,
+			`<span data-color="red">${mk('ab')}</span>`
+		];
+		for (const html of stored) expect(sanitizeInline(html), html).toBe(html);
+	});
+});

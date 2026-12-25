@@ -176,3 +176,23 @@ describe('diffTable', () => {
 		expect(tableSame(diffTable(after, before))).toBe(true);
 	});
 });
+
+describe('a comment on a text', () => {
+	it('a comment on a text changes nothing in it', () => {
+		// Catches: marks compared, so that a version adding nothing but a comment marks its block or cell changed.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const marked = `a<span data-comment="${U}">bc</span>d`;
+		expect(blockSig(block('a', '1', { html: marked }))).toBe(blockSig(block('a', '1', { html: 'abcd' })));
+		expect(diffBlocks([block('a', '1', { html: marked })], [block('a', '1', { html: 'abcd' })])[0].mark).toBeNull();
+		const before = grid(['r1'], ['c1'], { 'r1:c1': 'abcd' });
+		expect(tableSame(diffTable(grid(['r1'], ['c1'], { 'r1:c1': marked }), before))).toBe(true);
+		const table = (html: string): BlockView =>
+			block('t', '1', { type: 'table', html: '', table: grid(['r1'], ['c1'], { 'r1:c1': html }) });
+		expect(blockSig(table(marked))).toBe(blockSig(table('abcd')));
+		// a mark and a changed letter: still a change, the earlier cell kept as stored
+		const changed = `a<span data-comment="${U}">bX</span>d`;
+		expect(blockSig(block('a', '1', { html: changed }))).not.toBe(blockSig(block('a', '1', { html: 'abcd' })));
+		const diff = diffTable(grid(['r1'], ['c1'], { 'r1:c1': changed }), grid(['r1'], ['c1'], { 'r1:c1': marked }));
+		expect([...diff.cells]).toEqual([['r1:c1', marked]]);
+	});
+});
