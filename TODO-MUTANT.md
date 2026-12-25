@@ -2193,3 +2193,70 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/TrashDialog.browser.test.ts › marks a template as one, and no other page: the mark missing, or shown on every trashed page.
 - frontend/src/lib/shell/page-tree-drag.browser.test.ts › the menu's template rows open the dialog ticked for this page, and save the page as a template: *New page from template…* opening the dialog without the row's page; *Save as template* calling `createTemplate` without `from`.
 - frontend/src/lib/shell/{language-and-row-menu,side-sections,page-tree-drag}.browser.test.ts, page-tree.svelte.test.ts (the menus' rows, updated): *Templates* left out of the workspace menu, *New page from template…* out of the Pages menu, or a row's template rows out of its menu.
+- frontend/src/lib/database/values.test.ts › takes each kind as the shape allows it and nothing else: a check of the shape dropped (an empty text, two kinds, a NaN, an unticked box, a twin option, a day that does not exist, a member who is no uuid, a text past its limit read as a value).
+- frontend/src/lib/database/values.test.ts › tells two ranges apart by their end: a range's end left out of the comparison, so a changed end reads as no change.
+- frontend/src/lib/database/values.test.ts › reads what the new type can after a change of type: a type reading a kind it cannot, or a value it can read shown as empty (the kinship of text, url and e-mail; a whole number in a text; a number read as text).
+- frontend/src/lib/database/values.test.ts › reads options by id, those still standing, a select the first of them: options read without checking the property still has them, or a select reading every id of a multi-select's value.
+- frontend/src/lib/database/values.test.ts › reads the title and the creator from the row: the title or the creator read from `values` instead of the row's own fields.
+- frontend/src/lib/database/values.test.ts › says each cell as plain text in the reader's language: a format ignored, option ids shown instead of names, members by id, a date not in the reader's words.
+- frontend/src/lib/database/values.test.ts › reads numbers as people type them: thousands marks, a decimal comma or a trailing percent misread, or a word taken as a number.
+- frontend/src/lib/database/values.test.ts › clears on blank text and refuses what is no tick: blank text kept as a value, or an unknown word in a checkbox taken as unticked.
+- frontend/src/lib/database/values.test.ts › reads dates, ranges and words as wall clocks: a time dropped, a dotted day read month first, a range kept backwards, words not read, a day that does not exist accepted.
+- frontend/src/lib/database/values.test.ts › finds options by name and hands back the names no option bears: options matched only by exact case, a new name dropped instead of handed back, or a repeated name made twice.
+- frontend/src/lib/database/values.test.ts › refuses a name of nobody and the row's own facts: an unknown name skipped silently, or a computed property written.
+- frontend/src/lib/database/filter.test.ts › compares text case aside: text compared with case, `starts` as `contains`, `is_not` failing an empty cell, or the title not read.
+- frontend/src/lib/database/filter.test.ts › compares numbers, a row without one failing: a comparison swapped, or a row with no number passing `lt`.
+- frontend/src/lib/database/filter.test.ts › compares options, status groups and people: a status group compared as an option id, `is_not` failing a row without a status, `has` on people failing.
+- frontend/src/lib/database/filter.test.ts › compares dates as wall clocks, ranges by both ends: a range's end ignored by `is` or `after`, a date with a time compared with its time, or relative words not resolved from the reader's today.
+- frontend/src/lib/database/filter.test.ts › takes a month back to the last day the month has: a month back from the 31st not clamped to the month's last day.
+- frontend/src/lib/database/filter.test.ts › compares a row's moments by the reader's day: a moment compared by its UTC day instead of the reader's (caught under any time zone but UTC).
+- frontend/src/lib/database/filter.test.ts › joins by and and or, nested: `or` treated as `and`, a nested group's own join ignored.
+- frontend/src/lib/database/filter.test.ts › counts a condition with no value yet as none: a condition still waiting for its value counted as passing, so an `or` lets every row through.
+- frontend/src/lib/database/filter.test.ts › leaves out what points at nothing: conditions on a deleted property, a wrong operator or a deleted option kept; a group they emptied kept.
+- frontend/src/lib/database/filter.test.ts › keeps three levels and fifty conditions: the depth or the count of conditions not limited.
+- frontend/src/lib/database/filter.test.ts › keeps ten sorts, one a property, on what stands: sorts past ten, twice on one property, or on a deleted property kept.
+- frontend/src/lib/database/sort.test.ts › puts rows with no value last whichever way, ties in their own order: rows with no value put first when descending, or the sort not stable.
+- frontend/src/lib/database/sort.test.ts › answers the rows' own order without sorts: the rows handed back in the order given instead of their own when nothing sorts.
+- frontend/src/lib/database/sort.test.ts › sorts a status by group, then by its options' order: a status sorted by its options' order alone, not its group first.
+- frontend/src/lib/database/sort.test.ts › sorts text as the language does, then by the next sort: text sorted by code point (`B` before `a`, `10` before `9`), the second sort ignored, a date with a time placed before the same day without one.
+- frontend/src/lib/database/sort.test.ts › sorts people by name and boxes unticked first: people sorted by id instead of by name, or a checkbox's unticked rows put last as no value.
+- frontend/src/lib/database/sort.test.ts › filter, sort and group ten properties together within a second: a key worked out again at every comparison, or a filter recompiled per row, taking the run past its bound (100 ms is the aim on a plain node run; the bound is generous).
+- frontend/src/lib/database/group.test.ts › groups by option, no value first, every option a group: the group of no value put last, options with no row left out, or groups out of the options' order.
+- frontend/src/lib/database/group.test.ts › stands a row with several options in each: a row with several options shown in the first one's group only.
+- frontend/src/lib/database/group.test.ts › keeps no value on a board and hides empty groups when asked: `hideEmpty` ignored, or the no-value group dropped from a board where cards are dragged to it.
+- frontend/src/lib/database/group.test.ts › groups dates and moments by month, ascending: dates grouped by day, months out of order, a moment's month read in UTC (caught under any time zone but UTC: one moment stands each side of a new year's midnight).
+- frontend/src/lib/database/group.test.ts › groups boxes ticked then not, people by name: unticked rows read as no value, people grouped by id order instead of name.
+- frontend/src/lib/database/group.test.ts › answers no group when the view groups by nothing it may: a view grouped by nothing, or by a number, answering groups.
+- frontend/src/lib/database/group.test.ts › starts a row with what its conditions and group say: a condition under an `or` taken as required, a status group not turned into its first option, the group's value not winning over a condition, or multi-select values not joined.
+- frontend/src/lib/database/group.test.ts › says nothing a condition does not pin down: a not-equal or a relative date written as a preset, or the row's own facts preset.
+- frontend/src/lib/database/calc.test.ts › offers each type its calculations: a calculation offered to a type it does not fit (a sum of dates, counts of a checkbox).
+- frontend/src/lib/database/calc.test.ts › sums and spreads numbers in their format: the median of an even count not averaged, the format left out, a row with no number counted.
+- frontend/src/lib/database/calc.test.ts › counts values, unique values and shares: each option not counted apart, the unique count over rows instead of items, a share not rounded.
+- frontend/src/lib/database/calc.test.ts › spans dates from the earliest start to the latest end: the latest day read from a range's start, or the span counted without its end.
+- frontend/src/lib/database/calc.test.ts › finds a row by its title or the text of a cell: the title or option names not searched, or the query compared with case.
+- frontend/src/lib/database/csv.test.ts › writes RFC 4180 with a BOM, CRLF, and formulas defused: the BOM or CRLF left out, a quote not doubled, a formula not defused, a negative number defused, a hidden column written.
+- frontend/src/lib/database/csv.test.ts › guesses offidia's types: a guess out of offidia's order (a column of 1 and 0 read as ticks), dates in words guessed, a comma list missed.
+- frontend/src/lib/database/csv.test.ts › fills the properties it names, makes the others, and lists what fits nowhere: the title column not found by name, a column not matched to its property, a new option made twice, a cell that fits nowhere dropped unsaid.
+- frontend/src/lib/database/csv.test.ts › takes the first column as titles for a new database when none is named so: a new database's title column left unnamed, or the first column not taken when none is named so.
+- frontend/src/lib/database/csv.test.ts › takes back only the cells that still hold what this member wrote: a cell another member changed since taken back over their value, or a stale step kept for redo.
+- frontend/src/lib/database/csv.test.ts › keeps no empty step and clears redo on a new one: a change that changed nothing kept as a step, or a new step leaving the redo stack.
+- frontend/src/lib/database/read.test.ts › skips what is malformed and reads the rest: a malformed entry read or thrown on (a bad id, a plain object, an unknown type, a marked one), the title's entry taken for a property, a colour or a status group not checked, a format kept on text.
+- frontend/src/lib/database/read.test.ts › leaves a view's references to a deleted property out of what is read, in the document still: a view's column, group, filter or sort on a deleted property read, or dropped from the document too.
+- frontend/src/lib/database/read.test.ts › reads columns in the view's order with their settings: columns not in the view's own order, the title not first while unmoved, a width not clamped, a calculation that does not fit kept, the title hidden.
+- frontend/src/lib/database/read.test.ts › groups a board by its first status, then select: a board left ungrouped when it names nothing, or falling back to a select before a status.
+- frontend/src/lib/database/read.test.ts › shows a table over every property while no view stands: no view shown while none stands, or the table read under an id a first change would not write.
+- frontend/src/lib/database/read.test.ts › calls once a transaction that touched properties or views: the observer called once a change instead of once a transaction, for another root, after the unsubscribe, or not for a change deep inside an option.
+- frontend/src/lib/database/edit.test.ts › adds a property in one step, a status with its options, after the one named: a new status written in several transactions (several undo steps) or without its three options, a property placed last instead of after the one named.
+- frontend/src/lib/database/edit.test.ts › writes nothing for no change and keeps the limits: a change that changes nothing still writing, the 101st property made, a name past 200 kept whole.
+- frontend/src/lib/database/edit.test.ts › changes a type without losing its options: a type change converting or dropping options, or a type back not bringing them back.
+- frontend/src/lib/database/edit.test.ts › deletes a property as a mark, and an undo brings back the view grouped by it: a deletion that removes the entry or the views' references, so an undo cannot bring the grouping back.
+- frontend/src/lib/database/edit.test.ts › duplicates a property right after it with its options, in one step: a duplicate written in two steps, placed last, or losing its options.
+- frontend/src/lib/database/edit.test.ts › orders, colours and groups options: an option moved to the wrong place, a colour outside the names written, a status group not set.
+- frontend/src/lib/database/edit.test.ts › writes the table on its first change, under the id it was read under: the shown table not written on its first change, or written under another id than it is read under, or adding a view making the table vanish.
+- frontend/src/lib/database/edit.test.ts › duplicates a view with every setting, right after it: a duplicate losing its columns' settings or its filter, or placed last.
+- frontend/src/lib/database/edit.test.ts › moves, hides and sets columns in one view: a column moved before the title without the title given a key, a hidden title, a calculation that does not fit written, a group by a number written.
+- frontend/src/lib/database/edit.test.ts › saves filters for everyone once, within the limits: saved filters not kept within the shape, or the same filters saved again written anew.
+- frontend/src/lib/database/edit.test.ts › takes back this member's changes only: the undo tracking every origin, so it takes back another member's change.
+- frontend/src/lib/database/edit.test.ts › keeps both properties added at once, in one order on both: keys drawn without a random tail, so two properties added at one place at once tie and order apart.
+- frontend/src/lib/database/edit.test.ts › settles two moves at once into one order: a move writing more than its own key, so two moves at once leave the documents in different orders.
+- frontend/src/lib/database/edit.test.ts › keeps a deletion against a rename, and shows the table when both views go at once: a deleted property brought back by a rename made at the same time, or two views deleted at once leaving no view at all.

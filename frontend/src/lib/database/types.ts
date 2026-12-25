@@ -1,0 +1,265 @@
+// A database (D-052, D-053) as the client reads it: the shape its page's document and its rows' documents store, and
+// the limits every reader and writer keeps. The database's document holds `props` and `views`; a row's document holds
+// `values`, each value saying its own kind, so a property may change its type without a write into any row. The
+// title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
+
+/** The types of a property in the first wave. */
+export type PropertyType =
+	| 'text'
+	| 'number'
+	| 'checkbox'
+	| 'select'
+	| 'multi_select'
+	| 'status'
+	| 'date'
+	| 'person'
+	| 'url'
+	| 'email'
+	| 'phone'
+	| 'created_at'
+	| 'created_by'
+	| 'edited_at'
+	| 'edited_by';
+
+export const PROPERTY_TYPES: readonly PropertyType[] = [
+	'text',
+	'number',
+	'checkbox',
+	'select',
+	'multi_select',
+	'status',
+	'date',
+	'person',
+	'url',
+	'email',
+	'phone',
+	'created_at',
+	'created_by',
+	'edited_at',
+	'edited_by'
+];
+
+/** The types whose values are the row page's own facts, never written by a member. */
+export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by']);
+
+/** The types that keep options. */
+export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
+
+export type ViewKind = 'table' | 'board' | 'list';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list'];
+
+/** A number's format; absent: plain. */
+export type NumberFormat = 'comma' | 'percent';
+export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent'];
+
+/** The group of a status option; anything else stored reads `todo`. */
+export type StatusGroup = 'todo' | 'doing' | 'done';
+export const STATUS_GROUPS: readonly StatusGroup[] = ['todo', 'doing', 'done'];
+
+/** The calculations of a column, offidia's (db-calc.js). */
+export type Calc =
+	| 'count_all'
+	| 'count_values'
+	| 'unique'
+	| 'empty'
+	| 'not_empty'
+	| 'percent_empty'
+	| 'percent_not_empty'
+	| 'sum'
+	| 'average'
+	| 'median'
+	| 'min'
+	| 'max'
+	| 'range'
+	| 'earliest'
+	| 'latest'
+	| 'date_range'
+	| 'checked'
+	| 'unchecked'
+	| 'percent_checked'
+	| 'percent_unchecked';
+
+export const CALCS: readonly Calc[] = [
+	'count_all',
+	'count_values',
+	'unique',
+	'empty',
+	'not_empty',
+	'percent_empty',
+	'percent_not_empty',
+	'sum',
+	'average',
+	'median',
+	'min',
+	'max',
+	'range',
+	'earliest',
+	'latest',
+	'date_range',
+	'checked',
+	'unchecked',
+	'percent_checked',
+	'percent_unchecked'
+];
+
+/** One condition of a filter: the property (or `title`), the operator, the value it compares with. A status may be
+ * compared with its group as `g:todo`, `g:doing`, `g:done`; a date with a relative word (`DATE_RELATIVE`). */
+export interface Condition {
+	prop: string;
+	is: string;
+	value?: string | number;
+}
+
+/** A filter: conditions and nested filters joined by `and` or `or`, at most `FILTER_DEPTH` deep and
+ * `FILTER_CONDITIONS_MAX` conditions in all. */
+export interface Filter {
+	op: 'and' | 'or';
+	items: Array<Condition | Filter>;
+}
+
+export interface Sort {
+	prop: string;
+	desc?: true;
+}
+
+/** A row's value: each says its own kind. An empty value is no entry. */
+export type Value =
+	| { text: string }
+	| { number: number }
+	| { check: true }
+	| { options: string[] }
+	| { date: string; end?: string }
+	| { people: string[] };
+
+export interface Option {
+	id: string;
+	name: string;
+	/** A name of the editor's colours without `_bg`; absent: default. */
+	color?: string;
+	group?: StatusGroup;
+}
+
+/** A live property, its live options in order. */
+export interface Property {
+	id: string;
+	name: string;
+	type: PropertyType;
+	format?: NumberFormat;
+	options: Option[];
+}
+
+/** The id of the title's column: the row page's title. */
+export const TITLE = 'title';
+
+/** What a column shows: a property, or the title (`type: 'title'`, no options). */
+export interface Field {
+	id: string;
+	name: string;
+	type: PropertyType | 'title';
+	format?: NumberFormat;
+	options: Option[];
+}
+
+/** A column of a view: every live property and the title, in the view's order, the title first unless moved. */
+export interface Column {
+	prop: string;
+	hidden: boolean;
+	width?: number;
+	wrap: boolean;
+	calc?: Calc;
+}
+
+export interface View {
+	id: string;
+	/** Empty: the caller shows the kind's name. */
+	name: string;
+	kind: ViewKind;
+	columns: Column[];
+	/** The property grouped by, live and of a type grouped by; a board falls back to the first status, then select. */
+	group?: string;
+	hideEmpty: boolean;
+	filter: Filter | null;
+	sorts: Sort[];
+}
+
+/** A row as the server answers it, its values by property id. */
+export interface Row {
+	id: string;
+	title: string;
+	icon: string | null;
+	position: string;
+	createdBy: string;
+	createdAt: string;
+	editedBy: string;
+	editedAt: string;
+	values: ReadonlyMap<string, Value>;
+}
+
+export interface Database {
+	/** The title column's name; empty: the caller's word. */
+	titleName: string;
+	properties: Property[];
+	views: View[];
+}
+
+/** What the pure functions ask of the world. */
+export interface Words {
+	member(id: string): string;
+	now: Date;
+	locale: string;
+	untitled: string;
+}
+
+/** What reading typed or pasted text asks of the world beside `Words`: the member a name stands for. */
+export interface ReadWords extends Words {
+	memberNamed(name: string): string | undefined;
+}
+
+// The limits of the stored shape (D-052).
+export const TEXT_MAX = 20_000;
+export const VALUE_OPTIONS_MAX = 100;
+export const PEOPLE_MAX = 100;
+export const VALUES_MAX = 200;
+export const PROPERTIES_MAX = 100;
+export const VIEWS_MAX = 50;
+export const OPTIONS_MAX = 500;
+export const NAME_MAX = 200;
+export const FILTER_DEPTH = 3;
+export const FILTER_CONDITIONS_MAX = 50;
+export const SORTS_MAX = 10;
+export const WIDTH_MIN = 60;
+export const WIDTH_MAX = 1200;
+
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Whether `id` may name a property, an option or a view. */
+export function validId(id: unknown): id is string {
+	return typeof id === 'string' && ID_RE.test(id);
+}
+
+const ID_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+/** A fresh id: 12 base62 characters from the CSPRNG. */
+export function newId(): string {
+	const bytes = new Uint8Array(12);
+	crypto.getRandomValues(bytes);
+	return Array.from(bytes, (b) => ID_CHARS.charAt(b % ID_CHARS.length)).join('');
+}
+
+/** Whether `node` is a nested filter rather than a condition. */
+export function isFilter(node: Condition | Filter): node is Filter {
+	return Array.isArray((node as Filter).items);
+}
+
+/** The field `id` names in `database`: the title or a live property. */
+export function fieldOf(database: Database, id: string): Field | undefined {
+	if (id === TITLE) return { id: TITLE, name: database.titleName, type: 'title', options: [] };
+	return database.properties.find((p) => p.id === id);
+}
+
+/** Every field of `database` by id, the title included. */
+export function fieldMap(database: Database): Map<string, Field> {
+	const out = new Map<string, Field>([[TITLE, { id: TITLE, name: database.titleName, type: 'title', options: [] }]]);
+	for (const p of database.properties) out.set(p.id, p);
+	return out;
+}

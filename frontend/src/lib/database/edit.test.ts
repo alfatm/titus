@@ -1,0 +1,270 @@
+/**
+ * Changes to a database's properties and views (D-052, D-054): one local transaction each, nothing written for no
+ * change, deletions marked and undone whole, the table written on its first change, and two members at once. Each test
+ * names the mutation it catches.
+ */
+
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+
+import { DatabaseEdit, databaseUndo } from './edit';
+import { readDatabase } from './read';
+
+const NAMES = { todo: 'Not started', doing: 'In progress', done: 'Done' };
+
+/** A document, its editor, and a count of the updates it emitted. */
+function fresh(): { doc: Y.Doc; edit: DatabaseEdit; updates: () => number } {
+	const doc = new Y.Doc();
+	let n = 0;
+	doc.on('update', () => n++);
+	return { doc, edit: new DatabaseEdit(doc), updates: () => n };
+}
+
+function sync(a: Y.Doc, b: Y.Doc): void {
+	Y.applyUpdate(b, Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)), 'remote');
+	Y.applyUpdate(a, Y.encodeStateAsUpdate(b, Y.encodeStateVector(a)), 'remote');
+}
+
+function names(doc: Y.Doc): string[] {
+	return readDatabase(doc).properties.map((p) => p.name);
+}
+
+describe('properties', () => {
+	// Mutation: a new status written in several transactions (several undo steps) or without its three options, a
+	// property placed last instead of after the one named.
+	it('adds a property in one step, a status with its options, after the one named', () => {
+		const { doc, edit, updates } = fresh();
+		const undo = databaseUndo(doc);
+		const a = edit.addProperty({ type: 'text', name: 'A' });
+		edit.addProperty({ type: 'number', name: 'C' });
+		const before = updates();
+		edit.addProperty({ type: 'status', name: 'B', after: a ?? '', statusNames: NAMES });
+		expect(updates() - before).toBe(1);
+		expect(names(doc)).toEqual(['A', 'B', 'C']);
+		expect(readDatabase(doc).properties[1].options.map((o) => [o.name, o.group, o.color])).toEqual([
+			['Not started', 'todo', undefined],
+			['In progress', 'doing', 'blue'],
+			['Done', 'done', 'green']
+		]);
+		undo.undo();
+		expect(names(doc)).toEqual(['A', 'C']);
+	});
+
+	// Mutation: a change that changes nothing still writing, the 101st property made, a name past 200 kept whole.
+	it('writes nothing for no change and keeps the limits', () => {
+		const { doc, edit, updates } = fresh();
+		const id = edit.addProperty({ type: 'text', name: 'x'.repeat(300) }) ?? '';
+		expect(names(doc)[0]).toHaveLength(200);
+		const before = updates();
+		expect(edit.renameProperty(id, 'x'.repeat(250))).toBe(false);
+		expect(edit.setType(id, 'text')).toBe(false);
+		expect(edit.setFormat(id, null)).toBe(false);
+		expect(edit.moveProperty(id, null)).toBe(false);
+		expect(updates()).toBe(before);
+		for (let i = 1; i < 100; i++) edit.addProperty({ type: 'text', name: `p${i}` });
+		expect(edit.addProperty({ type: 'text', name: 'one too many' })).toBeNull();
+	});
+
+	// Mutation: a type change converting or dropping options, or a type back not bringing them back.
+	it('changes a type without losing its options', () => {
+		const { doc, edit } = fresh();
+		const id = edit.addProperty({ type: 'select', name: 'S' }) ?? '';
+		edit.addOption(id, 'Red', 'red');
+		edit.setType(id, 'text');
+		expect(readDatabase(doc).properties[0].options).toEqual([]);
+		edit.setType(id, 'multi_select');
+		expect(readDatabase(doc).properties[0].options.map((o) => o.name)).toEqual(['Red']);
+		const empty = edit.addProperty({ type: 'text', name: 'T' }) ?? '';
+		edit.setType(empty, 'status', NAMES);
+		expect(readDatabase(doc).properties[1].options).toHaveLength(3);
+	});
+
+	// Mutation: a deletion that removes the entry or the views' references, so an undo cannot bring the grouping back.
+	it('deletes a property as a mark, and an undo brings back the view grouped by it', () => {
+		const { doc, edit } = fresh();
+		const id = edit.addProperty({ type: 'select', name: 'S' }) ?? '';
+		const [view] = readDatabase(doc).views;
+		edit.setGroup(view.id, id);
+		edit.saveFilters(view.id, null, [{ prop: id }]);
+		const undo = databaseUndo(doc);
+		edit.deleteProperty(id);
+		expect(readDatabase(doc).properties).toEqual([]);
+		expect(readDatabase(doc).views[0].group).toBeUndefined();
+		expect((doc.getMap('props').get(id) as Y.Map<unknown>).get('deleted')).toBe(true);
+		undo.undo();
+		const back = readDatabase(doc);
+		expect(back.properties.map((p) => p.id)).toEqual([id]);
+		expect(back.views[0].group).toBe(id);
+		expect(back.views[0].sorts).toEqual([{ prop: id }]);
+	});
+
+	// Mutation: a duplicate written in two steps, placed last, or losing its options.
+	it('duplicates a property right after it with its options, in one step', () => {
+		const { doc, edit } = fresh();
+		const s = edit.addProperty({ type: 'select', name: 'S' }) ?? '';
+		edit.addProperty({ type: 'text', name: 'T' });
+		const red = edit.addOption(s, 'Red') ?? '';
+		edit.deleteOption(s, edit.addOption(s, 'Gone') ?? '');
+		const undo = databaseUndo(doc);
+		edit.duplicateProperty(s, 'S copy');
+		const db = readDatabase(doc);
+		expect(db.properties.map((p) => p.name)).toEqual(['S', 'S copy', 'T']);
+		expect(db.properties[1].options).toEqual([{ id: red, name: 'Red' }]);
+		undo.undo();
+		expect(names(doc)).toEqual(['S', 'T']);
+	});
+
+	// Mutation: an option moved to the wrong place, a colour outside the names written, a status group not set.
+	it('orders, colours and groups options', () => {
+		const { doc, edit } = fresh();
+		const st = edit.addProperty({ type: 'status', name: 'St' }) ?? '';
+		const a = edit.addOption(st, 'A') ?? '';
+		const b = edit.addOption(st, 'B', 'blue', 'done') ?? '';
+		expect(edit.moveOption(st, b, null)).toBe(true);
+		expect(edit.recolorOption(st, a, 'chartreuse')).toBe(false);
+		edit.setOptionGroup(st, a, 'doing');
+		expect(readDatabase(doc).properties[0].options).toEqual([
+			{ id: b, name: 'B', color: 'blue', group: 'done' },
+			{ id: a, name: 'A', group: 'doing' }
+		]);
+	});
+});
+
+describe('views', () => {
+	// Mutation: the shown table not written on its first change, or written under another id than it is read under,
+	// or adding a view making the table vanish.
+	it('writes the table on its first change, under the id it was read under', () => {
+		const { doc, edit } = fresh();
+		edit.addProperty({ type: 'number', name: 'N' });
+		const [shown] = readDatabase(doc).views;
+		expect(doc.getMap('views').size).toBe(0);
+		expect(edit.setWidth(shown.id, 'title', 300)).toBe(true);
+		expect(doc.getMap('views').has(shown.id)).toBe(true);
+		const other = new Y.Doc();
+		const board = new DatabaseEdit(other).addView('board', 'Board');
+		expect(readDatabase(other).views.map((v) => [v.kind, v.id === board])).toEqual([
+			['table', false],
+			['board', true]
+		]);
+	});
+
+	// Mutation: a duplicate losing its columns' settings or its filter, or placed last.
+	it('duplicates a view with every setting, right after it', () => {
+		const { doc, edit } = fresh();
+		const n = edit.addProperty({ type: 'number', name: 'N' }) ?? '';
+		const [table] = readDatabase(doc).views;
+		edit.setCalc(table.id, n, 'sum');
+		edit.saveFilters(table.id, { op: 'and', items: [{ prop: n, is: 'gt', value: 1 }] }, []);
+		edit.addView('list', 'List');
+		const copy = edit.duplicateView(table.id, 'Copy') ?? '';
+		const views = readDatabase(doc).views;
+		expect(views.map((v) => v.name)).toEqual(['', 'Copy', 'List']);
+		expect(views[1].id).toBe(copy);
+		expect(views[1].columns.find((c) => c.prop === n)?.calc).toBe('sum');
+		expect(views[1].filter).toEqual(views[0].filter);
+	});
+
+	// Mutation: a column moved before the title without the title given a key, a hidden title, a calculation that
+	// does not fit written, a group by a number written.
+	it('moves, hides and sets columns in one view', () => {
+		const { doc, edit } = fresh();
+		const n = edit.addProperty({ type: 'number', name: 'N' }) ?? '';
+		const t = edit.addProperty({ type: 'text', name: 'T' }) ?? '';
+		const [table] = readDatabase(doc).views;
+		expect(edit.moveColumn(table.id, t, null)).toBe(true);
+		expect(readDatabase(doc).views[0].columns.map((c) => c.prop)).toEqual([t, 'title', n]);
+		expect(edit.moveColumn(table.id, 'title', n)).toBe(true);
+		expect(readDatabase(doc).views[0].columns.map((c) => c.prop)).toEqual([t, n, 'title']);
+		expect(readDatabase(doc).properties.map((p) => p.id)).toEqual([n, t]);
+		expect(edit.setHidden(table.id, 'title', true)).toBe(false);
+		expect(edit.setCalc(table.id, t, 'sum')).toBe(false);
+		expect(edit.setGroup(table.id, n)).toBe(false);
+		edit.setWidth(table.id, n, 10);
+		expect(readDatabase(doc).views[0].columns.find((c) => c.prop === n)?.width).toBe(60);
+	});
+
+	// Mutation: saved filters not kept within the shape, or the same filters saved again written anew.
+	it('saves filters for everyone once, within the limits', () => {
+		const { doc, edit, updates } = fresh();
+		const [table] = readDatabase(doc).views;
+		const many = { op: 'and' as const, items: Array.from({ length: 60 }, () => ({ prop: 'title', is: 'empty' })) };
+		expect(edit.saveFilters(table.id, many, [{ prop: 'title', desc: true }])).toBe(true);
+		expect(readDatabase(doc).views[0].filter?.items).toHaveLength(50);
+		const before = updates();
+		expect(edit.saveFilters(table.id, many, [{ prop: 'title', desc: true }])).toBe(false);
+		expect(updates()).toBe(before);
+		expect(edit.saveFilters(table.id, null, [])).toBe(true);
+		expect(readDatabase(doc).views[0].filter).toBeNull();
+	});
+});
+
+describe('undo', () => {
+	// Mutation: the undo tracking every origin, so it takes back another member's change.
+	it("takes back this member's changes only", () => {
+		const { doc, edit } = fresh();
+		const undo = databaseUndo(doc);
+		edit.addProperty({ type: 'text', name: 'Mine' });
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc));
+		new DatabaseEdit(peer).addProperty({ type: 'text', name: 'Theirs' });
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(peer), 'remote');
+		undo.undo();
+		expect(names(doc)).toEqual(['Theirs']);
+		expect(undo.undoStack).toHaveLength(0);
+	});
+});
+
+describe('two members at once', () => {
+	// Mutation: keys drawn without a random tail, so two properties added at one place at once tie and order apart.
+	it('keeps both properties added at once, in one order on both', () => {
+		const a = new Y.Doc();
+		const b = new Y.Doc();
+		new DatabaseEdit(a).addProperty({ type: 'text', name: 'First' });
+		sync(a, b);
+		new DatabaseEdit(a).addProperty({ type: 'text', name: 'From A' });
+		new DatabaseEdit(b).addProperty({ type: 'text', name: 'From B' });
+		sync(a, b);
+		expect(names(a)).toHaveLength(3);
+		expect(names(a)).toEqual(names(b));
+		expect(names(a)[0]).toBe('First');
+	});
+
+	// Mutation: a move writing more than its own key, so two moves at once leave the documents in different orders.
+	it('settles two moves at once into one order', () => {
+		const a = new Y.Doc();
+		const ea = new DatabaseEdit(a);
+		const ids = ['A', 'B', 'C'].map((name) => ea.addProperty({ type: 'text', name }) ?? '');
+		const b = new Y.Doc();
+		sync(a, b);
+		ea.moveProperty(ids[2], null);
+		new DatabaseEdit(b).moveProperty(ids[0], ids[2]);
+		sync(a, b);
+		expect(names(a)).toEqual(names(b));
+		expect(new Set(names(a))).toEqual(new Set(['A', 'B', 'C']));
+	});
+
+	// Mutation: a deleted property brought back by a rename made at the same time, or two views deleted at once
+	// leaving no view at all.
+	it('keeps a deletion against a rename, and shows the table when both views go at once', () => {
+		const a = new Y.Doc();
+		const ea = new DatabaseEdit(a);
+		const p = ea.addProperty({ type: 'text', name: 'P' }) ?? '';
+		const v1 = ea.addView('board', 'One') ?? '';
+		const v2 = readDatabase(a).views.find((v) => v.id !== v1)?.id ?? '';
+		const b = new Y.Doc();
+		sync(a, b);
+		const eb = new DatabaseEdit(b);
+		ea.deleteProperty(p);
+		eb.renameProperty(p, 'Renamed');
+		ea.deleteView(v1);
+		eb.deleteView(v2);
+		sync(a, b);
+		expect(readDatabase(a).properties).toEqual([]);
+		expect(readDatabase(b).properties).toEqual([]);
+		for (const doc of [a, b]) {
+			const views = readDatabase(doc).views;
+			expect(views).toHaveLength(1);
+			expect(views[0].kind).toBe('table');
+		}
+	});
+});
