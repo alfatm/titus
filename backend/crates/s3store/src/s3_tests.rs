@@ -8,6 +8,7 @@
 use crate::{OPERATION_TIMEOUT, S3Config, S3Store};
 use erris::be;
 use erris::prelude::*;
+use futures_util::StreamExt;
 use journal::ObjectStore;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -199,9 +200,20 @@ fn config_debug_redacts_the_secret() -> erris::Result<()> {
     Ok(())
 }
 
-/// A range is asked of the server alone and answers exactly its bytes; a range running past the object's end is an
-/// `Err`, never the shorter tail; a key nothing was written under is absence. Catches: the range not sent (the whole
-/// object answered); the length check dropped (a short tail answered as the range); an absent key read as a failure.
+/// Every byte an opened object hands out, in order; the first `Err` among its pieces is the answer.
+async fn drained(opened: journal::Opened) -> erris::Result<Vec<u8>> {
+    let pieces: Vec<erris::Result<Vec<u8>>> = opened.chunks.collect().await;
+    let mut bytes = Vec::new();
+    for piece in pieces {
+        bytes.extend(piece?);
+    }
+    Ok(bytes)
+}
+
+/// An object opened whole answers its length and every byte; a range is asked of the server alone and answers
+/// exactly its bytes; a range running past the object's end is an `Err` from `open` itself, never the shorter tail;
+/// a key nothing was written under is absence. Catches: the range not sent (the whole object answered); the length
+/// check dropped (a short tail answered as the range); an absent key read as a failure.
 #[tokio::test]
 #[ignore = "s3"]
 async fn a_range_answers_exactly_its_bytes() -> erris::Result<()> {
@@ -209,30 +221,108 @@ async fn a_range_answers_exactly_its_bytes() -> erris::Result<()> {
     let key = format!("{}ranged", key_prefix());
     let payload = b"0123456789".to_vec();
     be::ok!(store.put(&key, payload.clone()).await)?;
-    let part = be::some!(store.get_range(&key, 2, 3).await?, "the object stands")?;
-    be::eq!(&part, &b"234".to_vec(), "exactly the asked bytes")?;
-    let tail = be::some!(store.get_range(&key, 9, 1).await?, "the last byte")?;
-    be::eq!(&tail, &b"9".to_vec(), "the last byte alone")?;
-    let _refusal = be::err!(store.get_range(&key, 8, 5).await, "a range past the end is no answer")?;
-    let absent = store.get_range(&format!("{}never-written", key_prefix()), 0, 1).await?;
+    let whole = be::some!(store.open(&key, None).await?, "the object stands")?;
+    be::eq!(whole.len, 10, "the whole object's length")?;
+    be::eq!(&drained(whole).await?, &payload, "every byte")?;
+    let part = be::some!(store.open(&key, Some((2, 3))).await?, "the object stands")?;
+    be::eq!(part.len, 3, "the range's length")?;
+    be::eq!(&drained(part).await?, &b"234".to_vec(), "exactly the asked bytes")?;
+    let tail = be::some!(store.open(&key, Some((9, 1))).await?, "the last byte")?;
+    be::eq!(&drained(tail).await?, &b"9".to_vec(), "the last byte alone")?;
+    let past = store.open(&key, Some((8, 5))).await;
+    let _refusal = be::err!(past.map(|opened| opened.map(|opened| opened.len)), "a range past the end is no answer")?;
+    let absent = store.open(&format!("{}never-written", key_prefix()), Some((0, 1))).await?;
     be::sure!(absent.is_none(), "an absent key is absence")?;
     Ok(())
 }
 
-/// A server that answers a range with fewer bytes than asked, its body whole: the get is an `Err`, never the short
-/// answer. Catches: the length check dropped from the range read.
+/// A server that answers a range with fewer bytes than asked, its body whole: `open` itself is an `Err`, before any
+/// piece. Catches: the length check dropped from the range read, or moved behind the first piece.
 #[tokio::test]
 async fn a_range_answered_short_is_refused() -> erris::Result<()> {
     let endpoint = holding_server(
         b"HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes 0-1/10\r\n\
-          Content-Length: 2\r\n\r\n01",
+          Content-Length: 2\r\n\r\n01"
+            .to_vec(),
     )
     .await?;
     let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
-    let get = tokio::time::timeout(GRACE, store.get_range("assets/short", 0, 5)).await;
-    let get = be::ok!(get, "the get hung past its bound")?;
-    let refusal = be::err!(get, "two bytes for five asked are a failure")?;
+    let opened = tokio::time::timeout(GRACE, store.open("assets/short", Some((0, 5)))).await;
+    let opened = be::ok!(opened, "the open hung past its bound")?;
+    let refusal = be::err!(opened.map(|opened| opened.map(|opened| opened.len)), "two bytes for five asked")?;
     be::contains!(&refusal.to_string(), "answered 2 bytes, not 5", "the refusal says what came")?;
+    Ok(())
+}
+
+/// A server that sends the headers and ten of a hundred bytes, then falls silent: `open` answers, the ten bytes come,
+/// the next piece is an `Err` near the short bound, and the pieces end there. Catches: no bound on the wait for a
+/// piece (the reader's download would hang for good); the pieces going on after an `Err`.
+#[tokio::test]
+async fn an_opened_body_that_stalls_ends_in_an_err() -> erris::Result<()> {
+    let endpoint = holding_server(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100\r\n\r\n0123456789".to_vec(),
+    )
+    .await?;
+    let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
+    let opened = tokio::time::timeout(GRACE, store.open("assets/stalled", None)).await;
+    let opened = be::ok!(opened, "the open hung past its bound")?;
+    let opened = be::some!(be::ok!(opened, "the headers came whole")?, "the object stands")?;
+    be::eq!(opened.len, 100, "the length the server named")?;
+    let mut chunks = opened.chunks;
+    let mut got = Vec::new();
+    let started = std::time::Instant::now();
+    let failed = loop_until_err(&mut chunks, &mut got).await?;
+    be::eq!(&got, &b"0123456789".to_vec(), "the ten bytes that came")?;
+    be::contains!(&failed.to_string(), "within", "the failure is the wait's")?;
+    be::lt!(started.elapsed(), Duration::from_secs(5), "the wait gave up near its own bound")?;
+    let after = tokio::time::timeout(GRACE, chunks.next()).await;
+    be::sure!(matches!(after, std::result::Result::Ok(None)), "the pieces end after the `Err`")?;
+    Ok(())
+}
+
+/// Takes pieces into `got` until one is an `Err`, and answers it; the pieces ending first, or a piece not coming
+/// within [`GRACE`], is this helper's own failure.
+async fn loop_until_err(
+    chunks: &mut futures_util::stream::BoxStream<'static, erris::Result<Vec<u8>>>,
+    got: &mut Vec<u8>,
+) -> erris::Result<erris::Report> {
+    for _piece in 0..1000 {
+        let next = tokio::time::timeout(GRACE, chunks.next()).await;
+        let next = be::ok!(next, "a piece, or its failure, came within the grace")?;
+        match next {
+            None => return Err(erris::report!("the pieces ended without an `Err`")),
+            Some(Err(report)) => return Ok(report),
+            Some(Ok(piece)) => got.extend(piece),
+        }
+    }
+    Err(erris::report!("a thousand pieces and no `Err`"))
+}
+
+/// A reader that pauses for longer than the bound between two pieces, the server having sent its whole answer (or as
+/// much as the connection holds), still gets every byte. Catches: the piece's bound running while nobody waits for a
+/// piece (a slow reader cut off as if the server had stalled).
+#[tokio::test]
+async fn a_slow_reader_gets_every_byte() -> erris::Result<()> {
+    const SIZE: usize = 4 << 20;
+    let body: Vec<u8> = (0..SIZE).map(|at| (at % 251) as u8).collect();
+    let mut answer =
+        format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {SIZE}\r\n\r\n")
+            .into_bytes();
+    answer.extend(&body);
+    let endpoint = holding_server(answer).await?;
+    let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
+    let opened = be::some!(store.open("assets/large", None).await?, "the object stands")?;
+    let mut chunks = opened.chunks;
+    let first = be::some!(chunks.next().await, "a first piece")??;
+    be::lt!(first.len(), SIZE, "the body comes in more than one piece")?;
+    // The pause the test is about: longer than the piece's bound, with nobody waiting for a piece.
+    tokio::time::sleep(SHORT_BOUND + Duration::from_millis(500)).await;
+    let mut got = first;
+    while let Some(piece) = chunks.next().await {
+        got.extend(piece?);
+    }
+    be::eq!(got.len(), SIZE, "every byte came")?;
+    be::sure!(got == body, "the bytes in order")?;
     Ok(())
 }
 
@@ -250,7 +340,7 @@ fn local_config(endpoint: String) -> S3Config {
 
 /// A stand-in that accepts every connection, reads the request, writes `answer` and then holds the
 /// connection open forever without another byte.
-async fn holding_server(answer: &'static [u8]) -> erris::Result<String> {
+async fn holding_server(answer: Vec<u8>) -> erris::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let endpoint = format!("http://{}", listener.local_addr()?);
     tokio::spawn(async move {
@@ -258,7 +348,7 @@ async fn holding_server(answer: &'static [u8]) -> erris::Result<String> {
         while let std::result::Result::Ok((mut socket, _)) = listener.accept().await {
             let mut request = [0u8; 4096];
             let _read = socket.read(&mut request).await;
-            let _written = socket.write_all(answer).await;
+            let _written = socket.write_all(&answer).await;
             held.push(socket);
         }
     });
@@ -273,7 +363,7 @@ const GRACE: Duration = Duration::from_secs(10);
 /// Catches: dropping the operation timeout — the calls would hang, and the outer grace timer fails.
 #[tokio::test]
 async fn a_server_that_never_answers_fails_once_the_bound_passes() -> erris::Result<()> {
-    let endpoint = holding_server(b"").await?;
+    let endpoint = holding_server(Vec::new()).await?;
     let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
     let get = tokio::time::timeout(GRACE, store.get("segments/silent.seg")).await;
     let get = be::ok!(get, "the get hung past its bound")?;
@@ -290,7 +380,7 @@ async fn a_server_that_never_answers_fails_once_the_bound_passes() -> erris::Res
 #[tokio::test]
 async fn a_body_that_stalls_half_way_fails_once_the_bound_passes() -> erris::Result<()> {
     let endpoint = holding_server(
-        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100\r\n\r\n0123456789",
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100\r\n\r\n0123456789".to_vec(),
     )
     .await?;
     let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;

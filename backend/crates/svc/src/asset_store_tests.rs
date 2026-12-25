@@ -1,11 +1,13 @@
 //! The asset id, its key and the sniffing: told by the bytes, never by the claim, SVG only with both its claim and
 //! its tag in the head, sound and video only by a header whose fields hold; the one byte range a `Range` header asks
-//! for, and the store's default range read.
+//! for, the store's default opening, and pieces held to their length.
 
-use crate::asset_store::{ByteRange, OCTET_STREAM, asset_id, is_asset_id, media_type, object_key};
+use crate::asset_store::{ByteRange, OCTET_STREAM, asset_id, held_to, is_asset_id, media_type, object_key};
 use crate::asset_store_db_tests::MemStore;
 use erris::be;
 use erris::prelude::*;
+use futures_util::StreamExt;
+use futures_util::stream::{self, BoxStream};
 use journal::ObjectStore;
 
 /// The pictures are told by their own magic bytes, whatever the browser claimed: each of the six signatures
@@ -240,17 +242,101 @@ fn a_range_is_set_against_the_size() -> erris::Result<()> {
     Ok(())
 }
 
-/// The store's default range read cuts what `get` answers: the asked bytes, the tail where the object ends sooner,
-/// nothing past the end, and absence for no object.
+/// The store's default opening reads `get` whole: the whole object, the asked bytes, the tail where the object ends
+/// sooner (its length says so), nothing past the end, and absence for no object.
 ///
-/// Mutation this catches: the start or the length ignored; a read past the end panicking or inventing bytes.
+/// Mutation this catches: the range ignored or its start or length off; a read past the end panicking or inventing
+/// bytes; `len` not the count of bytes handed out; absence answered as an empty object.
 #[tokio::test]
-async fn the_default_range_read_cuts_the_object() -> erris::Result<()> {
+async fn the_default_open_reads_the_object_whole() -> erris::Result<()> {
     let store = MemStore::new();
     be::ok!(store.put("k", b"0123456789".to_vec()).await, "the object")?;
-    be::eq!(store.get_range("k", 2, 3).await?, Some(b"234".to_vec()), "the asked bytes")?;
-    be::eq!(store.get_range("k", 8, 5).await?, Some(b"89".to_vec()), "the tail where it ends sooner")?;
-    be::eq!(store.get_range("k", 12, 1).await?, Some(Vec::new()), "nothing past the end")?;
-    be::eq!(store.get_range("absent", 0, 1).await?, None, "no object")?;
+    for (range, want) in
+        [(None, &b"0123456789"[..]), (Some((2, 3)), &b"234"[..]), (Some((8, 5)), &b"89"[..]), (Some((12, 1)), &b""[..])]
+    {
+        let opened = be::some!(store.open("k", range).await?, "{range:?}: the object stands")?;
+        be::eq!(opened.len, want.len() as u64, "{range:?}: the length it says")?;
+        be::eq!(drained(opened.chunks).await?, want.to_vec(), "{range:?}: the bytes")?;
+    }
+    let absent = store.open("absent", None).await?;
+    be::sure!(absent.is_none(), "no object")?;
     Ok(())
+}
+
+/// Pieces made of `items`, as a store would hand them out.
+fn pieces(items: Vec<erris::Result<Vec<u8>>>) -> BoxStream<'static, erris::Result<Vec<u8>>> {
+    stream::iter(items).boxed()
+}
+
+/// One thing held pieces hand out: a piece, or a failure's text.
+#[derive(Debug, PartialEq)]
+enum Taken {
+    Piece(Vec<u8>),
+    Failed(String),
+}
+
+/// What the held pieces come to: every piece in order, until and with the first `Err`.
+async fn taken(chunks: BoxStream<'static, erris::Result<Vec<u8>>>) -> Vec<Taken> {
+    let all: Vec<erris::Result<Vec<u8>>> = chunks.collect().await;
+    all.into_iter()
+        .map(|piece| {
+            match piece {
+                Ok(bytes) => Taken::Piece(bytes),
+                Err(report) => Taken::Failed(report.to_string()),
+            }
+        })
+        .collect()
+}
+
+/// Pieces held to their length: exactly the length passes as it came; pieces that end sooner end in an `Err` naming
+/// the asset and both counts; a piece that would run past is an `Err` and is not handed on; an `Err` in the middle is
+/// passed on and ends the pieces.
+///
+/// Mutation this catches: the end of the pieces not checked against the length (a cut file served as whole); the
+/// check against the length made after the piece is handed on, or not at all (bytes past the `Content-Length`); the
+/// pieces going on after an `Err`; the count kept per piece instead of in sum.
+#[tokio::test]
+async fn pieces_are_held_to_their_length() -> erris::Result<()> {
+    let exact = taken(held_to(pieces(vec![Ok(b"012".to_vec()), Ok(b"34".to_vec())]), "abc", 5)).await;
+    be::eq!(exact, vec![Taken::Piece(b"012".to_vec()), Taken::Piece(b"34".to_vec())], "exactly the length")?;
+
+    let short = taken(held_to(pieces(vec![Ok(b"012".to_vec())]), "abc", 5)).await;
+    let [Taken::Piece(first), Taken::Failed(report)] = short.as_slice() else {
+        return Err(erris::report!("short pieces: the piece, then one `Err`: {short:?}"));
+    };
+    be::eq!(first.as_slice(), b"012", "the piece that came")?;
+    be::contains!(report, "abc", "the asset named")?;
+    be::contains!(report, "after 3 of its 5", "both counts")?;
+
+    let over =
+        taken(held_to(pieces(vec![Ok(b"012".to_vec()), Ok(b"345".to_vec()), Ok(b"6".to_vec())]), "abc", 5)).await;
+    let [Taken::Piece(first), Taken::Failed(report)] = over.as_slice() else {
+        return Err(erris::report!("pieces past the length: the first, then one `Err`: {over:?}"));
+    };
+    be::eq!(first.as_slice(), b"012", "only what fits")?;
+    be::contains!(report, "past the 5", "the length named")?;
+
+    let broken = taken(held_to(
+        pieces(vec![Ok(b"01".to_vec()), Err(erris::report!("the store broke")), Ok(b"234".to_vec())]),
+        "abc",
+        5,
+    ))
+    .await;
+    let [Taken::Piece(first), Taken::Failed(report)] = broken.as_slice() else {
+        return Err(erris::report!("an `Err` in the middle ends the pieces: {broken:?}"));
+    };
+    be::eq!(first.as_slice(), b"01", "what came before it")?;
+    be::contains!(report, "the store broke", "the store's own report")?;
+    Ok(())
+}
+
+/// Every byte the pieces hand out, in order; the first `Err` among them is the answer. The route and store tests read
+/// an opening with it.
+pub(crate) async fn drained(chunks: BoxStream<'static, erris::Result<Vec<u8>>>) -> erris::Result<Vec<u8>> {
+    let all: Vec<erris::Result<Vec<u8>>> = chunks.collect().await;
+    let mut bytes = Vec::new();
+    for piece in all {
+        bytes.extend(piece?);
+    }
+    Ok(bytes)
 }

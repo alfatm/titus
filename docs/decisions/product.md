@@ -278,9 +278,10 @@ written before the row, so no row names missing bytes. An asset no block names t
 undo, a move or a restored version, so deleting it would lose data. A player reads sound and video whatever the
 disposition, and seeks in them only through ranges, while a tab still downloads them rather than playing them on the
 install's origin; a type told by a valid header, never by a magic pair of bytes, keeps a stray file from being served
-as media. A PDF is shown by the client from bytes it types itself, so the server need not recognise it. The cost:
-storage only grows, a running upload holds its file in the server's memory twice, and a range read holds its bytes
-too.
+as media. A PDF is shown by the client from bytes it types itself, so the server need not recognise it. A download
+flows from the store to the reader as it is read, so a reader of a long video costs the server a piece at a time,
+not the file. The cost: storage only grows; a running upload holds its file in the server's memory twice; a store
+that fails once a download has begun is seen by the reader as a cut download, not as a `503`.
 
 **Rejected:** bytes inside the page's document (stored again with every edit's history); an id drawn per upload
 (the same picture stored once per upload); deleting assets no block names (history and undo name them again); the
