@@ -251,18 +251,12 @@ describe('pasting multi-line text as blocks', () => {
 	});
 
 	it('a one-line paste is an undo step of its own: one Ctrl+Z takes back the paste, the next the typing before it', async () => {
-		// Mutation caught: a one-line paste written as a keystroke — the single paragraph typed by `insertHTML`, or the
-		// browser's own paste (`insertFromPaste`) in a text or a code block — joining the typing run before it (one
-		// Ctrl+Z taking both) or the typing after it.
+		// Mutation caught: a one-line paste written as a keystroke — the single paragraph typed by `insertHTML` — joining
+		// the typing run before it (one Ctrl+Z taking both) or the typing after it. The browser's own paste is held in
+		// `comment-text.browser.test.ts`, the one file that uses the real clipboard.
 		let a = '';
-		let src = '';
-		let code = '';
 		const ed = setup((model) => {
-			[a, src, code] = model.insert({}, [
-				{ type: 'p', html: 'ab', indent: 0 },
-				{ type: 'p', html: 'copy', indent: 0 },
-				{ type: 'code', text: 'k', indent: 0 }
-			]);
+			[a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
 		});
 		const user = userEvent.setup();
 		await tick();
@@ -281,30 +275,6 @@ describe('pasting multi-line text as blocks', () => {
 		await expect.poll(() => ed.model.block(a)?.html).toBe('abc');
 		await ctrlZ();
 		await expect.poll(() => ed.model.block(a)?.html).toBe('ab');
-
-		// the browser's own paste of one line, in a text block and in a code block
-		await focusAt(user, ed.txt(src), 0);
-		const range = document.createRange();
-		range.selectNodeContents(ed.txt(src));
-		document.getSelection()?.removeAllRanges();
-		document.getSelection()?.addRange(range);
-		await user.copy();
-		// the format bar stands over a selection: gone with it, it no longer covers the blocks above
-		document.getSelection()?.collapseToEnd();
-		await expect.poll(() => ed.container.querySelector('.fmtbar')).toBeNull();
-		for (const [key, read, typed] of [
-			[a, () => ed.model.block(a)?.html, 'ab'],
-			[code, () => ed.model.block(code)?.text, 'k']
-		] as const) {
-			await focusAt(user, ed.txt(key), typed.length);
-			await user.keyboard('e');
-			await user.paste();
-			await expect.poll(read).toBe(`${typed}ecopy`);
-			await ctrlZ();
-			await expect.poll(read).toBe(`${typed}e`);
-			await ctrlZ();
-			await expect.poll(read).toBe(typed);
-		}
 	});
 
 	it('a code block keeps its plain-text paste: a multiline paste there is neither prevented nor split', async () => {
