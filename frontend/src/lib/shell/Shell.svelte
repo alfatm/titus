@@ -88,6 +88,18 @@
 
 	let peekIn: ReturnType<typeof setTimeout> | undefined;
 	let peekOut: ReturnType<typeof setTimeout> | undefined;
+	/**
+	 * offidia's `SP.block`: a sidebar just put away does not peek out again under a pointer that never left
+	 * the edge or the toggle since — it would float back while sliding out. Set by every collapse, wherever
+	 * it came from; let go by the first move outside the peek's zone.
+	 */
+	let peekBlocked = false;
+	let wasOpen = sidebar.open;
+	$effect(() => {
+		const open = sidebar.open;
+		if (wasOpen && !open) peekBlocked = true;
+		wasOpen = open;
+	});
 
 	function cancelPeekIn(): void {
 		clearTimeout(peekIn);
@@ -137,12 +149,13 @@
 		const onToggle = target?.closest('[data-sidebar-toggle]') !== null && target !== null;
 		const inside = sidebar.peeking && target?.closest('.sidebar') !== null && target !== null;
 		if (!onToggle && event.clientX > PEEK_EDGE && !inside) {
+			peekBlocked = false;
 			cancelPeekIn();
 			if (sidebar.peeking) peekLater();
 			return;
 		}
 		cancelPeekOut();
-		if (sidebar.peeking) return;
+		if (sidebar.peeking || peekBlocked) return;
 		if (onToggle) {
 			cancelPeekIn();
 			sidebar.setPeeking(true);

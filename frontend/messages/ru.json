@@ -297,6 +297,7 @@
 	"comments_tab_resolved": "Решённые {count}",
 	"comments_go_to": "Перейти к месту",
 	"comments_where_page": "Обсуждение страницы",
+	"comments_quote_was": "было «{quote}»",
 	"comments_gone": "Текст удалён",
 	"comments_none_open": "Открытых комментариев нет. Добавьте его из меню ⋮⋮ блока или к выделенному тексту: {key}.",
 	"comments_none_resolved": "Решённых комментариев нет.",

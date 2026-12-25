@@ -72,7 +72,7 @@ export async function subPageAt(ctx: AssistCtx, start: number, query: string): P
 /** The *Link to page* pick: the picker under the block's row over every standing page but the open
  * one, exactly as *Move to* picks (G3C). A pick cuts `/query` and places the page block for the
  * picked id as *Sub-page* does, and navigates nowhere; closing the picker leaves the text as typed.
- * A `targets()` that rejects opens no menu and does nothing else. */
+ * A `targets()` that rejects, or answers after the editor is gone, opens no menu and does nothing else. */
 export function openPageLink(ctx: AssistCtx, start: number, query: string): void {
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
@@ -80,6 +80,7 @@ export function openPageLink(ctx: AssistCtx, start: number, query: string): void
 	if (row === null) return;
 	void ops.targets().then(
 		(targets) => {
+			if (!ctx.nav.alive()) return;
 			openFilterMenu({
 				under: row.getBoundingClientRect(),
 				placeholder: m.page_link_placeholder(),

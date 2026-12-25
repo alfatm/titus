@@ -380,7 +380,7 @@ inside a changed block are marked); otherwise offidia's panel, except where the 
 | What changed | *Show changes*, on by default: the version against the version before it — blocks it added or removed marked whole, the characters it inserted or deleted inside a block marked; the first version shows everything as added | the version against the page as it stands, whole blocks only |
 | Naming | *Name version* or *Rename* on any version; *Name current version* and Ctrl+Alt+S name the newest; a blank name removes it | *Save version now* takes a snapshot |
 | Restoring | any version but the newest, after a confirmation; the panel then closes | the same, without the confirmation, undone with Ctrl+Z |
-| A page in the trash, a tab offline | the history reads; naming and restoring are off, and the panel says why | not offered |
+| A page in the trash, a tab offline | the history reads; naming and restoring are off, and the panel says why — a tab trying to reconnect stays offline until it has joined the page again, so the buttons do not flicker with each attempt | not offered |
 | Deleting versions | none | one version, or a page's whole history |
 
 How the changes read, in both themes:
@@ -443,7 +443,7 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 | A plain click on a link | the caret where it was put, and the card under the link: *Open*, *Edit*, *Remove* |
 | A Ctrl/⌘+click on a link | it opens at once |
 | A middle click or a Shift+click on a link | no card |
-| A page mention | it opens in this tab; any other link opens in a new tab |
+| A page mention, or a link to a page or a block of this workspace by its web address | it opens in this tab, in a new one on a Ctrl/⌘+click or a middle click; any other link opens in a new tab |
 | A plain click on a page mention chip | it opens at once: no caret goes inside a chip |
 | A block mention chip | it opens the block in this tab, the page scrolled to it and the block flashed (D-034) |
 | A middle click on a page mention or a block mention chip | the page, or the block, opens in a new tab; this tab stays where it is |

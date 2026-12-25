@@ -222,20 +222,20 @@ describe('Backspace and Delete next to a table', () => {
 	it('Backspace at the start of the paragraph after a table selects the table, an empty paragraph going first; Delete before one selects it', async () => {
 		// Mutation caught: the old "remove the block above" rule deleting the table on one key; the empty paragraph
 		// left standing; Delete pulling the table in or deleting it.
-		const { ed, user, ids } = await page([para('top'), tableBlock(data([['a', 'b'], ['c', 'd']])), para('')]);
-		const [, t, p] = ids;
+		const { ed, user, ids } = await page([para('top'), tableBlock(data([['a', 'b'], ['c', 'd']])), para(''), para('end')]);
+		const [, t, p, end] = ids;
 		const was = shape(ed.model);
 		await focusAt(user, ed.txt(p), 0);
 		await user.keyboard('{Backspace}');
 		await tick();
-		expect(ed.model.blocks().map((b) => b.id)).toEqual([ids[0], t]);
+		expect(ed.model.blocks().map((b) => b.id)).toEqual([ids[0], t, end]);
 		const selected = (): string[] =>
 			[...ed.container.querySelectorAll<HTMLElement>('.blk[data-selected]')].map((el) => el.getAttribute('data-id') ?? '');
 		expect(selected()).toEqual([t]);
 		await user.keyboard('{Backspace}');
 		await vi.waitFor(() => expect(ed.model.blocks().some((b) => b.type === 'table')).toBe(false));
 		await user.keyboard('{Control>}z{/Control}');
-		await vi.waitFor(() => expect(ed.model.blocks().map((b) => b.id)).toEqual([ids[0], t]));
+		await vi.waitFor(() => expect(ed.model.blocks().map((b) => b.id)).toEqual([ids[0], t, end]));
 		await user.keyboard('{Control>}z{/Control}');
 		await vi.waitFor(() => expect(shape(ed.model)).toEqual(was));
 
@@ -250,5 +250,21 @@ describe('Backspace and Delete next to a table', () => {
 			el.getAttribute('data-id')
 		);
 		expect(selected2).toEqual([t2]);
+	});
+
+	it("Backspace in the page's last, empty paragraph under a table selects the table and keeps the paragraph", async () => {
+		// Mutation caught: the "not the page's last row" check dropped (the paragraph would go and the table would end
+		// the page), or the selection skipped on that path.
+		const { ed, user, ids } = await page([para('top'), tableBlock(data([['a', 'b'], ['c', 'd']])), para('')]);
+		const [, t, p] = ids;
+		await focusAt(user, ed.txt(p), 0);
+		await user.keyboard('{Backspace}');
+		await tick();
+		expect(ed.model.blocks().map((b) => b.id)).toEqual(ids);
+		const selected = [...ed.container.querySelectorAll<HTMLElement>('.blk[data-selected]')].map((el) =>
+			el.getAttribute('data-id')
+		);
+		expect(selected).toEqual([t]);
+		expect(ed.undo.canUndo()).toBe(false);
 	});
 });

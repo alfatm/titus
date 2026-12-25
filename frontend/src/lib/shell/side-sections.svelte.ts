@@ -15,7 +15,7 @@
 import { ArrowDown, ArrowUpDown, ArrowUp, EyeOff, List } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
-import { openMenu } from '#lib/ui/menu-state.svelte';
+import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
 
 export type SectionKey = 'favorites' | 'recent' | 'pages';
@@ -244,4 +244,10 @@ export function sectionMenu(key: SectionKey, shownKeys: readonly SectionKey[]): 
 /** Opens the section's menu under its `⋯`. */
 export function openSectionMenu(anchor: MenuAnchor, key: SectionKey, shownKeys: readonly SectionKey[]): void {
 	openMenu(anchor, sectionMenu(key, shownKeys));
+}
+
+/** Whether the menu standing open is the one `button` opened: that `⋯` says `aria-expanded="true"` and
+ * stays shown, as a page row's does. */
+export function sectionMenuOpenAt(button: Element | null): boolean {
+	return button !== null && menuState.open && menuState.anchor === button;
 }

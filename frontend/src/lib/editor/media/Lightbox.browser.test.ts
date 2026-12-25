@@ -11,6 +11,7 @@ import * as Y from 'yjs';
 
 import * as m from '#lib/paraglide/messages.js';
 import PageEditor from '../PageEditor.svelte';
+import Lightbox from './Lightbox.svelte';
 import { setup } from '../editor-test-utils';
 import { PageModel } from '../model/page';
 import { PageUndo } from '../model/undo';
@@ -145,5 +146,48 @@ describe('Lightbox', () => {
 		expect(document.body.querySelector('.lightbox')).toBeNull(); // a single click is the caret's
 		picture.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
 		await vi.waitFor(() => expect(document.body.querySelector('.lightbox')).not.toBeNull());
+	});
+});
+
+describe('the wheel zoom', () => {
+	it('two wheel steps in one tick keep the spot under the pointer over its own spot of the picture', async () => {
+		// Mutation caught: a correction dropped or measured from another box than the one its own zoom started from (the
+		// two steps start from the same laid-out box; the second reads the box the first one's scroll left) — the spot
+		// under the pointer would drift off its place in the picture.
+		const canvas = document.createElement('canvas');
+		canvas.width = 800;
+		canvas.height = 600;
+		const app = mount(Lightbox, {
+			target: document.body,
+			props: { src: canvas.toDataURL('image/png'), alt: '', caption: '', name: 'p.png', onclose: () => undefined }
+		});
+		try {
+			const lb = document.body.querySelector<HTMLElement>('.lightbox')!;
+			const img = lb.querySelector('img')!;
+			await vi.waitFor(() => expect(img.getBoundingClientRect().width).toBeGreaterThan(0));
+			lb.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }));
+			lb.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }));
+			await tick();
+			await tick();
+			const stage = lb.querySelector<HTMLElement>('.lb-stage')!;
+			const box = stage.getBoundingClientRect();
+			const px = box.left + box.width * 0.3;
+			const py = box.top + box.height * 0.6;
+			const before = img.getBoundingClientRect();
+			const fx = (px - before.left) / before.width;
+			const fy = (py - before.top) / before.height;
+			const wheel = (): boolean =>
+				lb.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: px, clientY: py, bubbles: true, cancelable: true }));
+			wheel();
+			wheel();
+			await tick();
+			await tick();
+			expect(lb.querySelector('.lb-pct')?.textContent).toBe('351%');
+			const after = img.getBoundingClientRect();
+			expect(Math.abs(after.left + fx * after.width - px)).toBeLessThan(2);
+			expect(Math.abs(after.top + fy * after.height - py)).toBeLessThan(2);
+		} finally {
+			void unmount(app);
+		}
 	});
 });

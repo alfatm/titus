@@ -4,7 +4,9 @@
 	topbar's ⋯, with the open threads and the resolved ones in two tabs, each counted. Each thread stands where it is now,
 	in the page's order: the page's own first, then by block, and those whose block or text was deleted last, under *The
 	text was deleted*, where they can still be read and answered. Above each thread a button says where it stands and
-	leads there; a thread whose place is gone shows its quote instead. A thread shows as it does everywhere
+	leads there; a thread whose place is gone shows its quote instead. A thread on selected words is named by the words
+	its mark covers now, resolved or not (offidia reads them off the marks), and by its quote while no mark is left;
+	when the two differ, the quote stands under it, faint, after *was*. A thread shows as it does everywhere
 	(`CommentThread.svelte`), without its own quote; a resolve or a reopen moves it to the other tab and leaves the panel
 	open. Without writes (a page in the trash) the threads are read only. Opened at a thread (the Inbox leads to a
 	resolved one, or one whose text was deleted, here), it shows that thread's tab, the thread in view and flashed.
@@ -29,6 +31,7 @@
 	import type { PageModel } from '#lib/editor/model/page';
 	import type { BlockView } from '#lib/editor/model/schema';
 	import type { MentionPage } from '#lib/editor/page-ops';
+	import { htmlToText } from '#lib/editor/model/sanitize';
 	import { FLASH_KEYFRAMES, FLASH_MS } from '#lib/editor/reveal';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 
@@ -124,7 +127,41 @@
 		});
 	});
 
+	/** `text` as a thread keeps its quote (`folded_quote` on the server): every run of whitespace and control characters
+	 * one space, the first 120 characters. Two texts that read alike here are the same words: a long selection, or one
+	 * with a line break in it, has not changed because its quote is shorter. */
+	function asQuote(text: string): string {
+		const folded = text.replace(/\u200b/g, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+		return [...folded].slice(0, 120).join('').trimEnd();
+	}
+
+	/** The words each thread's marks cover now, by thread, read off the stored text of the first block (or a cell of its
+	 * table) that holds a mark of it, as `placeThreads` places it; a mark split in pieces reads as its pieces joined. */
+	function markedWords(views: readonly BlockView[]): Map<string, string> {
+		const out = new Map<string, string>();
+		const read = (html: string): void => {
+			if (!html.includes('data-comment')) return;
+			const box = document.createElement('template');
+			box.innerHTML = html;
+			const here = new Map<string, string>();
+			for (const mark of box.content.querySelectorAll<HTMLElement>('span[data-comment]')) {
+				const thread = mark.dataset.comment ?? '';
+				// a piece inside another piece of the same mark is read with it
+				const outer = mark.parentElement?.closest(`span[data-comment="${CSS.escape(thread)}"]`) ?? null;
+				if (outer !== null) continue;
+				here.set(thread, (here.get(thread) ?? '') + htmlToText(mark.innerHTML));
+			}
+			for (const [thread, words] of here) if (!out.has(thread)) out.set(thread, words);
+		};
+		for (const view of views) {
+			read(view.html ?? '');
+			for (const row of view.table?.rows ?? []) for (const cell of row.cells) read(cell.html);
+		}
+		return out;
+	}
+
 	const placed = $derived(placeThreads(blocks, threads));
+	const marked = $derived(markedWords(blocks));
 	const byBlock = $derived(new Map(blocks.map((block) => [block.id, block])));
 	const openPlaced = $derived(placed.filter((one) => one.thread.resolved === null));
 	const resolvedPlaced = $derived(placed.filter((one) => one.thread.resolved !== null));
@@ -193,9 +230,14 @@
 				{@const view = byBlock.get(at.blockId)}
 				<MessageSquare size={14} /><span>{view === undefined ? '' : blockLabel(view, pages)}</span>
 			{:else}
-				<Highlighter size={14} /><span>“{quote}”</span>
+				{@const words = (marked.get(entry.thread.id) ?? '').trim()}
+				<Highlighter size={14} /><span>“{words === '' ? quote : words}”</span>
 			{/if}
 		</button>
+		{#if at.kind === 'block' && quote !== null}
+			{@const words = (marked.get(entry.thread.id) ?? '').trim()}
+			{#if words !== '' && asQuote(words) !== asQuote(quote)}<p class="cm-was">{m.comments_quote_was({ quote })}</p>{/if}
+		{/if}
 	{/if}
 {/snippet}
 
@@ -382,6 +424,16 @@
 		border-left: 3px solid rgba(255, 196, 0, 0.85);
 		color: var(--muted);
 		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	/* The words a thread was made on, under the words its mark covers now. */
+	.cm-was {
+		margin: -2px 0 6px;
+		color: var(--faint);
+		font-size: 12px;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;

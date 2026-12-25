@@ -866,7 +866,7 @@ describe('icon', () => {
 		const crabs = (n: number): string => '🦀'.repeat(n); // 4 bytes each
 		expect(model.setIcon(crabs(16))).toBe(true); // exactly 64 bytes
 		expect(model.icon()).toBe(crabs(16));
-		model.setIcon('old');
+		model.setIcon('🌳');
 		let updates = 0;
 		doc.on('update', () => {
 			updates++;
@@ -874,7 +874,7 @@ describe('icon', () => {
 		expect(model.setIcon(crabs(17))).toBe(false); // 68 bytes
 		expect(model.setIcon(crabs(16) + 'a')).toBe(false); // 65 bytes: one past the limit
 		expect(updates).toBe(0);
-		expect(model.icon()).toBe('old');
+		expect(model.icon()).toBe('🌳');
 	});
 
 	it('refuses an icon holding a control character, which the tree\'s copy would drop', () => {

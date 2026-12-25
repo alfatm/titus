@@ -6,11 +6,14 @@
 
 import type { BlockSelection } from './block-select.svelte';
 
-/** What the band and the text drag read from the editor: the selection, and the rows' box (`.blocks`),
- * read at every move. */
+/** What the band and the text drag read from the editor: the selection, the rows' box (`.blocks`), read at
+ * every move, and the gutter's hide, called once as the drag begins — the gutter then stands nowhere until the
+ * pointer next moves with no button down, never back on the row the drag began on (offidia's `hideGutter`,
+ * select-blocks.js:334 and :413). */
 export interface DragHooks {
 	selection: BlockSelection;
 	blocks: () => HTMLElement | null;
+	hideGutter: () => void;
 }
 
 /** The scroller a drag autoscrolls (offidia's `ui.scroller`): the nearest ancestor that scrolls in y,
@@ -137,8 +140,9 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 			box.style.width = `${Math.abs(x - x0)}px`;
 			box.style.height = `${Math.max(0, vb - vt)}px`;
 		}
-		// none met: `select` clears the standing selection, as offidia's no-row branch does (:420)
-		selection.select(rows === null ? [] : rowsInSpan(rows, top, bottom), { keepFocus: true });
+		// none met: `select` clears the standing selection, as offidia's no-row branch does (:420); the page follows the
+		// pointer by the band's own autoscroll alone (:402)
+		selection.select(rows === null ? [] : rowsInSpan(rows, top, bottom), { keepFocus: true, scroll: false });
 		autoScrollAt(y, update, scroller);
 	};
 
@@ -151,6 +155,7 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 			box.className = 'rubber';
 			document.body.append(box);
 			document.body.classList.add('sel-dragging');
+			hooks.hideGutter();
 		}
 		update();
 	};
@@ -214,6 +219,7 @@ export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): 
 			if (row === null || row.dataset.id === id) return;
 			active = true;
 			document.body.classList.add('sel-dragging');
+			hooks.hideGutter();
 		}
 		if (row === null) return;
 		if (row.dataset.id === id) {
@@ -221,7 +227,9 @@ export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): 
 			selection.clear();
 			return;
 		}
-		selection.range(id, row.dataset.id ?? '');
+		// the focus stays where the press put it and the page does not jump to the focus row on every move
+		// (offidia's `keepFocus: true, scroll: false`, :318); the release hands the sink the focus
+		selection.range(id, row.dataset.id ?? '', { keepFocus: true, scroll: false });
 		document.getSelection()?.removeAllRanges();
 	};
 
