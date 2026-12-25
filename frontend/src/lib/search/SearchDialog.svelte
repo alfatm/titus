@@ -9,6 +9,11 @@
 	A hit naming a block asks for the jump to it (offidia's
 	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out.
 
+	Tags (D-047, offidia's search.js:17-32): `#name`, `#"two words"` and `-#name` in the query are taken out of its words
+	and sent as the tags a page must wear or must not; a `#` with no name yet narrows nothing, and more than ten of a kind
+	says so under the field. The *Tags* button in the bar lists the workspace's tags, asked when the dialog opens, and a
+	pick puts its token in the query. A hit shows up to four of its page's tags.
+
 	A third scope, *In current page* — offered only while a page is open — searches the open
 	document's own blocks in the browser (offidia's in-page hits, search.js:174-179): every word
 	in one block, the block's snippet as the row, and the row asks for the jump to its block on
@@ -35,6 +40,8 @@
 	import { RpcError } from '#lib/api/generated';
 	import type { PageDateField, PageSearchSort } from '#lib/api/generated';
 	import { requestBlockJump } from '#lib/editor/block-jump.svelte';
+	import TagPill from '#lib/editor/TagPill.svelte';
+	import { wornTags } from '#lib/editor/model/tag';
 	import { datesInWords } from '#lib/editor/date-text';
 	import { openDocument } from '#lib/collab/open-document.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -46,6 +53,8 @@
 	import type { DateRange, SearchFilters, SearchScope } from './filters';
 	import AuthorPicker from './AuthorPicker.svelte';
 	import PlacePicker from './PlacePicker.svelte';
+	import TagPicker from './TagPicker.svelte';
+	import { tagQuery, toggleTag } from './tag-query';
 	import { inPageHits } from './in-page';
 	import { emptyQueryRows, moreCount, resultRows, SEARCH_DEBOUNCE_MS, SEARCH_LIMIT, stepActive } from './search';
 	import type { ResultRow } from './search';
@@ -60,12 +69,12 @@
 	let filters = $state<SearchFilters>({ ...NO_FILTERS });
 	let stamp = $state(Date.now());
 
-	// Every open starts clean, offidia's fresh `openSearch`: a blank field, the whole list, and
-	// every control back at its first option (offidia builds a new `st` each open).
+	// Every open starts clean, offidia's fresh `openSearch`: the field as the opener asked (blank, or a
+	// tag's `#tag `), and every control back at its first option (offidia builds a new `st` each open).
 	$effect(() => {
 		if (searchDialog.open) {
-			query = '';
-			debounced = '';
+			query = searchDialog.init;
+			debounced = searchDialog.init;
 			active = 0;
 			filters = { ...NO_FILTERS };
 			stamp = Date.now();
@@ -101,6 +110,14 @@
 		placeholderData: keepPreviousData,
 		staleTime: 0
 	}));
+	// The workspace's tags (D-047), asked again at every open, never while the member types in a page.
+	const tagList = createQuery(() => ({
+		...api.pagesservice.tags.queryOptions(),
+		enabled: searchDialog.open,
+		staleTime: 0
+	}));
+	const workspaceTags = $derived(wornTags(tagList.data ?? []));
+
 	// The member's Recent pages (D-015, at most the server's default 30): a convenience — while it
 	// is out or has failed, the empty query just shows the listing, with no head and no error line.
 	const recent = createQuery(() => ({
@@ -109,7 +126,12 @@
 		staleTime: 0
 	}));
 
-	const empty = $derived(debounced.trim() === '');
+	// A query of tags alone is no empty query: it narrows the listing. In the page, tokens are plain words.
+	const empty = $derived.by(() => {
+		if (filters.scope === 'page') return debounced.trim() === '';
+		const split = tagQuery(debounced);
+		return split.rest === '' && split.tags.length === 0;
+	});
 	// The Recent pages' ids, in the server's order: the location list ranks them right after the
 	// chosen page (offidia's `recent`, search.js:122).
 	const recentIds = $derived((recent.data ?? []).map((one) => one.page.id));
@@ -137,7 +159,8 @@
 			snippet: null,
 			blockId: one.blockId,
 			editedAt: null,
-			createdAt: ''
+			createdAt: '',
+			tags: []
 		}))
 	);
 	const rows: ResultRow[] = $derived(
@@ -159,6 +182,9 @@
 
 	const tooLong = $derived(
 		search.isError && search.error instanceof RpcError && search.error.is('query_too_long')
+	);
+	const tooManyTags = $derived(
+		search.isError && search.error instanceof RpcError && search.error.is('too_many_tags')
 	);
 	const counts = $derived(
 		pageModel !== null
@@ -218,6 +244,11 @@
 		stamp = Date.now();
 	}
 
+	/** A tag picked in the *Tags* list: its token in the query, or out of it (offidia's `openTagPick`). */
+	function pickTag(name: string): void {
+		query = toggleTag(query, name);
+	}
+
 	function toggleAuthor(id: string): void {
 		const has = filters.createdBy.includes(id);
 		const createdBy = has
@@ -274,7 +305,11 @@
 			type="text"
 			spellcheck="false"
 			maxlength="200"
-			placeholder={filters.scope === 'page' ? m.search_in_page() : m.search_placeholder()}
+			placeholder={filters.scope === 'page'
+				? m.search_in_page()
+				: workspaceTags.length > 0
+					? m.search_placeholder_tags()
+					: m.search_placeholder()}
 			role="combobox"
 			aria-expanded="true"
 			aria-controls="search-results"
@@ -315,6 +350,9 @@
 					onToggle={toggleAuthor}
 					onClosed={() => input?.focus()}
 				/>
+				{#if workspaceTags.length > 0}
+					<TagPicker tags={workspaceTags} {query} onPick={pickTag} onClosed={() => input?.focus()} />
+				{/if}
 				<select
 					class:on={filters.range !== ''}
 					title={m.search_date()}
@@ -427,6 +465,11 @@
 								{/each}
 							</small>
 						{/if}
+						{#if row.tags.length > 0}
+							<span class="rtags" data-row-tags>
+								{#each row.tags as name (name)}<TagPill {name} small />{/each}
+							</span>
+						{/if}
 					</div>
 					{#if moment !== null}
 						<!-- The row's date at its end (offidia's `rd`): what the sort or the window
@@ -439,6 +482,8 @@
 		</div>
 		{#if tooLong}
 			<div class="msg">{m.search_too_long()}</div>
+		{:else if tooManyTags}
+			<div class="msg">{m.search_too_many_tags()}</div>
 		{:else if search.isError}
 			<div class="msg">{m.search_failed()}</div>
 		{:else if filters.scope === 'page' && empty}
@@ -452,6 +497,14 @@
 </Dialog>
 
 <style>
+	/* offidia's `.search .res .rtags` (page-tags.css:17): the hit's tags in a row under its text. */
+	.rtags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 3px;
+		margin-top: 3px;
+	}
+
 	/* The direction button wears the bar's own control (popups.css:464 — the same height, border
 	   and radius the selects and day fields make); `.on` brings the accent popups.css gives every
 	   moved control in the bar. */

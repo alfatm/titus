@@ -13,7 +13,7 @@
 // too (its TeX annotation is what a paste reads back), and nothing when it is empty. An export writes a Mermaid diagram as
 // its picture (D-048), the clipboard its code. The page's font and small text
 // (D-039) ride the document's body, or each page's article, as `data-font` and `data-small`; its cover stands above its
-// title, a picture one only where it shows.
+// title, a picture one only where it shows; its tags (D-047) stand in one line under the title.
 
 import { COVER_POS_DEFAULT, coverBackground } from '../cover';
 import type { MentionPage } from '../page-ops';
@@ -24,6 +24,7 @@ import { relinkHtml } from './export-links';
 import type { PageTitleOf } from './markdown';
 import type { PageLook } from './page';
 import { htmlToText } from './sanitize';
+import { tagColor } from './tag';
 import { assetIdOf, webSrc } from '../media/src';
 import { texMarkup, texOf } from '../tex';
 import { dateWhole } from '../date-words';
@@ -379,6 +380,13 @@ export function coverHtml(look: PageLook, links?: ExportLinks): string {
 	return `<figure class="cover"><img src="${escHtml(url)}" alt="" style="object-position:center ${pos}%"></figure>`;
 }
 
+/** A page's tags as the export draws them under the title (D-047): one line of pills, each in its tag's colour, the
+ * names escaped; nothing for none. */
+export function tagsHtml(tags: readonly string[]): string {
+	if (tags.length === 0) return '';
+	return `<p class="tags">${tags.map((name) => `<span data-color="${tagColor(name)}_bg">${escHtml(name)}</span>`).join(' ')}</p>`;
+}
+
 /** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, a
  * picture no wider than the text, the monospace of the code, the table's rules, the colours of `COLOR_STYLE`; printed,
  * the full sheet, each page after the first on a new one, and long lines broken, since what passes a sheet's edge is
@@ -396,13 +404,14 @@ export const EXPORT_STYLE =
 	`.cover{margin:0 0 24px;height:200px;overflow:hidden;background-size:cover;` +
 	`-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
 	`.cover img{display:block;width:100%;height:100%;max-width:none;object-fit:cover}` +
+	`.tags{margin:-.4em 0 1.2em;font-size:14px}.tags span{border-radius:3px;padding:0 6px}` +
 	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
 	`article+article{break-before:page}.cover{height:180px;margin-bottom:12px}}`;
 
 /** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in
  * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks; the page's font and small text on `<body>`, its cover
- * above the `<h1>`. */
+ * above the `<h1>`, its tags under it. */
 export function pageToHtml(
 	title: string,
 	blocks: readonly BlockView[],
@@ -411,12 +420,13 @@ export function pageToHtml(
 	lang: string,
 	links?: ExportLinks,
 	trail: readonly MentionPage[] = [],
-	look: PageLook = {}
+	look: PageLook = {},
+	tags: readonly string[] = []
 ): string {
 	const head = escHtml(title === '' ? untitled : title);
 	return (
 		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8"><title>${head}</title>` +
 		`<style>${EXPORT_STYLE}</style>` +
-		`</head><body${lookAttrs(look)}>${coverHtml(look, links)}<h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
+		`</head><body${lookAttrs(look)}>${coverHtml(look, links)}<h1>${head}</h1>${tagsHtml(tags)}${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
 	);
 }

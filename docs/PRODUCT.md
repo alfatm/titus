@@ -38,6 +38,7 @@ Where two of them disagree, the earlier one wins.
 | an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036), reminders set on a date in the text, told on time, and those still to come (D-045) | |
 | *Tasks* in the sidebar: every to-do of the workspace in one list, whose it is and by when, ticked from there (D-046) | |
 | a page's look: its font, small text, full width and cover, and a lock against accidental edits (D-039) | |
+| a page's tags: pills under its title, picked from the workspace's or made, and the search narrowed by them (D-047) | |
 | English and Russian | the other languages of offidia |
 
 Not carried over from offidia at all, because the server replaces them: saving into the HTML file, WebDAV, Dropbox

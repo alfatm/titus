@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { workspaceLinks } from '#lib/editor/model/export-links';
 import { EXPORT_STYLE } from '#lib/editor/model/html';
+import { tagColor } from '#lib/editor/model/tag';
 import type { MentionPage } from '#lib/editor/page-ops';
 import { printDocument } from './print';
 import type { ReadPage } from './read-page.svelte';
@@ -70,6 +71,17 @@ describe('the print', () => {
 		];
 		const doc = printDocument(pages, 'Untitled', () => null, () => [], 'en', workspaceLinks(ORIGIN, 'Picture', true));
 		expect(doc).toContain(`<article id="x-${A}" data-font="mono" data-small><h1>First</h1></article>`);
+		expect(doc).toContain(`<article id="x-${B}"><h1>Second</h1></article>`);
+	});
+
+	it("each page's tags stand in its article under its title", () => {
+		// Catches: the tags left out of the print, drawn before the title, or one page's tags drawn on another.
+		const pages: ReadPage[] = [
+			{ id: A, title: 'First', blocks: [], tags: ['Work'] },
+			{ id: B, title: 'Second', blocks: [] }
+		];
+		const doc = printDocument(pages, 'Untitled', () => null, () => [], 'en', workspaceLinks(ORIGIN, 'Picture', true));
+		expect(doc).toContain(`<h1>First</h1><p class="tags"><span data-color="${tagColor('Work')}_bg">Work</span></p></article>`);
 		expect(doc).toContain(`<article id="x-${B}"><h1>Second</h1></article>`);
 	});
 

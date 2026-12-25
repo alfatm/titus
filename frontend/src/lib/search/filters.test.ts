@@ -18,6 +18,24 @@ const DAY_MS = 86_400_000;
 const moved = (over: Partial<SearchFilters>): SearchFilters => ({ ...NO_FILTERS, ...over });
 
 describe('searchInput', () => {
+	it("takes the query's tags out of its words: worn ones as `tags`, `-#` ones as `without_tags`, each tag once", () => {
+		// Mutation caught: the tokens left among the words (the server would look for `#work` in the text); `-#` read as
+		// a tag to wear; one tag sent twice in two cases; a `#` with no name sent as a tag; empty lists sent.
+		expect(searchInput('#Work plan -#done #work #"two words" #', NO_FILTERS, NOW)).toEqual({
+			query: 'plan',
+			limit: 50,
+			tags: ['Work', 'two words'],
+			without_tags: ['done']
+		});
+		expect(searchInput('# plan', NO_FILTERS, NOW)).toEqual({ query: 'plan', limit: 50 });
+	});
+
+	it('sends more than ten tags of a kind as they are, for the server to refuse by name', () => {
+		// Mutation caught: the eleventh tag dropped in the browser, the search then narrowed by ten tags without a word.
+		const many = Array.from({ length: 11 }, (_one, i) => `#t${i}`).join(' ');
+		expect(searchInput(many, NO_FILTERS, NOW).tags).toHaveLength(11);
+	});
+
 	it('sends only the trimmed query and the limit while every control rests', () => {
 		// Mutation caught: the defaults sent — a `titles_only: false`, a `sort: 'relevance'`, an
 		// empty `since` — fields the server would read as filters nobody set.

@@ -292,14 +292,14 @@ sections 1.1 to 1.11 unless noted.
 | Image icons | view-page-look.js:54-97, emoji.js | Upload (square-cropped, 280 px) or URL as a page icon. | uploads, and the document's icon would need to hold an asset reference | missing | yes |
 | Custom emoji | emoji-custom.js (whole, 67) | Upload an image under `:name:`; appears in the picker and `:name:` autocomplete; rename, delete. | yes: workspace-level list + uploads | missing [unlisted] | yes |
 | Document icon and name | ui-more-menu.js:128-134, view-page-look.js:98-113 | Notebook name and icon in the sidebar; icon is the tab icon of icon-less pages. | yes: a workspace setting | missing (fixed "Workspace" label) | yes |
-| Page tags | page-tags.js (whole, 144) | Tags under the title (50 per page, hierarchical `a/b`, case-insensitive merge), coloured pills, add/remove, "find pages with this tag". | cross-page: tag index | partial: the server keeps the tags and the index of them, and searches by them (D-047); the screen missing | yes |
+| Page tags | page-tags.js (whole, 144) | Tags under the title (50 per page, hierarchical `a/b`, case-insensitive merge), coloured pills, add/remove, "find pages with this tag". | cross-page: tag index | done: the server keeps the tags and searches by them; the row under the title, its picker and the search's `#tag` (D-047) | yes |
 
 ## 15. Search and library (380 lines)
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Search dialog | search.js (whole, 269) | Ctrl+P / Ctrl+K: all words must match titles, text, comments and database values; scope (title+content, title only, current page), location (under a page), type (pages, databases, rows), date (last edited or created, ranges), sort (best match, last edited, created, name), `#tag` / `-#tag` filters; recent pages when empty; highlighted matches. | yes: full-text index of all pages (Postgres) | missing [v1: "search over titles and text"] | yes |
-| Find in current page | search.js (scope option) | Restrict to the open page. | none | missing [v1] | yes |
+| Search dialog | search.js (whole, 269) | Ctrl+P / Ctrl+K: all words must match titles, text, comments and database values; scope (title+content, title only, current page), location (under a page), type (pages, databases, rows), date (last edited or created, ranges), sort (best match, last edited, created, name), `#tag` / `-#tag` filters; recent pages when empty; highlighted matches. | yes: full-text index of all pages (Postgres) | present, but for comments and databases (D-018, D-047) | yes |
+| Find in current page | search.js (scope option) | Restrict to the open page. | none | present | yes |
 | Library | library.js (whole, 80) | Full lists of favourites, recent and all pages, searchable and sortable; re-add sections hidden from the sidebar. | cross-page (recent = per member) | missing [unlisted] | yes |
 
 ## 16. Export (`export.js` 491, `zip.js` 109, `ui-more-menu.js` 166)
