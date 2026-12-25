@@ -1677,7 +1677,7 @@ export function createTasksServiceOperations(client: RpcClient) {
     /** The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 500: `limit_out_of_range`. */
     list: (input: TasksListInput, options?: RpcCallOptions): globalThis.Promise<TaskList> =>
       client.call<TaskList>('/v1/api/tasks', input, options),
-    /** Tick a to-do or untick it, as one edit of its page by the caller, which the page's history, undo and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`. */
+    /** Tick a to-do or untick it, as one edit of its page by the caller, which the page's history and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`. */
     setDone: (input: TaskDoneSetInput, options?: RpcCallOptions): globalThis.Promise<TaskDone> =>
       client.call<TaskDone>('/v1/api/tasks/done/set', input, options),
   }

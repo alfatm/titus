@@ -680,7 +680,7 @@ server and loads none of them to draw a list.
 | Ticked ones | the latest edited page first, then by page title and place |
 | Narrowed | to the caller's own, and to a page and the pages under it; 1 to 500 at a time, with how many there are in all |
 | Fresh | as the search index last read the pages, a few seconds behind the typing; a tick from the list shows in the next list at once |
-| A tick from the list | one edit of the page by the member who ticked, in its history, its undo and every open copy of it, as a tick in the page is |
+| A tick from the list | one edit of the page by the member who ticked, in its history and in every open copy of it, as a tick in the page is; Ctrl+Z in the page does not take it back (D-006: undo is of what one did in that editor), a second click in the list does |
 | Refused | a block that is gone or no to-do, a page in the trash, a locked page (D-039): the list is no place to notice a lock from |
 | Already so | answered, nothing written |
 

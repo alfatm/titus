@@ -10,7 +10,7 @@ type TasksService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/tasks")
         @throws(codes: ["not_found", "limit_out_of_range"])
 
-    "Tick a to-do or untick it, as one edit of its page by the caller, which the page's history, undo and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`."
+    "Tick a to-do or untick it, as one edit of its page by the caller, which the page's history and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`."
     setDone(input: TaskDoneSetInput!): TaskDone!
         @mutation
         @rpc(path: "/api/tasks/done/set")
