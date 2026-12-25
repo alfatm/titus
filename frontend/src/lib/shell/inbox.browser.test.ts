@@ -217,6 +217,40 @@ describe('the Inbox', () => {
 		expect(asked().some((path) => path.includes('/read/set'))).toBe(false);
 	});
 
+	it('a middle-button press is the browser\'s, and a press on a narrow window puts the sidebar away', async () => {
+		// Mutations caught: the `button !== 0` check dropped (a middle press, the browser's new tab, also leads this tab
+		// away and closes the list); the narrow window's sidebar left open over the thread the row led to.
+		inboxAnswer = { unread: 1, entries: [entry('u1')] };
+		mountShell();
+		await openList();
+		await expect.poll(() => rows().length).toBe(1);
+		let prevented: boolean | null = null;
+		const watch = (event: Event): void => {
+			prevented = event.defaultPrevented;
+			event.preventDefault(); // the test's frame stays where it is
+		};
+		window.addEventListener('click', watch);
+		rows()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 1 }));
+		window.removeEventListener('click', watch);
+		expect(prevented).toBe(false);
+		expect(goto).not.toHaveBeenCalled();
+		expect(threadJump.pending).toBeNull();
+		await tick();
+		expect(list()).not.toBeNull();
+		inboxPanel.open = false;
+		await expect.poll(() => list()).toBeNull();
+
+		await browserPage.viewport(700, 800);
+		await expect.poll(() => sidebar.narrow).toBe(true);
+		sidebar.setOpen(true);
+		await openList();
+		await expect.poll(() => rows().length).toBe(1);
+		rows()[0].click();
+		await expect.poll(() => list()).toBeNull();
+		expect(goto).toHaveBeenCalledWith('/p/p1');
+		expect(sidebar.open).toBe(false);
+	});
+
 	it('a name in a page leads to its block', async () => {
 		// Mutations caught: the entry read at the press; the jump asked without `told`, so the page never reads it; the
 		// hash left out of `goto`; a comment's words on an entry with no thread.

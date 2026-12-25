@@ -11,6 +11,15 @@ import '../../app.css';
 
 vi.mock('$app/state', () => ({ page: { params: {} } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+// The shell the composition test mounts asks for its lists through the real client over this stub, so no
+// request reaches the dev proxy.
+vi.mock('#lib/api', async () => {
+	const generated = await import('#lib/api/generated');
+	const fetch = async (url: unknown): Promise<Response> => ({
+		ok: true, status: 200, json: async () => ({ data: String(url).endsWith('/pages/inbox') ? { unread: 0, entries: [] } : [] })
+	}) as Response;
+	return { api: generated.createApi(new generated.RpcClient({ fetch })) };
+});
 
 describe('remaining keyboard and caret rows', () => {
 	it('scrolls a code caret near the bottom after Enter', async () => {

@@ -85,6 +85,29 @@ describe('members dialog', () => {
 		await expect.poll(() => dialog() === null).toBe(true);
 	});
 
+	// Mutation this catches: the members query not gated on the dialog (a request sent by every shell, with
+	// nobody looking), or the loading text dropped (an empty dialog while the answer is on its way).
+	it('asks for the members only once opened, and says it is loading while the answer is held', async () => {
+		let answer: (() => void) | undefined;
+		fetchStub.mockImplementation(async (url: string) => {
+			if (url.endsWith('/members/list')) await new Promise<void>((resolve) => { answer = resolve; });
+			return { ok: true, status: 200, json: async () => ({
+				data: url.endsWith('/members/list') ? rows : url.endsWith('/pages/inbox') ? { unread: 0, entries: [] } : []
+			}) };
+		});
+		const asked = (): number => fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/members/list')).length;
+		await expect.poll(() => fetchStub.mock.calls.some(([url]) => String(url).endsWith('/pages/tree'))).toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(asked()).toBe(0);
+		await openFromMenu();
+		await expect.poll(asked).toBe(1);
+		expect(dialog()?.textContent).toContain(m.members_loading());
+		expect(dialog()?.querySelectorAll('li').length).toBe(0);
+		answer?.();
+		await expect.poll(() => dialog()?.querySelectorAll('li').length).toBe(3);
+		expect(dialog()?.textContent).not.toContain(m.members_loading());
+	});
+
 	// Mutation this catches: treating a failed response as an empty successful list.
 	it('shows a failed answer and closes with the button', async () => {
 		fetchStub.mockImplementation(async (url: string) => url.endsWith('/members/list')

@@ -67,6 +67,54 @@ describe('page icon picker', () => {
 		expect(far.querySelector('svg')).not.toBeNull();
 	});
 
+	it('a reopened picker keeps the colour and the recent picks, and the arrows and Enter pick by keys', async () => {
+		// Mutation: the colour read only on the first mount (a reopened picker back on the default); a stored
+		// word that names no colour taken as one; the recent list not stored (a reopened picker without the
+		// *Recent* row); Enter picking the first hit instead of the one the arrows moved to; ArrowDown moving by
+		// one cell instead of a row of nine.
+		localStorage.removeItem('titus:emoji-recent');
+		localStorage.setItem('titus:icon-color', 'nonsense');
+		target = document.createElement('div');
+		document.body.append(target);
+		const first = vi.fn();
+		app = mount(EmojiPicker, { target, props: { icons: true, onPick: first } });
+		await tick();
+		const field = (): HTMLInputElement => target.querySelector('input') as HTMLInputElement;
+		field().value = 'rocket';
+		field().dispatchEvent(new Event('input', { bubbles: true }));
+		flushSync();
+		field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		expect(first).toHaveBeenCalledWith('🚀');
+		(target.querySelectorAll('[role=tab]')[1] as HTMLButtonElement).click();
+		flushSync();
+		expect(target.querySelector('[role=radio][aria-checked=true]')?.getAttribute('aria-label')).toBe('Default');
+		(target.querySelector('[role=radio][aria-label="Blue"]') as HTMLButtonElement).click();
+		flushSync();
+		await unmount(app);
+
+		target.replaceChildren();
+		const second = vi.fn();
+		app = mount(EmojiPicker, { target, props: { icons: true, onPick: second } });
+		await tick();
+		expect(target.querySelector('[data-cat="recent"]')).not.toBeNull();
+		expect(target.querySelector('[data-cat="recent"] + .emoji-grid button')?.textContent?.trim()).toBe('🚀');
+		(target.querySelectorAll('[role=tab]')[1] as HTMLButtonElement).click();
+		flushSync();
+		expect(target.querySelector('[role=radio][aria-checked=true]')?.getAttribute('aria-label')).toBe('Blue');
+		const cells = (): HTMLButtonElement[] => [...target.querySelectorAll<HTMLButtonElement>('.ep-scroll button[data-icon]')];
+		await expect.poll(() => cells().length).toBeGreaterThan(10);
+		const press = (key: string): void => {
+			field().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+			flushSync();
+		};
+		press('ArrowRight');
+		press('ArrowDown');
+		expect(cells()[10].classList.contains('active')).toBe(true);
+		press('Enter');
+		expect(second).toHaveBeenCalledWith(`icon:${cells()[10].dataset.icon}:blue`);
+		localStorage.removeItem('titus:emoji-recent');
+	});
+
 	it('keeps the emoji-only picker free of tabs', async () => {
 		// Mutation: show tabs without the icons prop.
 		target = document.createElement('div');

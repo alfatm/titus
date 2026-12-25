@@ -707,9 +707,8 @@ export class PageModel {
 	 * deleted after the text that now stands there — never anyone else's, so no character comes back twice, and a copy
 	 * that loses again is re-added again by the same tab. Where several wrote into the lost text, a tag comes back only
 	 * from the tab that typed it whole (`ownMarkup`): the words lose a formatting, never a letter. Which cell texts can
-	 * lose is not written anywhere (a crossing
-	 * text and one made with its row look alike), so every changed cell text is watched, and for as long as it stands:
-	 * a peer offline since before the making can send its own at any time.
+	 * lose is not written anywhere (a crossing text and one made with its row look alike), so every changed cell text is
+	 * watched, and for as long as it stands: a peer offline since before the making can send its own at any time.
 	 */
 	private repairCrossings(tr: Y.Transaction): void {
 		if (tr.local) {

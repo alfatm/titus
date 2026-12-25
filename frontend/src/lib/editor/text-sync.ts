@@ -1,8 +1,7 @@
 // The typing path of one text editable, moved out of `Block.svelte` so a block and a table cell store typing the
 // same way: the caret taken on `beforeinput`, the editable read and written on every `input`, the sanitiser's
 // strips re-synced out of the DOM, a change from elsewhere shown with the caret after the same character (or the same
-// words selected), and the
-// editable's own write never rewriting its DOM. Which text it reads and writes is a `TextTarget`.
+// words selected), and the editable's own write never rewriting its DOM. Which text it reads and writes is a `TextTarget`.
 //
 // While an IME composition is open the DOM is the IME's: a change from elsewhere is stored as ever but not drawn
 // until the composition ends, since redrawing loses the composition's node and the IME may put its word in twice.
@@ -423,8 +422,8 @@ export class TextSync {
 	}
 
 	/** Replace the editable's content from the model. A caret inside is restored after the same character it was after
-	 * (clamped to the new text), and a selection with an end inside over the same words, mapped as `mapCaret` says. Mid-composition a change it can
-	 * follow is held back instead (`holdBack`). */
+	 * (clamped to the new text), and a selection with an end inside over the same words, mapped as `mapCaret` says.
+	 * Mid-composition a change it can follow is held back instead (`holdBack`). */
 	sync(node: HTMLElement): void {
 		const v = this.target.shown();
 		if (v === undefined) return; // removed: the list takes the row away

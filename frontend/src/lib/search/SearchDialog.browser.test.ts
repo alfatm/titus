@@ -248,9 +248,9 @@ describe('the search dialog', () => {
 		app = mount(SearchDialogProbe, { target: document.body, props: { client: testQueryClient() } });
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
 		closeSearch();
-		if (app !== null) void unmount(app);
+		if (app !== null) await unmount(app);
 		app = null;
 	});
 

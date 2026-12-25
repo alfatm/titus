@@ -17,6 +17,8 @@ import { api } from '#lib/api';
 import { RpcClient, RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { focusAt } from '#lib/editor/editor-test-utils';
+import { emojiFavicon } from '#lib/ui/favicon';
+import { ICON_HEX } from '#lib/ui/page-icon';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { isSection } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
@@ -108,6 +110,8 @@ function mountView(
 	options: {
 		roomText?: string;
 		roomTitle?: string;
+		/** The page's icon, as the room holds it. */
+		roomIcon?: string;
 		roomBlocks?: Array<{ id: string; text: string }>;
 		/** The address's hash; a reader of reactive state stands for an address that changes. */
 		hash?: string | (() => string);
@@ -121,6 +125,7 @@ function mountView(
 	room.transact(() => {
 		if (options.roomText !== undefined) room.getText('t').insert(0, options.roomText);
 		if (options.roomTitle !== undefined) room.getText('title').insert(0, options.roomTitle);
+		if (options.roomIcon !== undefined) room.getMap('page').set('icon', options.roomIcon);
 		if (options.roomBlocks !== undefined) {
 			const map = room.getMap('blocks');
 			options.roomBlocks.forEach((one, i) => {
@@ -965,6 +970,110 @@ describe('the open page', () => {
 		expect(v.announced()).toContain(m.page_status_gone());
 		expect(v.title()?.textContent).toBe('Room title typed'); // the editor as it was
 		expect(v.title()?.getAttribute('contenteditable')).toBe('plaintext-only'); // still editable
+	});
+
+	it('Restore stands disabled while its call is on its way, so a second click sends nothing', async () => {
+		// Mutation caught: `disabled={restoring}` dropped and the `restoring` guard in `restoreNow` gone with it
+		// (a double click sends two restores, and the second one's answer reconnects a second time).
+		const sent: Array<{ id: string }> = [];
+		let answer: (() => void) | undefined;
+		const v = mountView({
+			check: async () => 'gone',
+			trashed: trashedDeps(async (input) => {
+				sent.push(input);
+				await new Promise<void>((resolve) => { answer = resolve; });
+				return pageRow('Restored page');
+			})
+		});
+		v.last().serverClose(1006);
+		await expect.poll(() => bannerOf(v)?.querySelector('button'), { timeout: 5000 }).not.toBeNull();
+		const button = bannerOf(v)?.querySelector<HTMLButtonElement>('button');
+		button?.click();
+		await tick();
+		expect(button?.disabled).toBe(true);
+		button?.click();
+		button?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(sent).toEqual([{ id: 'abc-123' }]);
+		answer?.();
+		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2);
+		expect(sent).toHaveLength(1);
+	});
+
+	it('gone mid-edit with the read failing: the banner keeps the way back, and the page is probed once', async () => {
+		// Mutations caught: the banner's gate narrowed to `probeState === 'trashed'` (a failed read takes the
+		// way back down, though the page may well stand in the trash); the probe run again as the member goes
+		// on typing under the banner (a `get` per render instead of one per `gone` stop).
+		let probes = 0;
+		const v = mountView({
+			roomTitle: 'Room title',
+			trashed: {
+				get: async () => {
+					probes += 1;
+					throw new Error('the api is down');
+				}
+			}
+		});
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		socket.serverClose(4404);
+		await expect.poll(() => bannerOf(v)?.querySelector('button'), { timeout: 5000 }).not.toBeNull();
+		expect(v.announced()).toContain(m.page_in_trash_editing());
+		const title = v.title() as HTMLElement;
+		title.focus();
+		const range = document.createRange();
+		range.selectNodeContents(title);
+		range.collapse(false);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		document.execCommand('insertText', false, ' more');
+		await tick();
+		document.execCommand('insertText', false, ' words');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(v.title()?.textContent).toBe('Room title more words');
+		expect(probes).toBe(1);
+		expect(bannerOf(v)).not.toBeNull();
+	});
+
+	it('the tab icon is the emoji at once, a named icon once drawn, and none for a name the set lacks', async () => {
+		// Mutation caught: the `<link rel="icon">` never set (the tab keeps the app's icon on every page); a
+		// named icon handed to `emojiFavicon` (an empty href, a broken tab icon); an unknown name drawn as a
+		// blank icon instead of leaving the default.
+		// The page's own link: the test runner's frame wears an icon link of its own, a plain path.
+		const iconHref = (): string | null =>
+			[...document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')]
+				.map((link) => link.getAttribute('href') ?? '')
+				.find((href) => href.startsWith('data:')) ?? null;
+		async function opened(icon: string): Promise<View> {
+			const v = mountView({ roomTitle: 'Iconned', roomIcon: icon });
+			const socket = v.last();
+			socket.serverOpen();
+			v.handshake(socket);
+			await expect.poll(() => v.title() !== null).toBe(true);
+			return v;
+		}
+		async function close(v: View): Promise<void> {
+			open.splice(open.indexOf(v), 1);
+			await unmount(v.app);
+			v.container.remove();
+		}
+		const emoji = await opened('🚀');
+		await expect.poll(iconHref).toBe(emojiFavicon('🚀'));
+		await close(emoji);
+		expect(iconHref()).toBeNull();
+
+		const named = await opened('icon:rocket:red');
+		await expect.poll(iconHref, { timeout: 5000 }).not.toBeNull();
+		const href = decodeURIComponent(iconHref() ?? '');
+		expect(href.startsWith('data:image/svg+xml,<svg')).toBe(true);
+		expect(href).toContain(ICON_HEX.red[0]);
+		await close(named);
+
+		const unknown = await opened('icon:no-such-icon-anywhere');
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(iconHref()).toBeNull();
+		await close(unknown);
 	});
 
 	it('a failed restore leaves the banner standing and opens no socket', async () => {

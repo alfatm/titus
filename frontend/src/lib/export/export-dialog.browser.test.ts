@@ -8,7 +8,9 @@ import { page as browserPage } from 'vitest/browser';
 import { createRawSnippet, mount, unmount } from 'svelte';
 import { setQueryClientContext } from '@tanstack/svelte-query';
 import type { Component } from 'svelte';
+import type { QueryClient } from '@tanstack/svelte-query';
 import * as Y from 'yjs';
+import { api } from '#lib/api';
 import type { Page, PageVersions } from '#lib/api/generated';
 import { openDocument } from '#lib/collab/open-document.svelte';
 import { uploads } from '#lib/editor/media/uploads.svelte';
@@ -111,10 +113,14 @@ const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
 
 let app: ReturnType<typeof mount> | null = null;
 let container: HTMLElement | null = null;
+/** The shell's query client, for a test that has the tree answer again. */
+let shellClient: QueryClient | null = null;
 
 function mountShell(): void {
+	shellClient = testQueryClient();
+	const client = shellClient;
 	const frame = ((anchor: unknown) => {
-		setQueryClientContext(testQueryClient());
+		setQueryClientContext(client);
 		provideMember(() => undefined);
 		const render = Shell as unknown as (anchor: unknown, props: Record<string, unknown>) => void;
 		render(anchor, { children: createRawSnippet(() => ({ render: () => '<div></div>' })) });
@@ -435,6 +441,127 @@ describe('Export… in the tree', () => {
 		expect(dialog()!.textContent).not.toContain(m.export_failed_files({ names: 'cat.png (Plan)' }));
 		expect(downloadStub).not.toHaveBeenCalled();
 		waiting.mockRestore();
+	});
+
+	it('a run that ends short says why: too many pages, too many bytes, the page gone, or a throw', async () => {
+		// Catches: the `too-many`, `too-large` and `gone` branches drawn with another outcome's words (or none), so the
+		// member cannot tell what to change; a thrown run leaving the dialog running or wordless.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const standing = fetchStub.getMockImplementation()!;
+		/** What the run's fresh read of the tree answers; the dialog's own cached answer stays `TREE`. */
+		let runTree: () => Page[] = () => TREE;
+		let treeReads = 0;
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			if (!String(url).endsWith('/api/pages/tree')) return standing(url, init);
+			treeReads += 1;
+			if (treeReads === 1) return envelope({ data: TREE });
+			return envelope({ data: runTree() });
+		});
+		const alert = (): string => dialog()?.querySelector('[role="alert"]')?.textContent?.trim() ?? '';
+		const retry = async (expected: string): Promise<void> => {
+			(button(m.export_retry()) ?? button(m.export_run()))!.click();
+			await expect.poll(alert).toBe(expected);
+			expect(button(m.export_retry())?.disabled).toBe(false);
+		};
+		mountShell();
+		await openFromTree(PLAN);
+		checkbox('export-subpages')!.click();
+		runTree = () => [...TREE, ...Array.from({ length: 200 }, (_, i) => wire(`p-${i}`, `Sub ${i}`, PLAN))];
+		await retry(m.export_too_many());
+		runTree = () => TREE.filter((one) => one.id !== PLAN && one.id !== CHILD);
+		await retry(m.export_gone({ title: 'Plan' }));
+		runTree = () => {
+			throw new TypeError('Failed to fetch');
+		};
+		await retry(m.export_failed());
+		runTree = () => TREE;
+		assetAnswer = async () =>
+			new Response(PNG_BYTES, { status: 200, headers: { 'Content-Length': String(2 ** 31) } });
+		await retry(m.export_too_large());
+		expect(downloadStub).not.toHaveBeenCalled();
+		expect(toastSpy).not.toHaveBeenCalled();
+		warn.mockRestore();
+	});
+
+	it('the dialog closes when its page leaves the tree, and Cancel aborts a read under way', async () => {
+		// Catches: the dialog left over a page another member trashed (an export of a page that is gone); Cancel
+		// closing the dialog while its read goes on (the page downloads after the member said no).
+		let treeNow: Page[] = TREE;
+		const standing = fetchStub.getMockImplementation()!;
+		let held: { signal: AbortSignal | null | undefined; answer: () => void } | null = null;
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: treeNow });
+			if (path.endsWith('/api/pages/page/version/get')) {
+				await new Promise<void>((resolve) => (held = { signal: init?.signal, answer: resolve }));
+			}
+			return standing(url, init);
+		});
+		mountShell();
+		await openFromTree(PLAN);
+		treeNow = TREE.filter((one) => one.id !== PLAN && one.id !== CHILD);
+		await shellClient!.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
+		await expect.poll(() => dialog()).toBeNull();
+		expect(exportDialog.open).toBe(false);
+
+		treeNow = TREE;
+		await shellClient!.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
+		await openFromTree(PLAN);
+		filesOff();
+		button(m.export_run())!.click();
+		await expect.poll(() => held !== null).toBe(true);
+		button(m.export_cancel())!.click();
+		await expect.poll(() => dialog()).toBeNull();
+		expect(held!.signal?.aborted).toBe(true);
+		held!.answer();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(downloadStub).not.toHaveBeenCalled();
+		expect(toastSpy).not.toHaveBeenCalled();
+	});
+
+	it('closing the dialog while the PDF\'s pictures load prints nothing and leaves no frame', async () => {
+		// Catches: the run's signal not handed to `printHtml` (the print dialog opens after the member closed the
+		// export); the frame left behind.
+		const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(() => new Promise<void>(() => {}));
+		printing = watchPrint();
+		mountShell();
+		await openFromTree(PLAN);
+		radio('pdf')!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => printing!.frames.length, { timeout: 5000 }).toBe(1);
+		button(m.export_cancel())!.click();
+		await expect.poll(() => dialog()).toBeNull();
+		await expect.poll(printFrame).toBeNull();
+		expect(printing.prints).toEqual([]);
+		decode.mockRestore();
+	});
+
+	it('a PDF fetches no file however *Include pictures and files* was left, and names a failed picture once per page', async () => {
+		// Catches: the files read for a PDF too (every upload fetched for nothing, a big page held up by its files);
+		// a picture that stands twice on one page named twice.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		planPictures = [
+			{ src: `asset:${ASSET}`, name: 'photo.png' },
+			{ src: `asset:${ASSET}`, name: 'photo.png' }
+		];
+		const asked = vi.fn();
+		assetAnswer = async () => {
+			asked();
+			return new Response(PNG_BYTES, { status: 200 });
+		};
+		printing = watchPrint();
+		mountShell();
+		await openFromTree(PLAN);
+		expect(checkbox('export-files')?.checked).toBe(true);
+		radio('pdf')!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => button(m.export_retry()) !== null, { timeout: 5000 }).toBe(true);
+		expect(dialog()!.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+			m.export_failed_files({ names: 'photo.png (Plan)' })
+		);
+		expect(asked).not.toHaveBeenCalled();
+		expect(printing.prints).toEqual([]);
+		warn.mockRestore();
 	});
 
 	it('PDF prints the page and its sub-pages', async () => {

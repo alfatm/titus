@@ -6,6 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RpcError } from '#lib/api/generated';
+import { queryClient } from '#lib/api/query-client';
+import { whoamiOptions } from '#lib/session/session.svelte';
 import type { MentionPerson } from '#lib/editor/page-ops';
 import * as m from '#lib/paraglide/messages.js';
 import { KEEP_MS, MentionTells, sendLeftPicks } from './mention-tells';
@@ -110,13 +112,20 @@ describe('MentionTells', () => {
 		expect(calls).toHaveLength(1);
 	});
 
-	it('an ended session waits for the sign-in', async () => {
-		// Mutation caught: the timer running with nobody signed in (it could tell in the name of whoever signs in next).
+	it('an ended session waits for the sign-in, and asks the gate who is signed in', async () => {
+		// Mutations caught: the timer running with nobody signed in (it could tell in the name of whoever signs in next);
+		// the whoami invalidate dropped (the gate, which hears of no call but a query's, never learns the session ended,
+		// so no sign-in is offered and the pick waits for good).
+		const whoami = whoamiOptions().queryKey;
+		queryClient.setQueryData(whoami, { id: 'm-me', name: 'Me' });
 		const { calls, call } = server();
 		const tells = new MentionTells('page-1', call);
 		tells.tell('b-1', ann);
+		expect(queryClient.getQueryState(whoami)?.isInvalidated).toBe(false);
 		calls[0]?.fail(refused('unauthorized'));
 		await settle();
+		expect(queryClient.getQueryState(whoami)?.isInvalidated).toBe(true);
+		queryClient.removeQueries({ queryKey: whoami });
 		await vi.advanceTimersByTimeAsync(3_600_000);
 		expect(calls).toHaveLength(1);
 		expect(tells.pending()).toBe(true);

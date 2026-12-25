@@ -18,6 +18,7 @@ import type { Component } from 'svelte';
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import type { Page, RecentPage } from '#lib/api/generated';
+import { queryClient } from '#lib/api/query-client';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import ToastHost from '#lib/ui/ToastHost.svelte';
 import LibraryDialog from './LibraryDialog.svelte';
@@ -196,18 +197,31 @@ describe('the library dialog', () => {
 		await expect.poll(() => dialogEl() === null).toBe(true);
 	});
 
-	it('the star of a row that is no favourite sends set with favorite: true and does not open the page', async () => {
+	it('the star of a row that is no favourite sends set with favorite: true, fills, and does not open the page', async () => {
 		// Mutation caught: the row opening too (the `stopPropagation` dropped); the flag inverted
-		// (an unfavourite sent `favorite: false`); the wrong row's id. (The star's own fill after the
-		// answer rides the app's one cache, which `setFavorite` writes and this test's client is not —
-		// the topbar star's test in `Shell.svelte.test.ts` leaves it the same way.)
-		await open();
-		await expect.poll(() => rowEls().map(rowTitle)).toEqual(['Alpha', 'Beta notes', 'Gamma']);
-		const alphaRow = rowEls()[0] as HTMLElement; // *Alpha* stands out of the favourites.
-		await userEvent.click(starBtn(alphaRow));
-		await expect.poll(() => setBodies()).toEqual([{ page_id: 'p1', favorite: true }]);
-		expect(gotoStub).not.toHaveBeenCalled();
-		await expect.poll(() => dialogEl() !== null).toBe(true);
+		// (an unfavourite sent `favorite: false`); the wrong row's id; the answer not written into the
+		// cache the dialog reads (the star stays hollow after the server marked the page). The dialog
+		// stands on the app's one cache here, the one `setFavorite` writes, as it does in the app.
+		if (app !== null) await unmount(app);
+		queryClient.clear();
+		app = mount(frame, { target: container!, props: { client: queryClient, component: LibraryDialog } });
+		try {
+			await open();
+			await expect.poll(() => rowEls().map(rowTitle)).toEqual(['Alpha', 'Beta notes', 'Gamma']);
+			const alphaRow = rowEls()[0] as HTMLElement; // *Alpha* stands out of the favourites.
+			expect(starBtn(alphaRow).querySelector('svg')?.getAttribute('fill')).toBe('none');
+			await userEvent.click(starBtn(alphaRow));
+			await expect.poll(() => setBodies()).toEqual([{ page_id: 'p1', favorite: true }]);
+			await expect.poll(() => starBtn(rowEls()[0] as HTMLElement).querySelector('svg')?.getAttribute('fill')).toBe('currentColor');
+			expect(starBtn(rowEls()[0] as HTMLElement).title).toBe(m.tree_favorite_remove());
+			expect(gotoStub).not.toHaveBeenCalled();
+			await expect.poll(() => dialogEl() !== null).toBe(true);
+		} finally {
+			closeLibrary();
+			if (app !== null) await unmount(app);
+			app = null;
+			queryClient.clear();
+		}
 	});
 
 	it('the Favorites tab lists the favourites in their own order, and an empty Recent says so', async () => {

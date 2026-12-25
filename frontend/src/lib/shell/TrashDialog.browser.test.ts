@@ -19,6 +19,8 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { Page, TrashedPage } from '#lib/api/generated';
 import { versionStamp } from '#lib/history/history';
+import { api } from '#lib/api';
+import { queryClient } from '#lib/api/query-client';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import ToastHost from '#lib/ui/ToastHost.svelte';
 import TrashDialog from './TrashDialog.svelte';
@@ -189,6 +191,42 @@ describe('the trash dialog', () => {
 		await expect.poll(
 			() => fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/api/pages/trash')).length
 		).toBeGreaterThan(1);
+	});
+
+	it('a restore asks Favorites and Recent again, and an untitled page is named by the placeholder', async () => {
+		// Mutation caught: the Favorites refresh or the Recent invalidate dropped (a restored favourite stays
+		// missing from its section until some later refetch); the toast reading the raw title (*Restored “”*
+		// with empty quotes for an untitled page).
+		if (app !== null) await unmount(app);
+		queryClient.clear();
+		app = mount(frame, { target: container!, props: { client: queryClient, component: TrashDialog } });
+		const untitled: TrashedPage = { ...ALPHA, page: { ...ALPHA.page, title: '' } };
+		trashState.items = [untitled, { ...BETA }];
+		const favKey = api.favoritesservice.list.queryKey();
+		const recentKey = api.recentservice.list.queryKey({});
+		queryClient.setQueryData(favKey, []);
+		queryClient.setQueryData(recentKey, []);
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE.map((one) => ({ ...one })) });
+			if (path.endsWith('/api/pages/trash')) return envelope({ data: trashState.items.map((one) => ({ ...one })) });
+			if (path.endsWith('/pages/page/restore')) return envelope({ data: { ...untitled.page } });
+			throw new Error(`unexpected request: ${path}`);
+		});
+		try {
+			await open();
+			await expect.poll(() => rowEls()).toHaveLength(2);
+			expect(queryClient.getQueryState(favKey)?.isInvalidated).toBe(false);
+			await userEvent.click(restoreBtn(rowEls()[0] as HTMLElement));
+			await expect.poll(() => toastText()).toBe(m.toast_restored({ title: m.editor_ph_title() }));
+			expect(queryClient.getQueryState(favKey)?.isInvalidated).toBe(true);
+			expect(queryClient.getQueryState(recentKey)?.isInvalidated).toBe(true);
+		} finally {
+			closeTrash();
+			if (app !== null) await unmount(app);
+			app = null;
+			queryClient.clear();
+		}
 	});
 
 	it('a page whose old place is gone comes back at the top level, and the toast says so', async () => {

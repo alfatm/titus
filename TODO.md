@@ -6,22 +6,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
 - frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
-- frontend/src/lib/ui/EmojiPicker.browser.test.ts:1: keyboard navigation and persistence across picker remounts are not covered by a browser test.
 - frontend/src/lib/ui/icon-index.ts:10: the lazy index of 2,197 icon loaders is a 390 kB chunk, fetched by the first named icon a page or row draws; a generated name→file manifest could shrink it.
-- frontend/src/lib/shell/sidebar-peek.browser.test.ts:1: the tests do not exercise pointer exit from the window, cancellation of an edge dwell, or a resize across the breakpoint while a peek is pending.
-- frontend/src/lib/shell/MembersDialog.browser.test.ts:1: no test holds the members request open to pin the loading text or checks that no request is sent while the dialog is closed.
 - frontend/src/lib/shell/PageTree.svelte:554: the body line and target remain until the asynchronous re-parent answers; clearing at drag end would forget the place before the required server-first drop.
 - frontend/src/lib/shell/PageTree.svelte:554: re-parenting and the editor's undo are separate stores: undoing the page block does not undo its tree move, and a vanished editor or anchor after server acceptance leaves only the tree move.
-- frontend/src/lib/editor/page-drop.browser.test.ts:1: body-drop tests do not cover already-parented pages, pointercancel, overlapping requests, changed or removed anchors, and closed-toggle opening.
 - frontend/src/lib/shell/PageTree.svelte:554: unlike offidia, body drops neither transfer the old parent's page block nor synchronize sidebar sibling order with body order; the contract requests a last-child tree placement.
-- frontend/src/lib/shell/ShortcutHelp.browser.test.ts:35: the shared API client captures fetch before this test stubs it, so shell queries attempt the local proxy and log connection refusals; the tested dialog still works.
-- frontend/src/lib/shell/ShortcutHelp.browser.test.ts:82: the workspace menu test chooses dark but does not assert which submenu row is checked or the workspace version tooltip.
-- frontend/src/lib/shell/Shell.svelte:89: the shortcut help capture handler prevents the editor's Ctrl+/ handler from firing, but the browser test dispatches on window rather than from an editor.
-- frontend/src/lib/shell/shortcuts.ts:32: the emoji, color and automatic replacement rows were added after the single permitted green test and check runs; their rendered labels are not separately tested.
-- frontend/src/lib/search/SearchDialog.browser.test.ts: under load the whole file has failed twice (every test), and
-  passed whole on the next run. Not reproduced in 21 runs under load (load 14 to 23). Suspects, unproven: `afterEach`
-  unmounts without awaiting (`void unmount(app)`), and `open()` waits on `expect.poll`'s default timeout (about 1s).
-- frontend/src/lib/history/HistoryPanel.browser.test.ts, PageHistory.browser.test.ts, PageEditor.readonly.browser.test.ts, keys-chords.browser.test.ts: run together, 1 run of 4 ended with every test green but `Errors 5 errors` (unhandled, outside tests; load about 5). The text was not captured; the next 3 runs were clean.
 - frontend/src/lib/history/compare.ts:50: no `finally` around the base's read — a throw between `versionModel(baseUpdate)` and `base?.doc.destroy()` (only `diffBlocks` and the walk sit there) leaks the base document, unobserved.
 - frontend/src/lib/editor/assist.ts:201-203: the caret outside a fresh inline element rests on a DOM-only U+200B only
   because Chromium pulls a caret placed at offset 0 of a non-empty `nextSibling` text into the element (tried; the
@@ -35,46 +23,23 @@ removed in the commit that fixes them.
   it), the member the hold starts for is the one in the cache, which can be the wrong author of the unsaved edits;
   the contract prescribes exactly this shape, and no test can tell the two apart (the cache is the only witness).
 - frontend/src/lib/editor/emoji-menu.ts:95: the rows' names, hints and nameless labels are `EMOJI_DATA`'s English words in either UI language — the ported data keeps English words only (`emoji-data.ts`'s head), so the *Эмодзи* menu lists English names.
-- frontend/src/lib/shell/favorites.svelte.ts:34,49: `setFavorite`'s `page_trashed` branch and `placeFavorite`'s refusal (invalidate + `favorite_failed`) have no test in the closed list — only the success paths ride through the component tests; a swapped toast word or a dropped invalidate would survive.
-- frontend/src/lib/shell/FavoritesSection.svelte:103,142: the drag's `Escape` and `pointercancel` cancels are wired as offidia's are but no test cancels a drag — dropping the `done(false)` branches (a cancelled press sending the move) would survive.
-- frontend/src/lib/shell/Shell.svelte:169: the star's `disabled` while the favourites query has no answer is untested — enabling it always (a click before the list answered) would survive the two star tests.
-- frontend/src/lib/shell/TrashDialog.svelte:100: a restore from the trash dialog refreshes Favorites and Recent; no test holds either refresh (dropped, a restored favourite stays missing from the section until the next refetch).
 - frontend/src/lib/editor/Block.svelte:330: `afterTextInput` stays gated on `TEXT_TYPES`, so a caption gets neither the markdown line start (the contract's rule: a `# ` there would turn the picture into a heading) nor the auto-replace, `->` included, which offidia's one input handler does run for a caption (edit-input.js).
-- frontend/src/lib/shell/LibraryDialog.browser.test.ts:198: the star's fill after a successful `set` is not pinned — `setFavorite` writes the app's one cache, which the test's client is not (`Shell.svelte.test.ts`'s topbar star test leaves it the same way).
-- frontend/src/lib/collab/LivePageView.svelte:311: the Restore button's `disabled` while a restore is in flight is not pinned by any test (the browser test clicks once and the fake answers at once) — a click landing twice would send two restores and the guard at `restoreNow` is the only witness.
-- frontend/src/lib/collab/LivePageView.svelte:109: no test answers the mid-edit probe with `failed` — narrowing the banner's gate to `probeState === 'trashed'` (a failed read taking the way back down) survives every test in the file.
-- frontend/src/lib/collab/LivePageView.svelte:95: nothing counts the probe's `get` calls mid-edit — with the effect's dependencies unchanged, dropping `probedGone` still probes once per `gone` stop, so "not on every render" is pinned only by the effect's shape.
-- frontend/src/lib/shell/restored-toast.ts:13: the `editor_ph_title` placeholder for an untitled page is pinned by no test on either call site (TrashDialog's tests name their pages; the trashed-page test asserts the plain line only) — `after.title` read raw would toast *Restored “”* with empty quotes.
 - frontend/src/lib/editor/Block.svelte:327: the typing assists fire on `insertText` inputs only; offidia runs them on any input, so a deletion or paste that leaves `- ` with the caret after it converts too (edit-input.js:43,60).
-- frontend/src/lib/editor/keys-rows.browser.test.ts:1: the composition test mounts the whole Shell with no fetch stub, so its run logs ECONNREFUSED proxy errors.
-- frontend/src/lib/collab/LivePageView.svelte faviconHref: no test pins the tab icon the open page sets (an emoji at once, a named icon once drawn, none for an unknown name).
 - backend/crates/collab/src/revert_tests.rs: the table restore tests do not exercise a cell the restore creates colliding with a peer creating the same cell at the same moment.
 - backend/crates/collab/src/copy.rs:165: a text is copied as its string: formatting attributes or embeds on a `Y.Text` (the editor writes none) would be flattened or lost, where `revert_update` replaces such a text whole.
-- frontend/src/lib/shell/PageTree.svelte:478: no test pins that the tree does not drag while *Recently edited* stands.
 - frontend/src/lib/shell/side-sections.svelte.ts:32: Recent reads at most fifty pages (the server's limit), so its "N more" and *Show All* stop at the fiftieth page.
 - frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
 - backend/crates/svc/src/page_copy.rs:56: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
 - frontend/src/lib/editor/paste-markdown.ts:155: a pipe table's `:` alignment marks are read and dropped (a table column has no alignment).
 - frontend/src/lib/editor/table-drag.ts:115: the drags have no keyboard counterpart (move, resize, fit, add or remove several); the menus cover move and insert one at a time.
 - frontend/src/lib/editor/table-clip.ts:166: a pasted table's widths, colours and header flags are not carried onto the cells it is written into (offidia the same); only the cells' HTML is written.
-- frontend/src/lib/shell/Shell.svelte:232: Ctrl+Alt+N on a narrow window closes the sidebar first; no test pins it (the client tests run at jsdom's width, where `sidebar.narrow` is false).
-- frontend/src/lib/shell/Shell.svelte:96: the new window's `left` / `top` (32px down and right of this one) and the address dropping a block's hash have no test; jsdom's `screenX` and `location.hash` are 0 and empty.
 - backend/crates/svc/src/pages_db_tests.rs:577: `edited_by` on the wire is tested through `tree` only; `get`, `search`, `create`, `restore` and the rest reach it through the same `to_wire`, untested each.
-- frontend/src/lib/theme/theme-turn.ts:53: `turnTheme`'s fallback when `startViewTransition` throws (the class taken off, `apply` run plainly) and the "newer turn keeps the class" rule are untested.
-- frontend/src/lib/theme/theme.svelte.ts:94: choosing *System* from the menu turns when the appearance changes; no test covers that branch through the turn.
-- frontend/src/lib/shell/PageTree.svelte:374: *Rename* from a Favorites or Recent row (the popover at the menu's own anchor, not a tree row) has no test; the anchor fallback could break unseen.
-- frontend/src/lib/shell/PageTree.svelte:459: the rename popover closing when its page leaves the tree has no test.
-- frontend/src/lib/shell/RenamePopover.svelte:101: the IME guard on Enter (`isComposing` / `keyCode 229`) and the field starting from the live `openTitle` have no test.
-- frontend/src/lib/shell/RenamePopover.svelte:169: the popover's look (offidia's `.rn` sizes, the box's shadow and padding) has no test.
-- frontend/src/lib/shell/rename-popover.browser.test.ts: a failed icon write (`toast_icon_failed`) has no test; only the title's failure is checked.
 - backend/crates/search/src/links.rs: a block id is any `blocks` key, while an address's block id is at most 64 bytes of `[A-Za-z0-9_-]`; a link to a block whose key falls outside that is never read as a link.
 - backend/crates/search/src/refs.rs: `pending` reads only head > mark; a page the indexer can never read (a broken update) keeps its head past its mark for good, so a reference to a block missing from it answers `pending` forever instead of `gone`.
 - backend/crates/svc/src/pages.rs (`from_of`): `from` is trusted as the browser sends it; a member can file a forward from any page and block id, the forward of a block that was never moved included, so a link to a block deleted there follows to the forged target.
 - backend/crates/journal/src/pg.rs (`SET_FORWARDS`): its `ORDER BY`, which keeps two moves of the same blocks at once from deadlocking, has no test.
 - frontend/src/lib/editor/PageEditor.svelte (`onPageAuxClick`): not checked whether a middle click over a chip on Linux still pastes the primary selection into the editable around it; the handler prevents only the `auxclick`.
 - backend/crates/search/src/refs.rs:220 (the walk): for the seconds the index still holds a moved block at its old place, `resolveBlocks` answers `live` there, so a jump from its old address toasts missing until the index reads the source page again.
-- frontend/src/lib/collab/LivePageView.svelte:276: the late-answer guard's `id !== asked` half has no test (the route keys the view by id, so a mounted view never changes its `id`); only the unmounted half is tested.
-- frontend/src/lib/collab/page-ops.ts (`livePageOps`): `livePageOps` and `BlockRefs` have no test over the real `resolveBlocks` wire (input shape `{ refs: [{ page_id, block_id }] }`); only the cache is tested over a stub.
 - frontend/src/lib/collab/BacklinksList.svelte:32: offidia's list motion (the `bl-in` stagger of the rows, the chevron's turn, the folded list's ghost) is not ported.
 - frontend/src/lib/collab/backlinks.svelte.ts:32: offidia's per-page *Customize page* backlinks setting (folded / open / hidden) is not ported; Titus has no customize menu, and the fold state lives in this tab only.
 - frontend/src/lib/collab/backlinks.svelte.ts:27: every tree answer (a focus refetch, a rename anywhere) refetches the open page's backlinks; and a link typed elsewhere shows only once the index read it and some tree answer came after.
@@ -112,20 +77,12 @@ removed in the commit that fixes them.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_INBOX`): a member first picked in a block in the very moment it is moved is told on the place the block left, so the entry never shows; that the move takes the Inbox after every thread, and finds an entry picked anew meanwhile, is reasoned, not tested.
 - backend/crates/journal/src/pg.rs:643: an edit carrying two forwards from one place is refused whole by `SET_FORWARDS` (`ON CONFLICT` cannot touch a row twice); the API refuses such an append at the door, so only a caller of the journal can meet it.
 - frontend/src/lib/collab/mention-tells.ts:1: a block moved to another page while its pick waits is told on the place it left, so its entry never shows.
-- frontend/src/lib/collab/mention-tells.ts (`answered`): that an ended session's answer to a pick makes the gate ask who is signed in has no test.
 - backend/crates/pages/src/inbox.rs:77: an entry of a block shows while the index holds the name anywhere in the block, so a second chip of the same member in that block, kept after the first is taken out, keeps it shown.
-- frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.
-- frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE, and an archive was opened once by hand with `unzip`, `bsdtar` and Python's `zipfile`.
 - frontend/src/lib/export/archive.svelte.ts:24: each of up to 200 pages not open is one replay of its history on the server, so a large tree is read for seconds while the member waits.
 - frontend/src/lib/export/archive.svelte.ts:239: an `http(s)` picture in the archive stays its address and still needs the network to show.
 - frontend/src/lib/export/archive.svelte.ts:439: the whole archive is held in the browser (its pages as strings, its files as Blobs) until it is saved; nothing streams it to the disk.
 - frontend/src/lib/export/archive.svelte.ts:85: only each name is held to 255 bytes; a deep tree's whole path can pass Windows' 260 characters, which Explorer's unzip refuses.
-- frontend/src/lib/export/download.ts:16: no test pins the minute the object URL is kept before it is revoked.
-- frontend/src/lib/export/ExportDialog.svelte:152: the dialog's words for `too-many`, `too-large`, `gone` and a thrown run have no browser test; the outcomes themselves are pinned in `archive.svelte.test.ts`.
-- frontend/src/lib/export/ExportDialog.svelte:65: the dialog closing when its page leaves the tree, and *Cancel* aborting a read under way, have no browser test.
 - frontend/src/lib/editor/model/export-links.ts:36: an `http(s)` picture on the workspace's own origin is taken for the workspace's (written as a link outside the app), whatever path it names.
-- frontend/src/lib/export/archive.svelte.ts:473: the dialog's closing while a PDF's pictures load reaches `printHtml` through the run's signal; the browser test aborts `printHtml` itself, and no test closes the dialog mid-load.
-- frontend/src/lib/export/archive.svelte.ts:473: no test pins that a PDF fetches no file however *Include pictures and files* was left, nor that a PDF run names a failed picture once per page; `archive.svelte.test.ts` has no PDF case (the print needs a real frame).
 - frontend/src/lib/export/print.ts:12: *Save as PDF* was tried with the export style in Chromium alone (links between the pages kept, wide pictures, code and tables whole), never in Firefox or Safari, nor from the hidden frame itself.
 - frontend/src/lib/editor/model/export-links.ts linkTarget: a typed address naming its page's id in upper case is not taken for a page of the export (ids are compared as written), so it leads to the workspace and its block carries no id.
 - frontend/src/lib/shell/sidebar-resize.browser.test.ts: a release outside the window is pinned only by a spy on `setPointerCapture`; no test lets a real pointer go outside the frame.
@@ -153,3 +110,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts (`ownDeleted`): a character of this tab's that a peer deleted in the very update that also brings the rival crossing cell comes back with the repair: the deletion and the loss arrive as one transaction, which Yjs does not tell apart.
 - frontend/src/lib/collab/LivePageView.svelte (`markdown`): *Copy as Markdown* hands the page's trail to the renderer for a
   breadcrumb; no test pins the hand-over (a block copy's is pinned), only the renderer given a trail.
+- frontend/src/lib/editor/Gutter.svelte:138: the body drop's opening of a closed toggle cannot fire: `overBody` passes the pointer as its own start (`x0 = x`), so the drop is never deeper than the row above, and a closed toggle hides every deeper row below it. Either the body drop offers a depth by the pointer, or the opening goes.
+- frontend/src/lib/collab/LivePageView.svelte:441: the late-answer guard's `id !== asked` half cannot fire while the route keys the view by its id (`id` never changes in a mounted view); only the unmounted half is tested. It stays as long as the view is keyed.
+- frontend/src/lib/collab/LivePageView.browser.test.ts:1: the file mocks no `#lib/api`, so the view's tree and backlinks queries reach the dev proxy and every run logs ECONNREFUSED proxy errors; the tests still pass.
