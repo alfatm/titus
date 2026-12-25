@@ -99,8 +99,8 @@ pub struct ConnId(pub u64);
 /// gone never alias ids of today's rooms.
 static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
 
-/// What the room sends a session; everything in it is about somebody else — a session never sees its own edits
-/// echoed back.
+/// What the room sends a session: what others did — a session never sees its own edits echoed back — and that the
+/// page's comments changed.
 #[derive(Debug, Clone)]
 pub enum Event {
     /// Someone else's stored edit: the Yjs update (v1) exactly as the journal received it.
@@ -110,6 +110,9 @@ pub enum Event {
     Presence { conn: ConnId, user: UserId, payload: Arc<[u8]> },
     /// Someone else left (their [`Session`] was dropped).
     Left { conn: ConnId },
+    /// The page's comments changed (D-035), whoever changed them: every session is told, the writer's own too. It
+    /// carries nothing; the client asks the API for them.
+    Comments,
 }
 
 impl Event {
@@ -118,7 +121,7 @@ impl Event {
         match self {
             Event::Edit(update) => update.len(),
             Event::Presence { payload, .. } => payload.len(),
-            Event::Left { .. } => 0,
+            Event::Left { .. } | Event::Comments => 0,
         }
     }
 }
@@ -335,6 +338,19 @@ impl<J: Journal> Rooms<J> {
                 TrackedResult::Ok(Some(session))
             }
             None => TrackedResult::Ok(None),
+        }
+    }
+
+    /// Tells every session on `page` that its comments changed. Only an open room is told: none is opened or loaded
+    /// for it, since whoever opens the page later asks for its comments then. Never waits and never fails: a session
+    /// whose queue is full is closed alone, as for any event, and asks again when it rejoins.
+    pub fn comments_changed(&self, page: PageId) {
+        let room = {
+            let registry = self.registry.lock();
+            registry.get(&page).map(Arc::clone)
+        };
+        if let Some(room) = room {
+            room.tell_all(&|| Event::Comments);
         }
     }
 
@@ -866,6 +882,13 @@ impl<J: Journal> Room<J> {
     fn fan_out(&self, except: ConnId, make: &dyn Fn() -> Event) {
         let mut state = self.state.lock();
         let mut targets: Vec<ConnId> = state.slots.keys().copied().filter(|other| *other != except).collect();
+        self.send_locked(&mut state, &mut targets, make);
+    }
+
+    /// Hands the event `make` builds to every live slot, as [`Room::fan_out`] does but with nobody left out.
+    fn tell_all(&self, make: &dyn Fn() -> Event) {
+        let mut state = self.state.lock();
+        let mut targets: Vec<ConnId> = state.slots.keys().copied().collect();
         self.send_locked(&mut state, &mut targets, make);
     }
 

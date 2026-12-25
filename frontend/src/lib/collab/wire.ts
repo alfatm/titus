@@ -4,10 +4,10 @@
 // the contract; this file only speaks it, and `wire.test.ts` pins it to the Rust tests byte for byte.
 //
 // A frame is exact, as in Rust: what a frame does not name as taking "the rest" of the message must
-// match its length byte for byte, so bytes after a `left` or a `stored` are `'truncated'`, and so is a
-// length prefix that promises more than the message holds. Decoding never throws on any input: every
-// read checks its length first, and what it hands back are sub-arrays that may share the message's
-// buffer — a caller that keeps a body past the message must copy it.
+// match its length byte for byte, so bytes after a `left`, a `stored` or a `comments` are
+// `'truncated'`, and so is a length prefix that promises more than the message holds. Decoding never
+// throws on any input: every read checks its length first, and what it hands back are sub-arrays that
+// may share the message's buffer — a caller that keeps a body past the message must copy it.
 //
 // The limits are the server's own, named there so a caller can check itself before it ever sends: an
 // update (a `Sync` state vector or an `Edit` body) at most `MAX_UPDATE_BYTES`, a presence payload at
@@ -49,7 +49,8 @@ export type ServerFrame =
 	| { kind: 'edit'; update: Uint8Array }
 	| { kind: 'presence'; conn: bigint; user: string; payload: Uint8Array }
 	| { kind: 'left'; conn: bigint }
-	| { kind: 'stored' };
+	| { kind: 'stored' }
+	| { kind: 'comments' };
 
 /** Why a message is not a frame: nothing it lacks is the decoder's guess to make. */
 export type WireError = 'empty' | 'unknown-tag' | 'truncated';
@@ -111,6 +112,9 @@ export function decodeServer(bytes: Uint8Array): Decoded {
 		case 0x04:
 			if (bytes.length !== 1) return { ok: false, error: 'truncated' };
 			return { ok: true, frame: { kind: 'stored' } };
+		case 0x05:
+			if (bytes.length !== 1) return { ok: false, error: 'truncated' };
+			return { ok: true, frame: { kind: 'comments' } };
 		default:
 			return { ok: false, error: 'unknown-tag' };
 	}

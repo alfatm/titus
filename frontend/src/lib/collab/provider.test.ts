@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { LOCAL } from '../editor/model/page';
-import { clientFrame, concat, editFrame, FakeSocket, leftFrame, presenceFrame, STORED, syncedBytes, syncedFrame } from '#lib/test-support/fake-room';
+import { clientFrame, COMMENTS, concat, editFrame, FakeSocket, leftFrame, presenceFrame, STORED, syncedBytes, syncedFrame } from '#lib/test-support/fake-room';
 import { CollabProvider } from './provider';
 import type { CollabStatus } from './provider';
 import { MAX_PRESENCE_BYTES, MAX_UPDATE_BYTES } from './wire';
@@ -34,6 +34,7 @@ function harness(
 		check?: () => Promise<'retry' | 'signed-out' | 'gone'>;
 		onPresence?: (conn: bigint, user: string, payload: Uint8Array) => void;
 		onLeft?: (conn: bigint) => void;
+		onComments?: () => void;
 	} = {}
 ): Harness {
 	const room = new Y.Doc();
@@ -57,7 +58,8 @@ function harness(
 		},
 		onStatus: (s) => statuses.push(s),
 		onPresence: options.onPresence,
-		onLeft: options.onLeft
+		onLeft: options.onLeft,
+		onComments: options.onComments
 	});
 	const h: Harness = {
 		room,
@@ -632,5 +634,36 @@ describe('the provider', () => {
 		expect(Array.from(seen[0][2])).toEqual([0xee]);
 		socket.serverSend(leftFrame(9n));
 		expect(left).toEqual([9n]);
+	});
+
+	it('hands on each change of comments, and asks after every join', async () => {
+		// Mutations: the frame closing the socket (read as no frame), a rejoin not asked after (a change missed
+		// while offline stays unseen), or the frame read as a `Stored` (an edit in flight would count as saved).
+		let asked = 0;
+		const h = harness({ roomText: 'x', onComments: () => (asked += 1) });
+		const socket = live(h);
+		expect(asked).toBe(1); // the first `Synced`: this connection may have missed one
+		socket.serverSend(COMMENTS);
+		expect(asked).toBe(2);
+
+		type(h, 'y');
+		expect(h.statuses.at(-1)).toEqual({ kind: 'saving' });
+		const sent = socket.sent.length;
+		socket.serverSend(COMMENTS);
+		expect(asked).toBe(3);
+		expect(socket.sent.length).toBe(sent); // nothing sent for it
+		expect(socket.closeCode).toBe(null);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'saving' }); // the edit is still in flight
+		expect(h.storeAll(socket)).toBe(1);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+
+		socket.serverClose(1006);
+		await vi.advanceTimersByTimeAsync(500);
+		const second = h.last();
+		expect(second).not.toBe(socket);
+		second.serverOpen();
+		expect(asked).toBe(3); // not before the room has answered
+		h.handshake(second);
+		expect(asked).toBe(4);
 	});
 });

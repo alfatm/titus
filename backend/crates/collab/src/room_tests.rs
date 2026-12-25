@@ -1607,3 +1607,78 @@ async fn an_icon_that_is_not_a_string_is_no_icon() -> erris::Result<()> {
     be::eq!(&icons, &want, "a non-string icon is no icon before or after, and carries no copy")?;
     Ok(())
 }
+
+fn expect_comments(event: Event) -> erris::Result<()> {
+    match event {
+        Event::Comments => Ok(()),
+        other => Err(erris::report!(format!("expected a Comments event, the room sent {other:?}"))),
+    }
+}
+
+/// A change of comments is told to every session on the page, once each, and to no other page; a page nobody has
+/// open gets no room for it. Catches the event sent to all but one (a `fan_out` with an `except`), every room told,
+/// and a room opened or loaded for the signal.
+#[tokio::test(start_paused = true)]
+async fn a_change_of_comments_reaches_every_session_and_opens_no_room() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let mut a = be::ok!(a, "A joins the page")?;
+    let b = join(&f).await;
+    let mut b = be::ok!(b, "B joins the page")?;
+    let elsewhere = f.rooms.join(PageId::generate(), user()).await;
+    let mut elsewhere = be::ok!(elsewhere, "C joins another page")?;
+
+    f.rooms.comments_changed(f.page);
+    let event = be::some!(next_within(&mut a).await?, "A hears that the comments changed")?;
+    expect_comments(event)?;
+    let event = be::some!(next_within(&mut b).await?, "and so does B")?;
+    expect_comments(event)?;
+    let quiet = stays_quiet(&mut a).await;
+    be::sure!(quiet, "A hears it once")?;
+    let quiet = stays_quiet(&mut b).await;
+    be::sure!(quiet, "and B once")?;
+    let quiet = stays_quiet(&mut elsewhere).await;
+    be::sure!(quiet, "the other page hears nothing")?;
+
+    let nobody = PageId::generate();
+    let open_before = f.rooms.open_pages();
+    f.rooms.comments_changed(nobody);
+    settled(8).await;
+    be::eq!(f.rooms.open_pages(), open_before, "no room is opened for a page nobody has open")?;
+    be::eq!(f.journal.loads(nobody), 0, "and nothing is loaded for it")?;
+    Ok(())
+}
+
+/// A session that never reads is closed alone by a change of comments that does not fit its queue, the reader
+/// hears every change and the slow one's `Left`, and the room goes on. A queue of 2, not 1: the reader holds the
+/// third `Comments` when the `Left` arrives, and a queue of 1 would close it too. Catches the signal waiting for a
+/// slow client, or closing the room.
+#[tokio::test(start_paused = true)]
+async fn a_full_queue_loses_only_its_own_session_to_comments() -> erris::Result<()> {
+    let f = fixture_with(Limits { queue: 2, ..Limits::default() });
+    let reader = join(&f).await;
+    let mut reader = be::ok!(reader, "the reader joins")?;
+    let slow = join(&f).await;
+    let mut slow = be::ok!(slow, "the slow one joins — and will never read")?;
+
+    for round in 1..=3 {
+        f.rooms.comments_changed(f.page);
+        let event = be::some!(next_within(&mut reader).await?, "the reader hears every change (round {round})")?;
+        expect_comments(event)?;
+    }
+    let event = be::some!(next_within(&mut reader).await?, "the reader hears the slow one leave")?;
+    expect_left(event, slow.conn())?;
+
+    let first = be::some!(next_within(&mut slow).await?, "the slow one holds the first change it buffered")?;
+    expect_comments(first)?;
+    let second = be::some!(next_within(&mut slow).await?, "and the second, and only those two")?;
+    expect_comments(second)?;
+    let ended = next_within(&mut slow).await?;
+    be::sure!(ended.is_none(), "the closed session's stream ends after what it had buffered")?;
+
+    be::eq!(f.rooms.open_pages(), vec![f.page], "the room stays open")?;
+    let actor = Actor::new(51);
+    let took = slow.edit(actor.typed("late")).await.err();
+    be::sure!(matches!(took, Some(Refusal::Closed)), "the slow one is refused Closed")?;
+    Ok(())
+}
