@@ -8,6 +8,7 @@ import '../../app.css';
 import PageEditor from './PageEditor.svelte';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
+import { claimBlocks } from './move-to';
 import type { PageOps } from './page-ops';
 
 let current: { app: ReturnType<typeof mount>; container: HTMLElement; doc: Y.Doc; undo: PageUndo } | null = null;
@@ -130,6 +131,43 @@ describe('a block dragged with its children', () => {
 		await tick();
 		expect(model.blocks().slice(7).map((b) => [b.html, b.indent])).toEqual([['S', 6], ['T', 7], ['U', 8]]);
 	});
+
+	it('a selection whose later head is shallower than the first, dropped shallow, keeps every level', async () => {
+		// Mutation caught: every row shifted by the first head's change of depth alone (`b` clamped at 0 and its
+		// child `d` flattened beside it); the line drawn at the depth asked for, not the one the first head lands at.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const ids = model.insert({}, [
+			{ type: 'p', html: 'X', indent: 0 },
+			{ type: 'p', html: 'A', indent: 1 },
+			{ type: 'p', html: 'C', indent: 2 },
+			{ type: 'p', html: 'B', indent: 0 },
+			{ type: 'p', html: 'D', indent: 1 },
+			{ type: 'p', html: 'Z', indent: 0 }
+		]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops: null } });
+		current = { app, container, doc, undo };
+		const ed: Editor = { model, undo, container, ids };
+		await tick();
+		const [, a, , b, , z] = ids as [string, string, string, string, string, string];
+		toggle(row(ed, a));
+		toggle(row(ed, b));
+		await tick();
+		const x = await press(ed, a);
+		const y = row(ed, z).getBoundingClientRect().bottom - 2; // past z's middle: the page's end
+		move(x - 100, y); // far left: as shallow as the drop allows, depth 0 for the first head
+		const line = document.querySelector<HTMLElement>('.drop-line');
+		const left = container.querySelector('.blocks')?.getBoundingClientRect().left ?? NaN;
+		expect(parseFloat(line?.style.left ?? '')).toBeCloseTo(left + 26, 0); // `b` holds `a` one level deep
+		release(x - 100, y);
+		await tick();
+		expect(model.blocks().map((one) => [one.html, one.indent])).toEqual([
+			['X', 0], ['Z', 0], ['A', 1], ['C', 2], ['B', 0], ['D', 1]
+		]);
+	});
 });
 
 describe('block selection drag', () => {
@@ -230,6 +268,50 @@ describe('block selection drag', () => {
 		];
 		expect(ops.append).toHaveBeenCalledWith('p2', blocks, undefined, [a, c]);
 		expect(ed.undo.canUndo()).toBe(true);
+	});
+
+	it('a sidebar drop carries the blocks as pressed: one gone or on its way elsewhere is left out, none left sends nothing', async () => {
+		// Mutation caught: a block another move claimed while the pages loaded not left out — the whole drop then
+		// does nothing (`moveBlocks` refuses a claimed block) instead of moving the rest; a gone block sent; a drop
+		// with nothing left still calling `append`.
+		for (const meanwhile of ['gone', 'busy', 'none'] as const) {
+			const ops = operations(true);
+			let answer: (value: unknown) => void = () => {};
+			vi.mocked(ops.targets).mockImplementation(
+				() => new Promise((resolve) => (answer = () => resolve([{ id: 'p2', title: 'Target', icon: null, parentTitle: '' }])))
+			);
+			const ed = page(ops);
+			const [a, b, c, d] = ed.ids;
+			await tick();
+			toggle(row(ed, a));
+			toggle(row(ed, c));
+			await tick();
+			await press(ed, c);
+			const { x, y } = sidebar();
+			move(x, y);
+			release(x, y);
+			await expect.poll(() => vi.mocked(ops.targets).mock.calls.length).toBe(1);
+			// while the pages are on their way: a peer deletes, or a *Move to* of `a` starts
+			const unclaim = meanwhile === 'busy' ? claimBlocks(ed.model, [a]) : null;
+			if (meanwhile !== 'busy') ed.model.remove(meanwhile === 'none' ? [a, c] : [a]);
+			answer(undefined);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			if (meanwhile === 'none') {
+				expect(ops.append).not.toHaveBeenCalled();
+				expect(order(ed)).toEqual([b, d]);
+			} else {
+				expect(ops.append).toHaveBeenCalledWith('p2', [{ type: 'p', html: 'C', indent: 0 }], undefined, [c]);
+				await expect.poll(() => order(ed)).toEqual(meanwhile === 'busy' ? [a, b, d] : [b, d]);
+			}
+			unclaim?.();
+			tree?.remove();
+			tree = null;
+			await unmount(current?.app ?? {});
+			current?.undo.destroy();
+			current?.doc.destroy();
+			current?.container.remove();
+			current = null;
+		}
 	});
 
 	it('keeps every block when the sidebar write fails', async () => {

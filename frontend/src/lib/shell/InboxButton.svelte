@@ -27,6 +27,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { inboxOptions, inboxPanel, readAll } from './inbox.svelte';
 	import { sidebar } from './sidebar.svelte';
@@ -151,7 +152,7 @@
 	<a class="ib-row" class:unread={!entry.read} href={hrefOf(entry)} tabindex="-1" onclick={(event) => follow(event, entry)}>
 		<span class="ib-dot" aria-hidden="true"></span>
 		<span class="ib-head">
-			<span class="ib-icon">{#if entry.page_icon}<IconMark value={entry.page_icon} />{:else}<FileText size={16} />{/if}</span>
+			<span class="ib-icon">{#if drawableIcon(entry.page_icon) !== null}<IconMark value={entry.page_icon} />{:else}<FileText size={16} />{/if}</span>
 			<span class="ib-page">{entry.page_title === '' ? m.editor_ph_title() : entry.page_title}</span>
 			<time class="ib-when" datetime={entry.told_at}>{versionStamp(entry.told_at, now, getLocale())}</time>
 		</span>

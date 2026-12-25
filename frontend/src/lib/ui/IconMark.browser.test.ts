@@ -40,4 +40,17 @@ describe('IconMark', () => {
 		expect(target.textContent).toBe('');
 		expect(target.querySelector('svg')).toBeNull();
 	});
+
+	it('draws nothing for a stored value that is neither an emoji nor an icon value', async () => {
+		// Mutation: IconMark drawing any non-icon value as text (`{:else if value}`), not only what
+		// `drawableIcon` lets through — a peer's plain word or a letter would stand as the page's icon.
+		target = document.createElement('div');
+		for (const value of ['hello', 'A', 'icon:Bad Name']) {
+			app = mount(IconMark, { target, props: { value } });
+			await tick();
+			expect(target.textContent, value).toBe('');
+			await unmount(app);
+			app = null;
+		}
+	});
 });

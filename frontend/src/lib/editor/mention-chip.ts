@@ -18,7 +18,7 @@
 // nothing, and is one unit in an editable as a page's chip is.
 
 import * as m from '#lib/paraglide/messages.js';
-import { iconSvg, parseIcon } from '#lib/ui/page-icon';
+import { drawableIcon, iconSvg, parseIcon } from '#lib/ui/page-icon';
 import { labelOf } from './block-mention';
 import { nameOf } from './comment-mentions';
 import type { BlockLanding, MentionPage, MentionPerson } from './page-ops';
@@ -153,7 +153,9 @@ export function decorateMentions(
 				const title = page.title === '' ? m.editor_ph_title() : page.title;
 				if (a.textContent !== title) a.textContent = title;
 			}
-			const icon = page?.icon ?? ''; // as before: a missing page rides the empty `data-icon`
+			// a missing page, or an icon a peer stored that is no emoji and no icon value (a plain word), rides
+			// the empty `data-icon`: the plain mark, as a page with no icon
+			const icon = drawableIcon(page?.icon) ?? '';
 			const ref = parseIcon(icon);
 			a.setAttribute('data-icon', ref === null ? icon : ''); // an icon value keeps the text mark empty
 			// the same answer `decoratedMentionsHtml` gives, so the class is never read as a difference

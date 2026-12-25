@@ -7,6 +7,7 @@
 import { FileText } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
+import { drawableIcon } from '#lib/ui/page-icon';
 import { toast } from '#lib/ui/toast.svelte';
 import type { MenuEntry } from '#lib/ui/menu';
 import { openFilterMenu } from '#lib/ui/menu-filter';
@@ -84,7 +85,7 @@ export function pageEntries(
 		head,
 		...found.map((target) => ({
 			label: target.title || m.editor_ph_title(),
-			icon: target.icon ?? FileText,
+			icon: drawableIcon(target.icon) ?? FileText,
 			hint: target.parentTitle || undefined,
 			action: () => pick(target)
 		}))

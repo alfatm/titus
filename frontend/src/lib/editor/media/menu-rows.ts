@@ -79,7 +79,7 @@ export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRo
 		item: {
 			label: m.media_download(),
 			icon: Download,
-			action: () => downloadUrl(url, view.name || (image ? 'image' : unnamedFile(view.src ?? '')))
+			action: () => downloadUrl(url, view.name || unnamedFile(view.src ?? '', image ? 'image' : 'file'))
 		},
 		words: ['download', 'save', 'скачать', 'сохранить']
 	});

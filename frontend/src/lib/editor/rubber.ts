@@ -112,8 +112,10 @@ function swallowClick(): void {
  * point to it — its top edge keeps the document point as the scroller runs — and every visible row it
  * meets vertically is selected (`keepFocus`: the sink takes the focus on the release). A release before
  * the move is an ordinary click: nothing is selected and a selection standing at the press clears
- * (offidia's `had`, :372). Escape during the drag cancels it — the box goes, the selection clears. */
-export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Element, threshold = 5): void {
+ * (offidia's `had`, :372). Escape during the drag cancels it — the box goes, the selection clears. Answers the
+ * press's end for an editor destroyed while it runs: the listeners, the box and `sel-dragging` go, the selection
+ * is left alone; once the press has ended it does nothing. */
+export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Element, threshold = 5): () => void {
 	e.preventDefault();
 	const selection = hooks.selection;
 	const had = selection.active;
@@ -187,7 +189,9 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 		swallowClick();
 	};
 
+	let ended = false;
 	const done = (): void => {
+		ended = true;
 		window.removeEventListener('mousemove', move);
 		window.removeEventListener('mouseup', up);
 		window.removeEventListener('keydown', key, true);
@@ -196,6 +200,14 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 	window.addEventListener('mousemove', move);
 	window.addEventListener('mouseup', up);
 	window.addEventListener('keydown', key, true);
+	return () => {
+		if (ended) return;
+		done();
+		stopAutoScroll();
+		box?.remove();
+		box = null;
+		document.body.classList.remove('sel-dragging');
+	};
 }
 
 /** A primary press inside one block's `.txt` (offidia's `watchTextDrag`, :305-330): the text selection

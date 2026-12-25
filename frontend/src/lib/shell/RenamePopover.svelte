@@ -21,6 +21,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import type { SdkAnchor } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
 
@@ -144,7 +145,7 @@
 			<div class="rn">
 				<Popover bind:open={pickerOpen}>
 					<PopoverTrigger class="rn-b" aria-label={m.page_icon_change()} title={m.page_icon_change()}>
-						{#if icon !== null}
+						{#if drawableIcon(icon) !== null}
 							<IconMark value={icon} />
 						{:else}
 							<FileText size={16} />

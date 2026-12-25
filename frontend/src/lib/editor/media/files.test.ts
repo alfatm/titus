@@ -57,4 +57,14 @@ describe('unnamedFile', () => {
 		expect(typeExt('Application/PDF; charset=binary')).toBe('pdf');
 		expect(typeExt('application/x-thing')).toBeUndefined();
 	});
+
+	it('names a picture without a name `image-` and its hex, with its type\'s extension, as a file takes `file-`', () => {
+		// the mutation: a nameless picture saved as the bare word `image`, with no hex and no extension; the
+		// picture's stem read as `file-`
+		expect(unnamedFile('asset:' + '0123abcd'.repeat(8), 'image')).toBe('image-0123abcd');
+		const dot = 'data:image/png;base64,iVBORw0KGgo=';
+		expect(unnamedFile(dot, 'image')).toBe(`${unnamedStem(dot, 'image')}.png`);
+		expect(unnamedFile(dot, 'image')).toMatch(/^image-[0-9a-f]{8}\.png$/);
+		expect(unnamedFile(dot, 'image').slice(6)).toBe(unnamedFile(dot).slice(5)); // the same hex as the file's
+	});
 });

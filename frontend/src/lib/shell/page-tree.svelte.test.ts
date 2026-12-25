@@ -421,8 +421,9 @@ describe('PageTree', () => {
 	});
 
 	it('a page made by the head\'s + or a row\'s + asks to open with its title selected', async () => {
-		// Mutation: `newPage` or `addInside` navigates without `requestTitleSelect`, so the new page opens
+		// Mutation: `newPage` or `addInside` navigates without `openWithTitleSelect`, so the new page opens
 		// with nothing focused and typing names nothing.
+		gotoStub.mockImplementation(() => new Promise(() => {})); // the navigations still run: the requests stand
 		const { view, testing } = await mountTree();
 		const { takeTitleSelect } = await import('#lib/collab/title-select');
 		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));

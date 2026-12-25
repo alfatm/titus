@@ -25,6 +25,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { refreshFavorites } from './favorites.svelte';
 	import { restoredToast } from './restored-toast';
@@ -128,7 +129,7 @@
 				{#each rows as item (item.page.id)}
 					<div class="res">
 						<span class="ri">
-							{#if item.page.icon}<IconMark value={item.page.icon} />{:else}<FileText size={16} />{/if}
+							{#if drawableIcon(item.page.icon) !== null}<IconMark value={item.page.icon} />{:else}<FileText size={16} />{/if}
 						</span>
 						<div class="rb">
 							{rowTitle(item)}

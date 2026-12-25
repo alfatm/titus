@@ -122,6 +122,29 @@ export function isMenuKey(event: KeyboardEvent): boolean {
 	return (event.key === 'ContextMenu' && !event.shiftKey) || (event.key === 'F10' && event.shiftKey);
 }
 
+/** A menu key's menu just opened from its prevented keydown: some browsers still send the key's own `contextmenu`
+ * after it, which must not open the menu again as a pointer menu at the event's point. That next `contextmenu` is
+ * swallowed — unless a pointer press comes first, as a right-click's own press does before its `contextmenu`. */
+let menuKeyEcho = false;
+
+function pointerPressed(): void {
+	menuKeyEcho = false;
+}
+
+/** Note that the menu key opened its menu from its keydown: the `contextmenu` that follows it is its echo. */
+export function menuKeyOpened(): void {
+	menuKeyEcho = true;
+	window.addEventListener('pointerdown', pointerPressed, { capture: true, once: true });
+}
+
+/** Whether a `contextmenu` now is the echo of the menu key that just opened its menu; taken: true once. */
+export function takeMenuKeyEcho(): boolean {
+	const echo = menuKeyEcho;
+	menuKeyEcho = false;
+	window.removeEventListener('pointerdown', pointerPressed, { capture: true });
+	return echo;
+}
+
 /** `entries` made fit for a keyboard menu, whose keys run a row's `action` only: a row with a submenu opens it as a
  * keyboard menu of its own at the same place, as the range menu's Cell colour does. */
 export function keyboardEntries(entries: MenuEntry[]): MenuEntry[] {

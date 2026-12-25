@@ -17,6 +17,7 @@
 	import type { Page } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { placeOptions } from './pickers';
 	import type { PlaceOption } from './pickers';
 	import { stepActive } from './search';
@@ -114,7 +115,7 @@
 	}}
 >
 	<PopoverTrigger class={buttonClass} title={m.search_loc()} aria-haspopup="listbox">
-		{#if place?.icon}<span><IconMark value={place.icon} /></span>{/if}
+		{#if drawableIcon(place?.icon) !== null}<span><IconMark value={place?.icon} /></span>{/if}
 		<span>{label}</span>
 		<ChevronDown size={14} />
 	</PopoverTrigger>
@@ -152,7 +153,7 @@
 					<span>
 						{#if option.id === null}
 							<Globe size={16} />
-						{:else if option.icon !== null}
+						{:else if drawableIcon(option.icon) !== null}
 							<IconMark value={option.icon} />
 						{:else}
 							<FileText size={16} />
