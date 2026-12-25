@@ -1132,3 +1132,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/model/markdown.svelte.test.ts › brackets and stars in a title or a file’s name are escaped: drop `mdEsc` from the page's title, the sub-page's or the file's name.
 - frontend/src/lib/editor/model/html.svelte.test.ts › a caption follows its picture, and stands alone when there is no source: drop the caption; write it only beside a source; write an empty one.
 - frontend/src/lib/editor/model/html.svelte.test.ts › a to-do keeps its box and a callout its icon, in an export alone: ignore `checked`; write either without `links`.
+- frontend/src/lib/export/archive.svelte.test.ts › the run › a breadcrumb writes the path of the page it is in: hand the renderers no trail, or the root's for every page; name the page by the tree.

@@ -15,8 +15,8 @@ import type { Page, QueryOptionsResult } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { hashKey } from '@tanstack/svelte-query';
+import { trailOf } from '#lib/editor/breadcrumb';
 import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } from '#lib/editor/page-ops';
-import { crumbTrail } from '#lib/shell/breadcrumbs';
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
 import { BlockRefs } from './block-refs';
@@ -85,18 +85,11 @@ function mentionPages(): MentionPage[] | undefined {
 	}));
 }
 
-/** Page `pageId`'s path in the tree query's cached answer, as a breadcrumb shows it: its ancestors root first, then
- * itself, each with the titles of the crumbs before it as its path; [] when the tree does not hold it; `undefined`
- * while the cache holds no answer (`cachedAnswer`). */
+/** Page `pageId`'s path in the tree query's cached answer, as a breadcrumb shows it (`trailOf`); `undefined` while the
+ * cache holds no answer (`cachedAnswer`). */
 function mentionTrail(pageId: string): MentionPage[] | undefined {
 	const cached = cachedAnswer(api.pagesservice.tree.queryOptions());
-	if (cached === undefined) return undefined;
-	const titles: string[] = [];
-	return crumbTrail(toTreePages(cached), pageId).map((page) => {
-		const path = titles.join(' / ');
-		titles.push(page.title);
-		return { id: page.id, title: page.title, icon: page.icon ?? null, path };
-	});
+	return cached === undefined ? undefined : trailOf(toTreePages(cached), pageId);
 }
 
 /** Call `cb` on every change to the cache entry of one of `keys`, or — `fresh` — only when a fetch answered. */

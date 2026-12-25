@@ -313,6 +313,22 @@ describe('the run', () => {
 		await expect(runExport(opts('R', true, true), run)).rejects.toBe(failure);
 	});
 
+	it('a breadcrumb writes the path of the page it is in', async () => {
+		// Catches: the path left out of an export; the root's written on every page; a parent in the archive linked at
+		// the workspace; the page named by the tree and not by its own document.
+		const crumb: BlockView = { id: 'bc', type: 'breadcrumb', pos: 'a', indent: 0 };
+		const run = deps(tree, {
+			R: { id: 'R', title: 'Root', blocks: [crumb] },
+			T: { id: 'T', title: 'Third now', blocks: [crumb] }
+		});
+		await runExport(opts('T', false, false), run);
+		expect(await run.downloads[0]![0].text()).toBe(`# Third now\n\n[Root](${ORIGIN}/p/R) / Third now\n`);
+		await runExport(opts('R', true, false), run);
+		const archive = await run.downloads[1]![0].text(); // stored, so the pages' text stands in it as written
+		expect(archive).toContain('# Root\n\nRoot\n');
+		expect(archive).toContain('# Third now\n\n[Root](../Root.md) / Third now\n');
+	});
+
 	it('one page, nothing to fetch, is one file', async () => {
 		// Catches: always zipping; a `data:` picture dropped from the text with *Include pictures and files* off;
 		// the one file linking into an archive that is not there.
