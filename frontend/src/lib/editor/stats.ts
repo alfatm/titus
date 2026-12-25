@@ -1,8 +1,8 @@
 // How long a page is (offidia's `textStats` and `pageStatsEl`, view-page-look.js:430-481): its words, its characters
 // with and without spaces, its blocks and the minutes it takes to read, and the same for what is selected on it. The
 // text counted is what a reader sees: the title, every block's text (inside closed toggles too), table cells,
-// captions, a file's name; an equation is one word and one character, whatever its TeX. Read when the ⋯ opens, never
-// while typing.
+// captions, a file's name, a bookmark's title and description; an equation is one word and one character, whatever its
+// TeX. Read when the ⋯ opens, never while typing.
 
 import type { MenuEntry } from '#lib/ui/menu';
 import { versionStamp } from '#lib/history/history';
@@ -20,7 +20,7 @@ const IDEOGRAPH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Scrip
 const WORD = /[\p{L}\p{M}\p{N}\ue002]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
 
 /** The blocks that show their file's name. */
-const NAMED: ReadonlySet<string> = new Set(['file', 'audio', 'pdf']);
+const NAMED: ReadonlySet<string> = new Set(['file', 'audio', 'pdf', 'bookmark']);
 
 /** How long a text is. */
 export interface TextStats {
@@ -54,8 +54,8 @@ function equationsAsOne(text: string): string {
 }
 
 /** The text a reader sees in `view`: a rich block's text, a code block's code, an equation as one, a table's cells, a
- * caption under what a block draws and a file's name; nothing for a divider, a link to a page, a contents or a trail.
- * Needs a DOM (the stored text is sanitised as it is drawn). */
+ * caption under what a block draws, a file's name, a bookmark's title and description; nothing for a divider, a link to
+ * a page, a contents or a trail. Needs a DOM (the stored text is sanitised as it is drawn). */
 export function blockText(view: BlockView): string {
 	if (view.type === 'code') return view.text ?? '';
 	if (view.type === 'equation') return (view.text ?? '').trim() === '' ? '' : MATH;
@@ -67,7 +67,8 @@ export function blockText(view: BlockView): string {
 	if (!CAPTIONED.has(view.type)) return '';
 	const caption = equationsAsOne(unitText(view.html ?? ''));
 	const name = NAMED.has(view.type) && typeof view.name === 'string' ? view.name : '';
-	return [name, caption].filter((part) => part !== '').join('\n');
+	const desc = view.type === 'bookmark' ? (view.desc ?? '') : '';
+	return [name, desc, caption].filter((part) => part !== '').join('\n');
 }
 
 /** The whole page's text: its title over every block's, one line each. Needs a DOM. */

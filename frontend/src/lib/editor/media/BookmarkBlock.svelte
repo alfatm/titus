@@ -19,9 +19,9 @@
 	import type { PageUndo } from '../model/undo';
 	import { bookmarkEditing, editBookmark } from './bookmark-edit.svelte';
 	import BookmarkEdit from './BookmarkEdit.svelte';
-	import { hostOf, webAddress } from './embed-url';
+	import { hostOf } from './embed-url';
 	import { changeAddress } from './link-place';
-	import { assetIdOf, mediaUrl } from './src';
+	import { assetIdOf, mediaUrl, webSrc } from './src';
 
 	let {
 		model,
@@ -44,7 +44,7 @@
 	} = $props();
 
 	/** The page the card opens: a web address as stored, else undefined (a peer's `javascript:` never reaches `href`). */
-	const url = $derived(view.src === undefined ? undefined : webAddress(view.src) === undefined ? undefined : view.src);
+	const url = $derived(webSrc(view.src));
 	const host = $derived(hostOf(url));
 	const title = $derived(view.name || host || url || '');
 	/** The picture and the icon, shown only from uploaded files. */

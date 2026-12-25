@@ -52,10 +52,13 @@ describe('embedInfo', () => {
 
 	it("a Google Maps embed address is kept as it stands only on a map's path, never on the redirector's", () => {
 		// the mutation: `output=embed` kept on any path (`maps.google.com/url?q=…` would redirect a frame holding the
-		// service's own origin to anywhere, this install included), or a real embed address rewritten
+		// service's own origin to anywhere, this install included), or a real embed address rewritten to another map; the typed host kept
 		const embed = 'https://www.google.com/maps/embed?pb=!1m18';
 		expect(embedInfo(embed)?.src).toBe(embed);
-		expect(embedInfo('https://maps.google.com/maps?q=Berlin&output=embed')?.src).toBe('https://maps.google.com/maps?q=Berlin&output=embed');
+		expect(embedInfo('https://maps.google.com/maps?q=Berlin&output=embed')?.src).toBe('https://www.google.com/maps?q=Berlin&output=embed');
+		// a host that only reads like Google's keeps none of itself in the frame
+		expect(embedInfo('https://google.at.ua/maps/embed?pb=!1m18')?.src).toBe(embed);
+		expect(embedInfo('https://maps.google.de/?q=Berlin&output=embed')?.src).toBe('https://www.google.com/maps?q=Berlin&output=embed');
 		expect(embedInfo('https://maps.google.com/url?q=https://wiki.example.org/&output=embed')?.src).toBe(
 			'https://www.google.com/maps?q=https%3A%2F%2Fwiki.example.org%2F&output=embed'
 		);

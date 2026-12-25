@@ -33,13 +33,12 @@ import { fillBookmark, refreshBookmark } from './bookmark';
 import { editBookmark } from './bookmark-edit.svelte';
 import { openCaption } from './caption.svelte';
 import { downloadUrl } from './download';
-import { webAddress } from './embed-url';
 import { ACCEPT, playedKindOfName, unnamedFile } from './files';
 import { changeAddress } from './link-place';
 import type { MediaKind, PlayedKind } from './files';
 import { openLightbox } from './open-lightbox';
 import { pickFile } from './pick';
-import { assetIdOf, isRemote, mediaUrl } from './src';
+import { assetIdOf, isRemote, mediaUrl, webSrc } from './src';
 import { uploads } from './uploads.svelte';
 import { uploadAsset } from './upload';
 
@@ -147,7 +146,7 @@ function linkRows(
 	height: number | undefined,
 	before: Restore
 ): ActionRow[] {
-	const url = src === undefined ? undefined : webAddress(src) === undefined ? undefined : src;
+	const url = webSrc(src);
 	if (url === undefined) return [];
 	const rows: ActionRow[] = [];
 	const turn = (to: 'bookmark' | 'embed') => (): void => {

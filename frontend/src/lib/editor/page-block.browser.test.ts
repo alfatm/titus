@@ -311,7 +311,7 @@ describe('link to page', () => {
 		await focusAt(user, h.txt(h.ids[0]), 0);
 		await user.keyboard('/link');
 		await opened();
-		expect(rowLabels()).toEqual(['Link to page']);
+		expect(rowLabels()).toEqual(['Link to page', 'Web bookmark']);
 		await user.keyboard('{Enter}');
 		await expect.poll(() => filterInput() !== null).toBe(true);
 		await expect.poll(rowLabels).toEqual(['Alpha', 'Beta']);
@@ -335,7 +335,7 @@ describe('link to page', () => {
 		await focusAt(user, h.txt(h.ids[0]), 0);
 		await user.keyboard('/link');
 		await opened();
-		expect(rowLabels()).toEqual(['Link to page']);
+		expect(rowLabels()).toEqual(['Link to page', 'Web bookmark']);
 		await user.keyboard('{Enter}');
 		await expect.poll(() => filterInput() !== null).toBe(true);
 		await expect.poll(rowLabels).toEqual(['Alpha', 'Beta']);

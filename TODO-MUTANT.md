@@ -1742,3 +1742,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/model/markdown.svelte.test.ts › a bookmark is its title linked and its description quoted, its picture where shown; an embed its address (D-043): keep the description's line breaks; write the picture without `links.shows`.
 - frontend/src/lib/export/archive.svelte.test.ts › a bookmark in the archive (D-043) › packs a bookmark's uploaded picture and icon, never its address, and nothing of an embed: pack `src`; drop `icon` from `wantedFiles`.
 - frontend/src/lib/editor/block-mention.browser.test.ts › another page's block gets the fallback label; a page the tree lacks and a bare path paste plainly, another origin as a link: let `pasteAddress` take a `#p/…` path or this install's address.
+- frontend/src/lib/editor/media/BookmarkBlock.svelte: read the card's address with `webAddress`, which takes the `src` of `<iframe>` code hidden in a `javascript:` address.
+- frontend/src/lib/editor/media/embed-url.ts (`googleMaps`): keep the typed host of an embed address (`google.at.ua`).
+- frontend/src/lib/editor/media/BookmarkEdit.svelte (`save`): write every field, changed or not, over what arrived meanwhile.
+- frontend/src/lib/editor/stats.ts (`blockText`): leave a bookmark's title or description out.

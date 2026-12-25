@@ -181,10 +181,13 @@ export function embedInfo(url: string | undefined): EmbedInfo | undefined {
 
 /** offidia's Google Maps rules (block-media.js:270-283), an embed address kept as it stands only on a map's own path:
  * on another path of a Google host (`maps.google.com/url?q=…`, its redirector) it could land anywhere, this install
- * included, in a frame that keeps its own origin. */
+ * included, in a frame that keeps its own origin. It is asked of `www.google.com` whatever host was typed: `google.at.ua`
+ * reads like a Google of some country and is anybody's. */
 function googleMaps(u: URL, path: string, q: URLSearchParams): EmbedInfo {
 	const mk = (src: string): EmbedInfo => ({ kind: 'gmaps', label: 'Google Maps', height: 400, src });
-	if (/^\/maps\/embed(\/|$)/.test(path) || (q.get('output') === 'embed' && /^\/(maps\/?)?$/.test(path))) return mk(u.href);
+	if (/^\/maps\/embed(\/|$)/.test(path) || (q.get('output') === 'embed' && /^\/(maps\/?)?$/.test(path))) {
+		return mk('https://www.google.com' + (path === '/' ? '/maps' : path) + u.search);
+	}
 	const mid = q.get('mid');
 	if (/^\/maps\/d\/(?:u\/\d+\/)?(?:edit|viewer|embed)/.test(path) && mid !== null && mid !== '') {
 		return mk('https://www.google.com/maps/d/embed?mid=' + encodeURIComponent(mid));

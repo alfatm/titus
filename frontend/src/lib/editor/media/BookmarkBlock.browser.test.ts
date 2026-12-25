@@ -67,11 +67,14 @@ describe('the bookmark block', () => {
 	});
 
 	it("a peer's address that is no web address never reaches `href`: the block says so", async () => {
-		// Mutation caught: a `javascript:` address put on the card's link (a click runs it on the app's origin).
-		const { blk } = bookmarkPage({ src: 'javascript:alert(1)' });
-		await tick();
-		expect(blk().querySelector('a')).toBeNull();
-		expect(blk().textContent).toContain(m.bookmark_unreadable());
+		// Mutation caught: a `javascript:` address put on the card's link (a click runs it on the app's origin); one hiding
+		// an `<iframe>` with a web address read as that address and put there as it stands.
+		for (const src of ['javascript:alert(1)', 'javascript:alert(1)//<iframe src="https://example.com/">']) {
+			const { blk } = bookmarkPage({ src });
+			await tick();
+			expect(blk().querySelector('a')).toBeNull();
+			expect(blk().textContent).toContain(m.bookmark_unreadable());
+		}
 	});
 
 	it('*Edit bookmark* writes the title, the description and the address as one undo step; a wrong address stays open', async () => {
@@ -103,6 +106,22 @@ describe('the bookmark block', () => {
 		expect(preview).toHaveBeenCalledWith({ url: 'https://example.org/b' });
 		ed.undo.undo();
 		expect(ed.model.block(id)).toMatchObject({ src: 'https://example.com/a', name: 'Old', icon: ICON });
+	});
+
+	it('*Edit bookmark* writes only what was changed in it: a title that arrived meanwhile stays', async () => {
+		// Mutation caught: every field written as the dialog opened with it, erasing what the preview or another person
+		// filled while it stood open.
+		const user = userEvent.setup();
+		const { ed, id, blk } = bookmarkPage({ src: 'https://example.com/a' });
+		await tick();
+		blk().querySelector<HTMLButtonElement>(`button[aria-label="${m.bookmark_edit()}"]`)?.click();
+		await expect.poll(() => document.querySelector('.bm-edit') !== null).toBe(true);
+		ed.model.fillPreview(id, 'https://example.com/a', { name: 'Read', thumb: THUMB });
+		const dialog = document.querySelector('.bm-edit') as HTMLElement;
+		await user.type(dialog.querySelector('[name="bm-desc"]') as HTMLElement, 'Said');
+		await user.click(dialog.querySelector('button.save') as HTMLElement);
+		await expect.poll(() => document.querySelector('.bm-edit') === null).toBe(true);
+		expect(ed.model.block(id)).toMatchObject({ name: 'Read', desc: 'Said', thumb: THUMB });
 	});
 
 	it('read-only, the card stands with no tools', async () => {

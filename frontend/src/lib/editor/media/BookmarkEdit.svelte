@@ -1,7 +1,8 @@
 <!--
 	*Edit bookmark* (offidia's `editBookmark`, block-media.js:552-598): the address, the title, the description and the
 	picture — one uploaded here, or none — written on *Save* as one undo step. An address that is no `http(s)` one is
-	refused where it is typed, the dialog staying open. A new address drops the old site's icon, and the server is then
+	refused where it is typed, the dialog staying open. Only what was changed here is written: a preview or a person who
+	filled another field meanwhile keeps it. A new address drops the old site's icon, and the server is then
 	asked about the new page, filling only what was left empty. A picture is uploaded at once and kept only on *Save*.
 -->
 <script lang="ts">
@@ -76,17 +77,17 @@
 			closeBookmarkEdit();
 			return;
 		}
-		const moved = url !== now.src;
+		const moved = address.trim() !== (start?.src ?? '') && url !== now.src;
+		const fields: Parameters<PageModel['set']>[1] = {};
+		if (moved) {
+			fields.src = url;
+			fields.icon = undefined;
+		}
+		if (title !== (start?.name ?? '')) fields.name = title.trim().slice(0, TITLE_MAX);
+		if (desc !== (start?.desc ?? '')) fields.desc = desc.trim().replace(/\s+/g, ' ').slice(0, BLOCK_DESC_MAX);
+		if (thumb !== start?.thumb) fields.thumb = thumb;
 		const before = bookmarkEditing.before;
-		undo.structural(before, () =>
-			model.set(id, {
-				src: url,
-				name: title.trim().slice(0, TITLE_MAX),
-				desc: desc.trim().replace(/\s+/g, ' ').slice(0, BLOCK_DESC_MAX),
-				thumb,
-				...(moved ? { icon: undefined } : {})
-			})
-		);
+		if (Object.keys(fields).length > 0) undo.structural(before, () => model.set(id, fields));
 		closeBookmarkEdit();
 		if (moved) void fillBookmark(model, id);
 	}

@@ -41,7 +41,7 @@ describe('textStats', () => {
 describe('the text a reader sees', () => {
 	it('counts the title, rich text, code, cells, captions and a file’s name; nothing a block only draws', () => {
 		// Mutation caught: the title left out; a table's cells, a caption or a file's name not counted; a video's name,
-		// which only paper shows, counted; the markup of a rich text counted; a divider, a link to a page, a contents or a trail counting words of their own.
+		// which only paper shows, counted; a bookmark's title or description not; the markup of a rich text counted; a divider, a link to a page, a contents or a trail counting words of their own.
 		const blocks = [
 			block('h1', { html: 'Big <b>bold</b> head' }),
 			block('code', { text: 'let x = 1;' }),
@@ -53,6 +53,7 @@ describe('the text a reader sees', () => {
 			block('audio', { src: 'asset:z', name: 'talk.mp3' }),
 			block('pdf', { src: 'asset:w', name: 'plan.pdf' }),
 			block('video', { src: 'asset:v', name: 'clip.mp4' }),
+			block('bookmark', { src: 'https://example.com/', name: 'A site', desc: 'about it' }),
 			block('divider'),
 			block('page', { page: 'p1' }),
 			block('toc'),
@@ -67,7 +68,9 @@ describe('the text a reader sees', () => {
 			'a caption',
 			'report.pdf',
 			'talk.mp3',
-			'plan.pdf'
+			'plan.pdf',
+			'A site',
+			'about it'
 		]);
 	});
 
