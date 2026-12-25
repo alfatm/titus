@@ -89,23 +89,41 @@ pub async fn backlinks_up_to(pool: &PgPool, page: PageId, limit: i64) -> erris::
     // The id must name a page — an unknown one answers `pages::Error::NotFound`; a trashed one answers too.
     let target = pages::get(pool, page).await?;
     let parent = target.parent_id.map(|parent| parent.0);
-    let rows: Vec<(Uuid, String, Option<String>, String, i64, i64)> =
+    let rows: Vec<BacklinkRow> =
         sqlx::query_as(BACKLINKS).bind(page.0).bind(parent).bind(limit).fetch_all(pool).await?;
-    let Some((_page, _block, _target, _body, total, linking)) = rows.first() else {
+    if rows.is_empty() {
         return Ok(Backlinks { links: Vec::new(), total: 0, pages: 0 });
-    };
-    let (total, linking) = (*total, *linking);
+    }
     let sources: BTreeSet<Uuid> = rows.iter().map(|row| row.0).collect();
     let ids: Vec<PageId> = sources.into_iter().map(PageId).collect();
     let standing = pages::by_ids(pool, &ids).await?;
+    Ok(tally(rows, standing))
+}
+
+/// One row of [`BACKLINKS`]: the source page, its block, the block named, the block's text, then `total`, `pages`
+/// and how many entries of the whole set the source page holds.
+pub(crate) type BacklinkRow = (Uuid, String, Option<String>, String, i64, i64, i64);
+
+/// The answer of `rows` read back against the pages `standing` answered. A source missing from `standing` was purged
+/// between the two reads: its entries are left out, and out of `total` and `pages` too, all of them, the ones past
+/// the limit included.
+pub(crate) fn tally(rows: Vec<BacklinkRow>, standing: Vec<pages::Page>) -> Backlinks {
     let by_id: HashMap<Uuid, pages::Page> = standing.into_iter().map(|page| (page.id.0, page)).collect();
+    let (mut total, mut linking) = rows.first().map_or((0, 0), |row| (row.4, row.5));
+    let mut purged: BTreeSet<Uuid> = BTreeSet::new();
     let mut links = Vec::with_capacity(rows.len());
-    for (source, block_id, target_block, body, _total, _pages) in rows {
-        // A page `by_ids` did not answer was purged between the two reads.
-        let Some(page) = by_id.get(&source) else { continue };
+    for (source, block_id, target_block, body, _total, _pages, from_source) in rows {
+        let Some(page) = by_id.get(&source) else {
+            let first = purged.insert(source);
+            if first {
+                total = total.saturating_sub(from_source);
+                linking = linking.saturating_sub(1);
+            }
+            continue;
+        };
         links.push(Backlink { page: page.clone(), block_id, text: cut(&body), target_block });
     }
-    Ok(Backlinks { links, total, pages: linking })
+    Backlinks { links, total, pages: linking }
 }
 
 /// Where each of `refs` lands, in their order. More than [`REFS_MAX`] is [`Error::TooManyRefs`] (inside the
@@ -118,38 +136,62 @@ pub async fn resolve(pool: &PgPool, refs: &[BlockRef]) -> erris::Result<Vec<Reso
     if refs.is_empty() {
         return Ok(Vec::new());
     }
-    let page_ids: Vec<Uuid> = refs.iter().map(|asked| asked.page.0).collect();
-    let block_ids: Vec<String> = refs.iter().map(|asked| asked.block.clone()).collect();
-    let rows: Vec<ResolveRow> =
-        sqlx::query_as(RESOLVE).bind(&page_ids).bind(&block_ids).bind(FORWARD_HOPS).fetch_all(pool).await?;
-    let one_each = rows.len() == refs.len();
+    // An id no block can have (a NUL, which PostgreSQL refuses, or anything an address does not take) is `Gone`
+    // without a query, so it cannot fail the other references of the call.
+    let asked: Vec<&BlockRef> = refs.iter().filter(|asked| model::link::is_block_id(&asked.block)).collect();
+    let page_ids: Vec<Uuid> = asked.iter().map(|asked| asked.page.0).collect();
+    let block_ids: Vec<String> = asked.iter().map(|asked| asked.block.clone()).collect();
+    let rows: Vec<ResolveRow> = if asked.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(RESOLVE).bind(&page_ids).bind(&block_ids).bind(FORWARD_HOPS).fetch_all(pool).await?
+    };
+    let one_each = rows.len() == asked.len();
     if !one_each {
-        return Err(erris::report!("{} references answered {} rows", refs.len(), rows.len()));
+        return Err(erris::report!("{} references answered {} rows", asked.len(), rows.len()));
     }
-    // One row per reference, in the order asked: the SQL orders by the ordinal.
-    let answers = refs
-        .iter()
-        .zip(rows)
-        .map(|(asked, (_ord, end_page, end_block, hops, indexed, standing, behind, text))| {
-            let moved = hops > 0;
-            let state = match (indexed, standing, behind) {
-                (true, true, _) if moved => State::Moved,
-                (true, true, _) => State::Live,
-                (true, false, _) => State::Trashed,
-                (false, _, true) => State::Pending,
-                (false, _, false) => State::Gone,
-            };
-            let current = match state {
-                State::Gone => asked.clone(),
-                State::Live | State::Moved | State::Trashed | State::Pending => {
-                    BlockRef { page: PageId(end_page), block: end_block }
+    // One row per queried reference, in the order asked: the SQL orders by the ordinal.
+    let mut rows = rows.into_iter();
+    let mut answers = Vec::with_capacity(refs.len());
+    for asked in refs {
+        let possible = model::link::is_block_id(&asked.block);
+        let row = if possible { rows.next() } else { None };
+        let answer = match row {
+            Some(row) => landed(asked, row),
+            None => {
+                Resolved {
+                    page: asked.page,
+                    block: asked.block.clone(),
+                    state: State::Gone,
+                    current: asked.clone(),
+                    text: String::new(),
                 }
-            };
-            let text = if indexed { cut(&text) } else { String::new() };
-            Resolved { page: asked.page, block: asked.block.clone(), state, current, text }
-        })
-        .collect();
+            }
+        };
+        answers.push(answer);
+    }
     Ok(answers)
+}
+
+/// Where `asked` lands, read from its row of [`RESOLVE`].
+fn landed(asked: &BlockRef, row: ResolveRow) -> Resolved {
+    let (_ord, end_page, end_block, hops, indexed, standing, behind, text) = row;
+    let moved = hops > 0;
+    let state = match (indexed, standing, behind) {
+        (true, true, _) if moved => State::Moved,
+        (true, true, _) => State::Live,
+        (true, false, _) => State::Trashed,
+        (false, _, true) => State::Pending,
+        (false, _, false) => State::Gone,
+    };
+    let current = match state {
+        State::Gone => asked.clone(),
+        State::Live | State::Moved | State::Trashed | State::Pending => {
+            BlockRef { page: PageId(end_page), block: end_block }
+        }
+    };
+    let text = if indexed { cut(&text) } else { String::new() };
+    Resolved { page: asked.page, block: asked.block.clone(), state, current, text }
 }
 
 /// One row of [`RESOLVE`]: the ordinal, the walk's end (page, block, hops), then `indexed`, `standing`, `behind`
@@ -169,8 +211,8 @@ pub fn cut(text: &str) -> String {
 }
 
 /// A page's backlinks. Visible = not trashed and under no trashed ancestor, as `PAGES` in `query.rs` reads it.
-/// `total` is `count(*) OVER ()`, `pages` the distinct linking pages, both over the whole `found` set before the
-/// limit (Postgres has no `count(DISTINCT …) OVER ()`).
+/// `total` is `count(*) OVER ()`, `pages` the distinct linking pages, `from_source` the entries of the row's source
+/// page, all over the whole `found` set before the limit (Postgres has no `count(DISTINCT …) OVER ()`).
 const BACKLINKS: &str = "
     -- BACKLINKS: $1 the page linked to, $2 its parent or NULL, $3 the most entries.
     WITH RECURSIVE visible AS (
@@ -188,7 +230,8 @@ const BACKLINKS: &str = "
           AND NOT (l.kind = 'page_block' AND l.source_page IS NOT DISTINCT FROM $2::uuid)
     )
     SELECT f.source_page, f.source_block, f.target_block, b.body, count(*) OVER () AS total,
-           (SELECT count(DISTINCT source_page) FROM found) AS pages
+           (SELECT count(DISTINCT source_page) FROM found) AS pages,
+           count(*) OVER (PARTITION BY f.source_page) AS from_source
     FROM found f
     JOIN search_blocks b ON b.page_id = f.source_page AND b.block_id = f.source_block
     JOIN pages p ON p.id = f.source_page

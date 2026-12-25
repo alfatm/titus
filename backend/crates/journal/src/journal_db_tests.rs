@@ -876,6 +876,8 @@ async fn an_append_files_its_forwards_in_its_transaction() -> erris::Result<()> 
     let author = member(pool).await?;
     let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
     let page = PageId::generate();
+    // A move goes into a page the tree holds: one without its row refuses it whole.
+    page_row(pool, author, page, "Target").await?;
     let source = PageId::generate();
     let forward = |from: &str, to: &str| {
         Forward { from_page: source, from_block: from.to_owned(), to_block: to.to_owned(), marks: Vec::new() }

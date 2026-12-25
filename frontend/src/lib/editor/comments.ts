@@ -191,14 +191,31 @@ export function replacedWords(root: HTMLElement): Replacing | null {
 	return { id: el.getAttribute('data-edit') ?? '', outside };
 }
 
-/** What a paste into this page may keep of its marks: a thread of this page no mark of which stands in `model` now
- * (its text was cut), or whose marks all stand inside the words the paste replaces (`replacing`): they leave as the
- * paste comes in, so its copy may keep them. A mark never stands in two places after a paste. Counted once, when
- * called: the marks of one paste stand or fall together. */
+/** The threads whose marks this tab's last cut took off a page, and that page: what a paste may keep before the
+ * page's comments are read, or when that read failed. */
+let lastCut: { page: string; threads: ReadonlySet<string> } | null = null;
+
+/** Note what a cut on page `page` took: the threads of the marks it put on the clipboard, none for a cut of plain
+ * words. Each cut replaces the last. */
+export function rememberCut(page: string, threads: Iterable<string>): void {
+	lastCut = { page, threads: new Set(threads) };
+}
+
+/** The threads whose marks this tab's last cut took off page `page`; none when that cut was on another page. */
+export function cutThreads(page: string): ReadonlySet<string> {
+	return lastCut !== null && lastCut.page === page ? lastCut.threads : new Set();
+}
+
+/** What a paste into this page may keep of its marks: a thread of this page, or one whose marks this tab's last cut
+ * on it took (`cut`, `cutThreads`), no mark of which stands in `model` now (its text was cut), or whose marks all
+ * stand inside the words the paste replaces (`replacing`): they leave as the paste comes in, so its copy may keep
+ * them. A mark never stands in two places after a paste. Counted once, when called: the marks of one paste stand or
+ * fall together. */
 export function pasteMarks(
 	model: PageModel,
 	threads: PageComments['threads'],
-	replacing: Replacing | null = null
+	replacing: Replacing | null = null,
+	cut: ReadonlySet<string> = new Set()
 ): MarkFilter {
 	const standing = new Set<string>();
 	/** The marks of `html`, unless it is the replaced editable's: there only those with words outside the selection. */
@@ -219,6 +236,7 @@ export function pasteMarks(
 	for (const list of threads.values()) {
 		for (const thread of list) if (!standing.has(thread.id)) free.add(thread.id);
 	}
+	for (const thread of cut) if (!standing.has(thread)) free.add(thread);
 	return (thread) => free.has(thread);
 }
 

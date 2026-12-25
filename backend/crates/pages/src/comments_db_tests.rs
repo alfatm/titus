@@ -105,6 +105,41 @@ async fn a_page_lists_its_threads_oldest_first_open_and_resolved() -> erris::Res
     Ok(())
 }
 
+/// Three threads stored by hand, the largest id the oldest: the page lists them by when they were made, whatever their
+/// ids say, every run.
+///
+/// Mutation this catches: the order by id instead of by creation (the three would come back reversed).
+#[tokio::test]
+#[ignore = "database"]
+async fn threads_are_listed_by_their_moment_not_their_id() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Ann", None).await, "Ann")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let ids = [3_u128, 2, 1].map(|n| uuid::Uuid::from_u128(0x7e00 + n));
+    for (age, id) in ids.iter().enumerate() {
+        let minutes_ago = i32::try_from(10 - age).unwrap_or_default();
+        sqlx::query(
+            "INSERT INTO comment_threads (id, page_id, created_at) VALUES ($1, $2, now() - make_interval(mins => $3))",
+        )
+        .bind(id)
+        .bind(page.id.0)
+        .bind(minutes_ago)
+        .execute(pool)
+        .await?;
+        sqlx::query("INSERT INTO comments (id, thread_id, author, body, created_at) VALUES ($1, $2, $3, 'hi', now())")
+            .bind(uuid::Uuid::new_v4())
+            .bind(id)
+            .bind(ann.0)
+            .execute(pool)
+            .await?;
+    }
+    let found = be::ok!(comments::list(pool, page.id).await, "the page's threads answer")?;
+    let listed: Vec<uuid::Uuid> = found.iter().map(|thread| thread.id.0).collect();
+    be::eq!(listed, ids.to_vec(), "the oldest first, though its id is the largest")?;
+    Ok(())
+}
+
 /// A resolved thread, and another member replies: the thread is open again, both comments in it.
 ///
 /// Mutation this catches: the reply not clearing the resolution (the thread would stay resolved with a fresh
@@ -370,6 +405,34 @@ async fn a_reply_waits_for_the_thread_and_sees_what_became_of_it() -> erris::Res
         .fetch_one(pool)
         .await?;
     be::eq!(rows, 1, "and no row was added")?;
+    Ok(())
+}
+
+/// A transaction of the test's own purges the page: a new thread on it waits for the purge, and once it commits the
+/// thread answers `NotFound`, adding no row.
+///
+/// Mutation this catches: the page's row not held before the thread is inserted (the insert's foreign key fails once
+/// the purge commits, and the member is told of a fault instead of a page that is gone).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_thread_on_a_page_purged_meanwhile_is_not_found() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Ann", None).await, "Ann")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+
+    let mut purge = pool.begin().await?;
+    sqlx::query("DELETE FROM pages WHERE id = $1").bind(page.id.0).execute(&mut *purge).await?;
+    let create = comments::create(pool, ann, page.id, None, "too late");
+    tokio::pin!(create);
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut create).await;
+    be::sure!(early.is_err(), "the thread waits for the purge")?;
+    purge.commit().await?;
+    let outcome = create.await.into_std();
+    let report = be::err!(outcome, "the thread sees the page gone")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == page.id)), "NotFound")?;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM comment_threads").fetch_one(pool).await?;
+    be::eq!(rows, 0, "and no thread was added")?;
     Ok(())
 }
 

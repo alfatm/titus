@@ -55,6 +55,38 @@ async fn members_walk_the_wire_in_name_order() -> erris::Result<()> {
     Ok(())
 }
 
+/// Members whose names fold to one are listed by id: three of them stored with the largest id first.
+///
+/// Mutation this catches: the id tie-break dropped (equal names answered in the order the rows were stored, or as the
+/// plan reads them).
+#[tokio::test]
+#[ignore = "database"]
+async fn members_whose_names_fold_equally_are_listed_by_id() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ids = [3_u128, 2, 1].map(|n| uuid::Uuid::from_u128(0xd0 + n));
+    for (id, name) in ids.iter().zip(["dee", "DEE", "Dee"]) {
+        sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
+            .bind(id)
+            .bind("https://issuer.test")
+            .bind(id.to_string())
+            .bind(name)
+            .execute(pool)
+            .await?;
+    }
+    let caller = be::some!(ids.first().copied(), "a member to ask")?;
+    let token = auth::session::issue(pool, model::id::UserId(caller), 1).await?;
+    let state = state_on(pool)?;
+    let (_, answer) = call(&state, LIST, Some(token.as_str()), json!({})).await?;
+    let data = data_of(&answer)?;
+    let listed: Vec<&str> = data
+        .as_array()
+        .map(|rows| rows.iter().filter_map(|row| row.get("name").and_then(serde_json::Value::as_str)).collect())
+        .unwrap_or_default();
+    be::eq!(listed, vec!["Dee", "DEE", "dee"], "equal folded names by id, the smallest first")?;
+    Ok(())
+}
+
 /// Mutation this catches: mounting the list without its session guard.
 #[tokio::test]
 #[ignore = "database"]
