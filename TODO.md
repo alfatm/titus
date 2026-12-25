@@ -203,6 +203,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/FilterPopover.svelte:222: the property and the operator are picked from the browser's own `<select>`, which shows no type marks (offidia's selects show them).
 - frontend/src/lib/database/own-view.svelte.ts:69: the member's own filter of a view deleted since stays in `localStorage` for good; nothing reads it again, nothing removes it.
 - frontend/src/lib/database/ui/drag-order.ts:6: dragging a sort or a column in a popover is tried with a mouse's pointer events only; a touch drag is not tested.
+- frontend/src/lib/database/rows-api.ts:78: an answer whose body could not be read after a 2xx status is `refused`, though the server may have applied it; only a gateway's 502–504 count as no answer.
+- frontend/src/lib/database/rows.svelte.ts:316: restoring a row never seen in this tab shows nothing until the server's word about it is read.
+- frontend/src/lib/database/rows.svelte.ts:721: a row being made has no maker (`createdBy` empty) until its creation is answered: a *Created by* column shows it empty meanwhile.
+- frontend/src/lib/database/rows.svelte.ts:886: the wait before sending again what got no answer is one for the whole store: a row failing again and again lengthens another row's first wait.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:785: a character typed on a select, multi-select, status, person or date cell opens its picker, but the character does not reach the picker's field (the pickers focus it after they mount); only the text-like editors begin with it.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:408: a real Ctrl+C and Ctrl+V on a focused cell lean on `beforecopy`/`beforepaste` and on the selection brought into the cell; the tests dispatch the clipboard events themselves, a real key press is not tried.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:874: a link in a cell is no Tab stop and has no key of its own; from the keyboard it is reached only by editing the cell or opening the row.
