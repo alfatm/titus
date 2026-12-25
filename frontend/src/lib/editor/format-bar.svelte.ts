@@ -22,6 +22,7 @@ import { CAPTIONED, TEXT_TYPES } from './model/schema';
 import { selectedText } from './comment-range';
 import { safeHref } from './model/sanitize';
 import type { EditorNav } from './nav';
+import { findScroller } from './rubber';
 import * as m from '#lib/paraglide/messages.js';
 import { openMenu } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
@@ -67,6 +68,11 @@ class FormatBar {
 	top = $state(0);
 	/** The selection's box at the last recompute, in viewport coordinates; `place` centres over it. */
 	anchor = $state.raw<DOMRect | null>(null);
+	/** The box `place` last stood the bar over: until it is the current `anchor` the bar is laid out but not seen,
+	 * so a fresh selection never shows it one frame at its old place. */
+	placed = $state.raw<DOMRect | null>(null);
+	/** Escape put the bar away: nothing but the next selection change (`update`) brings it back. */
+	private dismissed = false;
 	/** Whether the link input stands (offidia's `fmtLink`, :44): while it does, the bar keeps its
 	 * place over the selection and shows the address field instead of its buttons. */
 	linkOpen = $state(false);
@@ -83,6 +89,7 @@ class FormatBar {
 	 * ever qualifies. Over a cell the bar has no *Turn into* (offidia's `turnable`, :66-78: a cell is no
 	 * block). */
 	update(host: BarHost): void {
+		this.dismissed = false;
 		const sel = document.getSelection();
 		// A standing input keeps the bar exactly where it stands (offidia's `fmtLink` check, :44):
 		// the caret sits in the field now, so there is nothing to recompute and nothing to hide.
@@ -96,6 +103,7 @@ class FormatBar {
 		if (ctx === null || !barStands(host.model, ctx)) return this.hide();
 		const rect = r.getBoundingClientRect();
 		if (!rect.width && !rect.height) return this.hide();
+		if (!inView(host.blocks, rect)) return this.hide(); // scrolled out of the editor's view
 		// a cell has no block view of its own: no kind, and nothing to turn
 		const view = ctx.cell === undefined ? host.model.block(ctx.id) : undefined;
 		this.id = ctx.id;
@@ -113,6 +121,25 @@ class FormatBar {
 		this.colored = insideTag(txt, 'span[data-color]') !== null;
 		this.link = insideTag(txt, 'a') !== null;
 		this.visible = true;
+	}
+
+	/** The page scrolled, the window changed size, or the text under the bar changed (a peer's edit, a menu's pick
+	 * that left the selection alone): the bar recomputes over the same selection — its place, its buttons, hidden
+	 * while the words stand out of view. A standing link field only follows its words and is never hidden: the address
+	 * typed in it stays. A bar Escape put away stays away. */
+	refresh(host: BarHost): void {
+		if (this.dismissed) return;
+		if (!this.linkOpen) return this.update(host);
+		const el = this.el;
+		if (el === null || !el.isConnected) return;
+		const rect = rangeOf(el, this.linkFrom, this.linkTo).getBoundingClientRect();
+		if (rect.width || rect.height) this.anchor = rect;
+	}
+
+	/** Escape, wherever the focus is (offidia's events.js:67): the bar goes until the selection changes. */
+	dismiss(): void {
+		this.hide();
+		this.dismissed = true;
 	}
 
 	/** Hide: a selection meeting no condition (offidia's `hideFmt`). */
@@ -143,10 +170,23 @@ class FormatBar {
 		if (y < 8) y = rect.bottom + 8;
 		this.left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8));
 		this.top = y;
+		this.placed = rect;
 	}
 }
 
 export const bar = new FormatBar();
+
+/** Whether `rect` (viewport coordinates) stands at least partly inside the visible box of the scroller the editor's
+ * column `blocks` scrolls in — the viewport when the document itself scrolls. */
+function inView(blocks: HTMLElement | null, rect: DOMRect): boolean {
+	if (blocks === null) return true;
+	const sc = findScroller(blocks);
+	const own = sc !== document.scrollingElement && sc !== document.documentElement;
+	const box = own ? sc.getBoundingClientRect() : null;
+	const top = Math.max(0, box?.top ?? 0);
+	const bottom = Math.min(window.innerHeight, box?.bottom ?? window.innerHeight);
+	return rect.bottom > top && rect.top < bottom;
+}
 
 /** Whether the bar may stand over the editable of `ctx`: a cell whose table, row and column still stand
  * (`textLive`), or a rich-text or captioned block that is not code. */

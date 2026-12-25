@@ -423,7 +423,8 @@ document, as personal notes without an author, and deletes a thread with its blo
 | The block or the text was deleted | the thread stands there under *The text was deleted*, with its quote, and can still be answered; the text back, the thread stands at it again |
 | How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |
 | Resolved threads | behind *Show resolved* in the same place, where they can be reopened |
-| A comment that could not be sent | stays in its field, which says so |
+| A comment that could not be sent | stays in its field, which says why, and says so when this tab has no connection |
+| A comment typed and not sent | kept in this browser for the member who typed it, through leaving the page, a reload and a closed tab; opening its field shows it |
 | Who | any member starts a thread, replies, resolves and reopens; only its author changes or deletes a comment |
 | A reply to a resolved thread | reopens it |
 | Live | everyone with the page open sees a change at once |
@@ -442,7 +443,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | Copied, duplicated, pasted into another page, exported | without comments |
 | A version restored | leaves the comments as they are, and their places in every text that reads the same |
 | A page in the trash | its threads can be read, nothing can be written |
-| The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut; a member named with `@` is shown by the name they have now (D-036) |
+| The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut; one of characters that show nothing (whitespace, zero-width characters) is empty; a member named with `@` is shown by the name they have now (D-036) |
 
 **Why:** the author of a comment must be the member who was signed in, and a document any member's browser writes
 cannot vouch for that; restoring yesterday's text must not take back today's discussion. AFFiNE and Outline keep
@@ -458,7 +459,9 @@ written by the page's room in the transaction that stores its thread, so neither
 mark can part — two people formatting the marked words at the same moment can drop it — and then the thread stands
 under *the text was deleted*, with its quote. Whether a mark is lit is read from the thread, not written in the text:
 resolving a discussion is no edit of the page. The page's own discussion is not on paper: a printed page is an export,
-and an export carries no comments.
+and an export carries no comments. A comment typed and not sent is kept in the browser, by member and field, since
+what a member typed is never lost; the cost: it does not follow the member to another device, and a draft of a thread
+deleted since stays in that browser unseen.
 
 **Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
 back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member
@@ -495,8 +498,8 @@ right in the Inbox without repair. It is written in the transaction that stores 
 without its entries, and a refused one leaves none. An entry has a row of its own, not a query over comments, because
 "read" is a fact per member and a mention added by an edit is new on the day of the edit, not of the comment. The cost:
 one row per member told, kept for good. The page's socket carries the signal, since a page is open in nearly every tab;
-the cost is that a tab standing outside any page waits until it is looked at. A deleted comment or a page trashed
-elsewhere can leave the number too high until the next read.
+the cost is that a tab standing outside any page waits until it is looked at. An edit, a delete and a page trashed or
+restored signal everyone whose list they change.
 
 **Rejected:** entries computed at each read (no place for "read", and a mention by an edit would be sorted into the
 past); a copy of the text in the entry (shows what its author took back); a second socket or a timer for the number (a
@@ -544,10 +547,11 @@ page that is not open lives on the server, its pictures are uploaded files that 
 | Which pages | the page; with *Include sub-pages*, every page under it that stands in the tree at the press, in its order; pages in the trash stay out |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
 | Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched; a caption is a paragraph after its picture or file; in a PDF every picture is shown, an uploaded one loaded with the session, and a file is a link to the workspace's address |
-| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file, in a PDF to the page inside it; the same whether the link is a mention or a typed address of the workspace |
+| Links | to a page or block outside the export: the workspace's address; to a page of the export: a relative path to its page's file, in a PDF to the page inside it; to a block of one: in HTML and PDF to the block itself, which alone among the blocks carries an id, as do the headings a table of contents lists, its entries leading to them; in Markdown, which has no anchors, and for a block its page no longer holds, to the page's top; the same whether the link is a mention or a typed address of the workspace |
+| Colours | a coloured block, table cell or words show in HTML and PDF in the light theme's colours, and are printed |
 | One file or an archive | one page with nothing to fetch is one `.md` / `.html`; anything more is one `<title>.zip`, the page at its top, a folder beside each page for its sub-pages and files |
 | Names | the title, made safe for every system's files and cut to 255 bytes; a clash in one folder, compared as Windows and macOS compare names (case and Unicode form folded), is numbered `(2)`, `(3)` … |
-| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab is still uploading or failed to upload; a PDF is not printed while an uploaded picture does not load, and is named the same way; a picture of another site that does not load is printed as a link to it |
+| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab failed to upload; one this tab is still uploading is named apart, to be waited for; a PDF is not printed while an uploaded picture does not load, and is named the same way; any other picture that does not load is printed as a link to it reading its name, a `data:` one as its name alone |
 | Limits | 200 pages, counted before any read; 1 GiB of files, counted as they arrive; past either, refused whole |
 | Remembered | the format and the two boxes, in this browser |
 
@@ -560,8 +564,10 @@ link a member presses, never with an `<img>` in a file opened from disk, which w
 archive it travels as a file beside its page, and shows. Names clash as Windows and macOS see them, because an archive
 whose two entries unzip into one file loses one of them without a word.
 An archive missing a page looks complete, so one failure stops the whole export. The PDF is the export's own HTML
-printed by the browser, the one PDF writer every member already has; a picture of another site may be gone for good,
-and stopping on it would leave the page never printable, while an uploaded one fails only for a while. The open
+printed by the browser, the one PDF writer every member already has; any picture but an upload, typed with the
+workspace's own address too, may be gone for good, and stopping on it would leave the page never printable, while an
+uploaded one fails only for a while. Only blocks a link leads to carry an id, so a file opened in an editor stays as
+clean as before. The open
 page's `⋯` opens the same dialog, so one path writes every format, and sub-pages and files are reachable from the
 page too. The cost: every page not open is one replay of its history on the server; a large tree is read for seconds
 while the member waits; the archive is held in the browser until it is saved; a picture on two pages is stored twice;

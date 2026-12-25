@@ -16,6 +16,7 @@ import * as m from '#lib/paraglide/messages.js';
 import type { Page, RecentPage } from '#lib/api/generated';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import '../../app.css';
+import { closeExport, exportDialog } from '#lib/export/export-dialog.svelte';
 import { closeLibrary, libraryDialog } from './library-dialog.svelte';
 import { SHOW_DEFAULT, sideSections } from './side-sections.svelte';
 import type { SectionKey } from './side-sections.svelte';
@@ -227,6 +228,43 @@ describe('the sidebar sections’ menu', () => {
 		await expect.poll(() => pin()?.textContent?.trim()).toBe(m.side_hide());
 		closeLibrary();
 		await expect.poll(() => head(m.side_section_favorites()) !== null).toBe(true);
+	});
+
+	it('with Pages hidden, a right-click on a Favorites row opens the page menu, Rename, Move to… and Export… working', async () => {
+		// Mutation: the tree unmounted with its section (the browser's own menu, no page menu); a headless tree
+		// that still draws its head or rows; its rename popover or *Move to…* picker anchored on a row that is
+		// not drawn (nothing opens); *Export…* opening the dialog on another page.
+		mountShell();
+		await openSectionMenuOf(m.tree_section_pages());
+		await pick(m.side_hide());
+		await expect.poll(() => head(m.tree_section_pages())).toBeNull();
+		expect(treeIds()).toEqual([]);
+		const favRow = (): HTMLElement | null => container!.querySelector<HTMLElement>('.tnode[data-fav][data-id="p1"]');
+		await expect.poll(() => favRow() !== null).toBe(true);
+		const rightClick = (): boolean => {
+			const box = favRow()!.getBoundingClientRect();
+			return !favRow()!.dispatchEvent(
+				new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 5 })
+			);
+		};
+		expect(rightClick()).toBe(true); // the browser's own menu kept away
+		await expect.poll(() => menuRow(m.tree_rename()) !== null).toBe(true);
+		expect(menuRow(m.tree_move_to()) !== null && menuRow(m.tree_export()) !== null).toBe(true);
+		menuRow(m.tree_rename())!.click();
+		await expect.poll(() => document.querySelector('.rename-pop .rn-name') !== null).toBe(true);
+		(document.activeElement as HTMLElement | null)?.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+		await expect.poll(() => document.querySelector('.rename-pop .rn-name')).toBeNull();
+		rightClick();
+		await pick(m.tree_move_to());
+		await expect.poll(() => document.querySelector('.menu-filter') !== null).toBe(true);
+		closeMenu();
+		rightClick();
+		await pick(m.tree_export());
+		await expect.poll(() => exportDialog.open).toBe(true);
+		expect(exportDialog.pageId).toBe('p1');
+		closeExport();
 	});
 
 	it('Recently edited orders the Pages rows by their last edit, newest first', async () => {

@@ -289,6 +289,34 @@ describe('the open page', () => {
 		expect(title?.textContent).toBe('Room title');
 	});
 
+	it('the status line is not printed', async () => {
+		// Mutation caught: the print rule dropped — *Saved* or *Offline* printed above the page's title. The
+		// print media cannot be switched on here, so the page's own print rules are read for one that hides it.
+		const v = mountView({ roomText: 'kept by the room', roomTitle: 'Room title' });
+		await tick();
+		const line = v.status();
+		const hidden = [...document.styleSheets].some((sheet) => {
+			let rules: CSSRuleList;
+			try {
+				rules = sheet.cssRules;
+			} catch {
+				return false;
+			}
+			return [...rules].some(
+				(rule) =>
+					rule instanceof CSSMediaRule &&
+					rule.media.mediaText === 'print' &&
+					[...rule.cssRules].some(
+						(inner) =>
+							inner instanceof CSSStyleRule &&
+							line.matches(inner.selectorText) &&
+							inner.style.display === 'none'
+					)
+			);
+		});
+		expect(hidden).toBe(true);
+	});
+
 	it('a stop keeps the shown editor, and signed-out offers the sign-in link and a reconnect', async () => {
 		// Mutations caught: the editor bound to `synced` alone — every drop then takes the page away
 		// from someone mid-edit; the banner missing mid-edit, its words not announced in the status

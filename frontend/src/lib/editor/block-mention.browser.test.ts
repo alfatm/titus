@@ -205,6 +205,27 @@ describe('a pasted block address', () => {
 		await expect.poll(() => h.model.block(target)?.html).toBe(`target${chipHtml(PAGE, code, 'let x')} `);
 	});
 
+	it('a paste with the caret inside a link splits the link around the chip, in one step', async () => {
+		// Mutation caught: the chip left inside the link (a nested anchor: the stored HTML re-parses it and the words
+		// after the chip lose their address); the words before or after not keeping the address; the split recorded
+		// outside the paste's one step.
+		const link = (text: string): string => `<a href="https://x.example">${text}</a>`;
+		const h = await pageOf([
+			{ type: 'p', html: 'Target', indent: 0 },
+			{ type: 'p', html: link('abcd'), indent: 0 }
+		]);
+		const [target, host] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(host), 2);
+		paste(h.txt(host), `#p/${PAGE}/b/${target}`);
+		await expect
+			.poll(() => h.model.block(host)?.html)
+			.toBe(`${link('ab')}${chipHtml(PAGE, target, 'Target')} ${link('cd')}`);
+		expect(h.txt(host).querySelector('a a')).toBeNull();
+		h.undo.undo();
+		await expect.poll(() => h.model.block(host)?.html).toBe(link('abcd'));
+	});
+
 	it('a table cell takes the chip as a block does', async () => {
 		// Mutation caught: the cell's paste path missed (D-031): the address typed in as plain text.
 		const h = await pageOf([

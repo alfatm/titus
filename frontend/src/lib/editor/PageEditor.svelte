@@ -420,10 +420,21 @@
 		};
 		const result = await writes.createOnText(held.blockId, body, range);
 		if (result.ok && commentAt === held) {
+			madeOnText = { thread: result.thread, answer: comments?.threads };
 			commentAt = { blockId: held.blockId, before: null, thread: result.thread };
 			commentThread = result.thread;
 		}
 		return result;
+	}
+
+	/** The thread last made on selected words, and the threads' answer that stood when it was made: until a newer answer
+	 * comes, the thread missing from it is that answer being older than the thread, not the thread gone. Null once the
+	 * thread has been seen in an answer. */
+	let madeOnText: { thread: string; answer: PageComments['threads'] | undefined } | null = null;
+
+	/** Whether thread `id`, missing from the threads, may only not have reached them yet. */
+	function notArrived(id: string): boolean {
+		return madeOnText !== null && madeOnText.thread === id && madeOnText.answer === comments?.threads;
 	}
 
 	const commentTarget = $derived(
@@ -545,17 +556,20 @@
 	// A thread opened at its words is resolved or gone from the answer, by anyone: the popover closes. One's own
 	// *Resolve* or *Delete* closes it as a key does once its answer is in (the popover's own rule), so this waits a
 	// turn for that; otherwise, the focus in the popover (a reply being written) closes it as a key too, and the
-	// caret goes back to the words, else the focus stays where it is.
+	// caret goes back to the words, else the focus stays where it is. A thread just made on selected words and missing
+	// from an answer older than it is waited for, however late the next answer comes.
 	$effect(() => {
 		const held = commentAt;
 		if (held === null || held.thread === undefined || comments === undefined) return;
 		const thread = threadOf(comments.threads, held.thread);
+		if (thread !== undefined && madeOnText?.thread === thread.id) madeOnText = null; // it has arrived
 		if (thread !== undefined && thread.resolved === null) return;
+		if (thread === undefined && notArrived(held.thread)) return;
 		setTimeout(() => {
-			if (destroyed || commentAt !== held) return;
-			// A thread just made on selected words may reach the answer only now.
-			const now = comments === undefined || held.thread === undefined ? undefined : threadOf(comments.threads, held.thread);
+			if (destroyed || commentAt !== held || held.thread === undefined) return;
+			const now = comments === undefined ? undefined : threadOf(comments.threads, held.thread);
 			if (now !== undefined && now.resolved === null) return;
+			if (now === undefined && notArrived(held.thread)) return;
 			const active = document.activeElement;
 			closeComments(active !== null && active.closest('.comments-pop') !== null ? 'key' : 'away');
 		}, 0);
@@ -940,10 +954,9 @@
 		}, 0);
 	}
 
-	/** The Markdown of a page mention names it by title. The editor's `ops` (D-022) answers page
-	 * *writes* only and offers no title to read, so this answers null and the Markdown keeps the
-	 * untitled name for a mention. */
-	const titleOf: PageTitleOf = () => null;
+	/** The title a copied sub-page block reads in the Markdown and HTML: the tree's copy (`ops.pages`), null for a
+	 * page it does not hold, which is then written untitled. */
+	const titleOf: PageTitleOf = (id) => nav.ops?.pages()?.find((one) => one.id === id)?.title ?? null;
 
 	/** offidia's `bindSink` copy (select-blocks.js:57): the selection's blocks go to the clipboard —
 	 * Titus's own JSON, Markdown and HTML — and the selection stands on. */
@@ -1035,8 +1048,9 @@
 	}
 
 	/** The link rule (D-027): a plain click on an `<a href>` inside a `.txt` of this editor leaves the
-	 * caret where the browser put it and stands the card under the link; a Ctrl/⌘+click — and, in the
-	 * read-only preview, a plain click — is prevented and opens the link at once, no card. A page
+	 * caret where the browser put it and stands the card under the link; a click of any other button stands
+	 * none; a Ctrl/⌘+click — and, in the read-only preview, a plain click — is prevented and opens the
+	 * link at once, no card. A page
 	 * mention chip has no card either: a plain click opens it at once — no caret goes inside a chip,
 	 * which is the reason the card exists for other links. Any other click leaves no card standing (the
 	 * card answers its own clicks and stops them here).
@@ -1053,6 +1067,8 @@
 		cardLink = null;
 		const a = target.closest<HTMLAnchorElement>('a[href]');
 		if (a !== null && a.closest('.txt') !== null) {
+			// A middle click is the browser's open-in-new-tab (`onPageAuxClick`), never the card.
+			if (event.button !== 0) return;
 			const href = a.getAttribute('href') ?? '';
 			if (readonly || event.ctrlKey || event.metaKey) {
 				event.preventDefault();

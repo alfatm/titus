@@ -6,8 +6,8 @@ import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
 import { crumbsOf, trailOf } from '#lib/editor/breadcrumb';
 import type { ExportLinks } from '#lib/editor/model/export-links';
-import { workspaceLinks } from '#lib/editor/model/export-links';
-import { pageToHtml } from '#lib/editor/model/html';
+import { anchoredLinks, anchorIds, workspaceLinks } from '#lib/editor/model/export-links';
+import { linkedBlocks, pageToHtml } from '#lib/editor/model/html';
 import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
 import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
 import type { MentionPage } from '#lib/editor/page-ops';
@@ -114,16 +114,12 @@ export function placePages(
 }
 
 /** A path's segment as a link writes it: letters, digits and `._~-` as they are, every other character
- * percent-encoded, `!'()*` too, which would end a Markdown link. */
+ * percent-encoded, `!'()*` too, which would end a Markdown link. A segment never holds a lone surrogate, which no
+ * address can carry: `exportName` makes every name. */
 function encodeSegment(segment: string): string {
-	return segment.replace(/[^\p{L}\p{N}._~-]/gu, (char) => {
-		try {
-			return encodeURIComponent(char).replace(/[!'()*]/g, (x) => '%' + x.charCodeAt(0).toString(16).toUpperCase());
-		} catch {
-			// A lone surrogate, which no address can carry.
-			return '_';
-		}
-	});
+	return segment.replace(/[^\p{L}\p{N}._~-]/gu, (char) =>
+		encodeURIComponent(char).replace(/[!'()*]/g, (x) => '%' + x.charCodeAt(0).toString(16).toUpperCase())
+	);
 }
 
 /** offidia's `relPath`: the address of `to` from the file at `from`, `..` for each folder left, each segment
@@ -219,24 +215,28 @@ export function takenBy(placed: readonly Placed[]): Set<string> {
 	return taken;
 }
 
-/** The links of one page inside the archive: a page of the export by `relPath` from `me`, a block of one by its
- * page's file; any other page or block, and a file not in `fetched`, as `workspaceLinks(origin, picture)`. A picture
- * the archive holds shows; any other shows as `workspaceLinks` says. */
+/** The links of one page inside the archive: a page of the export by `relPath` from `me`; a block of one at its
+ * `#<id>` in its page's file when `anchors` gives it one (by page, then block), else at that file's top; any other
+ * page or block, and a file not in `fetched`, as `workspaceLinks(origin, picture)`. A picture the archive holds shows;
+ * any other shows as `workspaceLinks` says. `me`'s own blocks of `anchors` carry their ids. */
 export function archiveLinks(
 	origin: string,
 	me: Placed,
 	placed: readonly Placed[],
 	fetched: readonly Fetched[],
-	picture: string
+	picture: string,
+	anchors: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map()
 ): ExportLinks {
 	const workspace = workspaceLinks(origin, picture);
 	const pathOf = new Map(placed.map((one) => [one.id, one.path]));
 	const mine = new Map(fetched.filter((one) => one.pageId === me.id).map((one) => [one.src, one.path]));
-	return {
+	const links: ExportLinks = {
 		origin,
 		page: (pageId, blockId) => {
 			const to = pathOf.get(pageId);
-			return to === undefined ? workspace.page(pageId, blockId) : relPath(me.path, to);
+			if (to === undefined) return workspace.page(pageId, blockId);
+			const anchor = blockId === undefined ? undefined : anchors.get(pageId)?.get(blockId);
+			return relPath(me.path, to) + (anchor === undefined ? '' : '#' + encodeURIComponent(anchor));
 		},
 		file: (src) => {
 			const to = mine.get(src);
@@ -245,6 +245,7 @@ export function archiveLinks(
 		shows: (src) => mine.has(src) || workspace.shows(src),
 		picture
 	};
+	return anchoredLinks(links, me.id, anchors.get(me.id) ?? new Map());
 }
 
 export type ExportOutcome =
@@ -253,7 +254,13 @@ export type ExportOutcome =
 	| { kind: 'too-many' }
 	| { kind: 'too-large' }
 	| { kind: 'gone' }
-	| { kind: 'failed'; pages: string[]; files: { name: string; page: string }[] };
+	| {
+			kind: 'failed';
+			pages: string[];
+			files: { name: string; page: string }[];
+			/** Files this tab still uploads: the export waits for them. */
+			uploading: { name: string; page: string }[];
+	  };
 
 /** What a run reads and writes through; tests hand in fakes. */
 export interface RunDeps {
@@ -261,8 +268,8 @@ export interface RunDeps {
 	tree(signal: AbortSignal): Promise<Page[]>;
 	readPage(id: string, signal: AbortSignal): Promise<ReadPage>;
 	fetch(url: string, init: RequestInit): Promise<Response>;
-	/** The name of the file this tab still uploads, or failed to upload, for block `blockId`; undefined for none. */
-	uploading(blockId: string): string | undefined;
+	/** The file this tab still uploads (`running`), or failed to upload, for block `blockId`; undefined for none. */
+	uploading(blockId: string): { name: string; running: boolean } | undefined;
 	download(blob: Blob, name: string): void;
 }
 
@@ -271,7 +278,10 @@ const DEPS: RunDeps = {
 	readPage: (id, signal) => readPage(id, signal),
 	// Looked up at the call, so the page's own `fetch` is the one used.
 	fetch: (url, init) => fetch(url, init),
-	uploading: (blockId) => uploads.of(blockId)?.name,
+	uploading: (blockId) => {
+		const phase = uploads.of(blockId);
+		return phase === undefined ? undefined : { name: phase.name, running: phase.phase === 'uploading' };
+	},
 	download
 };
 
@@ -349,11 +359,12 @@ function unloaded(
 /** The whole run (D-037): the tree read fresh; the root not in it → `gone`; more than 200 pages → `too-many`
  * before any read; every page read (`readPage`, four at a time); with files, every wanted file fetched
  * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
- * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded,
- * and a file this tab still uploads or failed to is one not read, files asked for or not: its block holds nothing yet;
- * else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
- * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and a picture of the
- * workspace that did not load is a file not read, named with its page. `progress` hears each page and file read;
+ * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded:
+ * a file this tab failed to upload is one not read, files asked for or not, and one it still uploads is named apart,
+ * to be waited for: its block holds nothing yet; else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
+ * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and an uploaded
+ * picture that did not load is a file not read, named with its page. In HTML a block some link leads to carries its id
+ * (`linkedBlocks`), and the link lands at it. `progress` hears each page and file read;
  * `signal` aborts every call and the print's wait for its pictures. Throws when the tree cannot be read, when the
  * archive is past what a zip holds, and when aborted. */
 export async function runExport(
@@ -403,11 +414,14 @@ export async function runExport(
 
 	const fetched: Fetched[] = [];
 	const failedFiles: { name: string; page: string }[] = [];
+	const uploading: { name: string; page: string }[] = [];
 	for (const page of readPages) {
 		for (const block of page.blocks) {
 			if ((block.src ?? '') !== '') continue;
-			const name = run.uploading(block.id);
-			if (name !== undefined) failedFiles.push({ name: name === '' ? picture : name, page: shownTitle(page.id) });
+			const upload = run.uploading(block.id);
+			if (upload === undefined) continue;
+			const named = { name: upload.name === '' ? picture : upload.name, page: shownTitle(page.id) };
+			(upload.running ? uploading : failedFiles).push(named);
 		}
 	}
 	if (opts.files && format !== 'pdf') {
@@ -456,8 +470,8 @@ export async function runExport(
 	}
 
 	const failedPages = placed.filter((_, index) => read[index] === null).map((one) => shownTitle(one.id));
-	if (failedPages.length > 0 || failedFiles.length > 0) {
-		return { kind: 'failed', pages: failedPages, files: failedFiles };
+	if (failedPages.length > 0 || failedFiles.length > 0 || uploading.length > 0) {
+		return { kind: 'failed', pages: failedPages, files: failedFiles, uploading };
 	}
 
 	/** The page's path in the tree read at the press, as its breadcrumb writes it. */
@@ -473,7 +487,8 @@ export async function runExport(
 			await printHtml(html, rootPage.title === '' ? untitled : rootPage.title, { picture, signal });
 		} catch (error) {
 			if (!(error instanceof PrintFailed)) throw error;
-			return { kind: 'failed', pages: [], files: unloaded(readPages, links, error.addresses, shownTitle) };
+			const files = unloaded(readPages, links, error.addresses, shownTitle);
+			return { kind: 'failed', pages: [], files, uploading: [] };
 		}
 		return { kind: 'printed' };
 	}
@@ -481,16 +496,22 @@ export async function runExport(
 		format === 'md'
 			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, pathOf(page))
 			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page));
+	// Markdown has no anchors: a link to a block lands at its page's top there.
+	const anchors =
+		format === 'html'
+			? anchorIds(linkedBlocks(readPages, workspaceLinks(origin, picture)), (_, blockId) => blockId)
+			: new Map<string, Map<string, string>>();
 	if (placed.length === 1 && fetched.length === 0) {
 		const type = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
-		run.download(new Blob([write(rootPage, workspaceLinks(origin, picture))], { type }), root.path);
+		const links = anchoredLinks(workspaceLinks(origin, picture), root.id, anchors.get(root.id) ?? new Map());
+		run.download(new Blob([write(rootPage, links)], { type }), root.path);
 		return { kind: 'done', name: root.path };
 	}
 	const entries: ZipEntry[] = [];
 	placed.forEach((one, index) => {
 		const page = read[index] ?? null;
 		if (page === null) throw new Error(`export: the page ${one.id} was not read`);
-		entries.push({ path: one.path, data: write(page, archiveLinks(origin, one, placed, fetched, picture)) });
+		entries.push({ path: one.path, data: write(page, archiveLinks(origin, one, placed, fetched, picture, anchors)) });
 	});
 	for (const one of fetched) entries.push({ path: one.path, data: one.data });
 	const zip = await zipStored(entries, new Date());

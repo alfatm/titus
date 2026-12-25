@@ -3,7 +3,7 @@
 	this card 6 px under the link — the address (at most 60 characters; a mention of the open page reads
 	that page's title), then *Open*, *Edit* and *Remove*. `PageEditor.svelte` mounts it once and hands
 	it the clicked link; it hides when the caret leaves the link, on Escape, on a click outside it, or
-	when the link is gone, and a `mousedown` on it is prevented so the caret stays where it stands.
+	the moment the link is gone, and a `mousedown` on it is prevented so the caret stays where it stands.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -50,6 +50,18 @@
 	const shown = $derived.by(() => {
 		if (href.startsWith('#p/') && openTitle.id === href.slice(3)) return openTitle.title;
 		return href.length > 60 ? href.slice(0, 60) + '…' : href;
+	});
+
+	// The link leaving the document closes the card at once, whoever took it out: a peer's edit, an undo, a
+	// re-render of the block.
+	$effect(() => {
+		const a = link;
+		if (a === null) return;
+		const watch = new MutationObserver(() => {
+			if (!a.isConnected) onclose();
+		});
+		watch.observe(blocks ?? document.body, { childList: true, subtree: true });
+		return () => watch.disconnect();
 	});
 
 	// The card dies when the caret leaves the link or the link leaves the document (its own buttons

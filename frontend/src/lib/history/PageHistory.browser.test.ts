@@ -41,7 +41,7 @@ function mountPage(
 		target: document.body,
 		props: {
 			id: 'p1',
-			live: { title, status, model: new PageModel(new Y.Doc()) },
+			live: { title, status, model: new PageModel(new Y.Doc()), saved: () => Promise.resolve(true) },
 			api: fakeApi(list)
 		}
 	});

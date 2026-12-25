@@ -384,7 +384,7 @@ describe('naming and restoring', () => {
 	/** The panel with every call a spy; `get` answers any seq, the way H11c's test has it. */
 	async function openWrites(
 		versions: PageVersion[],
-		props: { blocked?: string | null; nameOnOpen?: boolean } = {}
+		props: { blocked?: string | null; nameOnOpen?: boolean; saved?: () => Promise<boolean> } = {}
 	): Promise<{ setName: ReturnType<typeof vi.fn>; restore: ReturnType<typeof vi.fn> }> {
 		const get = vi.fn(async (input: { id: string; seq: number }) => ({
 			seq: input.seq,
@@ -638,6 +638,86 @@ describe('naming and restoring', () => {
 		undo.destroy();
 		doc.destroy();
 		pageEl.remove();
+	});
+
+	it('with writes blocked and no versions, Ctrl+Alt+S says why naming is off first', async () => {
+		// Catches: the empty list checked before the block (*Nothing to name yet* told over an offline page).
+		await openWrites([], { blocked: 'Offline.' });
+		await expect.poll(() => blockedNote()?.textContent?.trim()).toBe('Offline.');
+		listEl()?.focus();
+		await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe('Offline.');
+		expect(toastStub.mock.calls.map((call) => call[0])).not.toContain(m.history_nothing_to_name());
+	});
+
+	it('*Name current version* reads the newest page again and names the version newest then', async () => {
+		// Catches: row 0 of the list loaded at open named (a pause closed it since: an older version named
+		// as the current one); the older pages dropped though they still join on, or kept with a stale cursor;
+		// a failed read naming anyway or saying nothing.
+		const now = new Date();
+		const at = (hour: number): Date => new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, 0);
+		const [v1, v2, v3, v4] = [version(1, 1, at(8)), version(2, 2, at(9)), version(3, 3, at(10)), version(4, 4, at(11))];
+		const list = vi
+			.fn()
+			.mockResolvedValueOnce({ versions: [v3, v2], next: 2 })
+			.mockResolvedValueOnce({ versions: [v1] })
+			.mockResolvedValueOnce({ versions: [v4, v3], next: 3 })
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({ seq: input.seq, update: versionUpdate('V' + input.seq) }));
+		const setName = vi.fn();
+		onClose = vi.fn();
+		app = mount(HistoryPanel, {
+			target: document.body,
+			props: { id: 'p1', title: 'Plan', api: { list, get, setName, restore: vi.fn() }, onClose }
+		});
+		await expect.poll(() => rowEls().length).toBe(2);
+		await userEvent.click(olderBtn()!);
+		await expect.poll(() => rowEls().map((one) => one.dataset.seq)).toEqual(['3', '2', '1']);
+		await userEvent.click(nameNowBtn()!);
+		await expect.poll(() => nameField() !== null).toBe(true);
+		expect(list.mock.calls[2]?.[0]).toEqual({ id: 'p1' });
+		expect(rowEls().map((one) => one.dataset.seq)).toEqual(['4', '3', '2', '1']);
+		expect(olderBtn()).toBeNull();
+		expect(selectedRow()).toBe(0);
+		expect(nameField()?.value).toBe(versionStamp(v4.ended_at, new Date(), 'en'));
+		// A failed read says so and names nothing.
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => nameField()).toBeNull();
+		await userEvent.click(nameNowBtn()!);
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_load_failed());
+		expect(nameField()).toBeNull();
+		expect(rowEls().map((one) => one.dataset.seq)).toEqual(['4', '3', '2', '1']);
+		expect(setName).not.toHaveBeenCalled();
+	});
+
+	it('a restore waits until this tab\'s edits are stored, and edits that cannot be stored stop it', async () => {
+		// Catches: the restore sent while this tab's edits are still on their way (they would merge on top
+		// of the version); the button enabled while waiting (a second restore queued); unsaved edits
+		// restoring anyway, or stopping it without a word.
+		const vs = plainFixture();
+		let settle: (stored: boolean) => void = () => {};
+		const saved = vi.fn(() => new Promise<boolean>((resolve) => (settle = resolve)));
+		const { restore } = await openWrites(vs, { saved });
+		restore.mockResolvedValue({ changed: true });
+		await userEvent.click(rowEls()[2]!);
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		await userEvent.click(restoreBtn()!);
+		await userEvent.click(buttonNamed(m.history_restore_confirm())!);
+		await expect.poll(() => saved.mock.calls.length).toBe(1);
+		await expect.poll(() => restoreBtn()?.disabled).toBe(true);
+		await wait(50);
+		expect(restore).not.toHaveBeenCalled();
+		settle(false);
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_restore_unsaved());
+		expect(restore).not.toHaveBeenCalled();
+		await expect.poll(() => restoreBtn()?.disabled).toBe(false);
+		// Stored this time: the restore goes.
+		await userEvent.click(restoreBtn()!);
+		await userEvent.click(buttonNamed(m.history_restore_confirm())!);
+		await expect.poll(() => saved.mock.calls.length).toBe(2);
+		settle(true);
+		await expect.poll(() => restore.mock.calls.length).toBe(1);
+		expect(restore.mock.calls[0]?.[0]).toEqual({ id: 'p1', seq: 1 });
 	});
 
 	it('keeps Ctrl+Alt+S silent while the confirmation stands', async () => {

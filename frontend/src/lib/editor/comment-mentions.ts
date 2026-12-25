@@ -1,7 +1,7 @@
 // Naming a member in a comment: the server keeps the member (`@[<id>]` in the body), the field shows the name, since
 // nobody can write around an id. A label the field showed is remembered for the tab, as a draft outlives its field:
-// the text is turned back into ids only as it is sent. The `@` list of a page's text finds people by the same
-// `peopleFor`.
+// the text is turned back into ids only as it is sent. A draft kept beyond the tab keeps the ids with the names they
+// went by (`mentionedIn`). The `@` list of a page's text finds people by the same `peopleFor`.
 
 import { linkParts } from './comments';
 import type { MentionPerson } from './page-ops';
@@ -58,6 +58,12 @@ export function peopleFor(query: string, people: readonly MentionPerson[], max: 
 /** Every label a field showed in this tab, to the member it names. */
 const labels = new Map<string, string>();
 
+/** A member a label was made for, with what the label was made from. */
+export type Labelled = Mentioned & { email?: string | null };
+
+/** Every member a field showed a label for in this tab, by id, as they were then. */
+const labelled = new Map<string, Labelled>();
+
 /** The label `candidate` when it is free or already `id`'s, which it then is. */
 function claim(candidate: string, id: string): boolean {
 	const owner = labels.get(candidate);
@@ -71,6 +77,7 @@ function claim(candidate: string, id: string): boolean {
  * one space. A member with no name goes by their e-mail, else their id: a bare `@` for a label would name them wherever
  * an `@` stands alone. */
 export function labelFor(person: Mentioned & { email?: string | null }): string {
+	labelled.set(person.id, { id: person.id, name: person.name, email: person.email ?? null });
 	const name = person.name.replace(/\s+/g, ' ').trim();
 	const base = `@${name || person.email || person.id}`;
 	const plain = claim(base, person.id);
@@ -107,6 +114,18 @@ export function toBody(text: string): string {
 
 /** A mention in a body: `@[` and the member's id. */
 const MENTION = /@\[([^\]\s]+)\]/g;
+
+/** The members `body`'s mentions name whose label a field of this tab showed, each once, as they were then: what a
+ * body kept beyond the tab needs to be read back as labels (`toText`). */
+export function mentionedIn(body: string): Labelled[] {
+	const found = new Map<string, Labelled>();
+	for (const match of body.matchAll(MENTION)) {
+		const id = match[1] ?? '';
+		const one = labelled.get(id);
+		if (one !== undefined) found.set(id, one);
+	}
+	return [...found.values()];
+}
 
 /** A comment's body as its author edits it: each mention of `mentions` becomes its label. */
 export function toText(body: string, mentions: readonly Mentioned[]): string {

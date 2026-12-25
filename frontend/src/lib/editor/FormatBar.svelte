@@ -51,11 +51,42 @@
 	document.addEventListener('selectionchange', onSelectionChange);
 	onDestroy(() => document.removeEventListener('selectionchange', onSelectionChange));
 
+	// The words move without the selection changing: the page or any scroller in it scrolls (caught on the way
+	// down, a scroll does not bubble), the window changes size, or the text under them changes — a peer's edit,
+	// a menu's pick. Each recomputes the bar over the same selection, at most once a frame; while rows still slide
+	// into place after such a change (the re-render's FLIP moves the words with no mutation), every frame until
+	// they stand.
+	let frame = 0;
+	const onMove = (): void => {
+		if (frame !== 0) return;
+		frame = requestAnimationFrame(() => {
+			frame = 0;
+			bar.refresh(host());
+			const sliding = blocks?.getAnimations({ subtree: true }).some((one) => one.playState === 'running') ?? false;
+			if (sliding) onMove();
+		});
+	};
+	document.addEventListener('scroll', onMove, { capture: true, passive: true });
+	window.addEventListener('resize', onMove);
+	onDestroy(() => {
+		document.removeEventListener('scroll', onMove, { capture: true });
+		window.removeEventListener('resize', onMove);
+		cancelAnimationFrame(frame);
+	});
+	$effect(() => {
+		if (blocks === null) return;
+		const watch = new MutationObserver(onMove);
+		watch.observe(blocks, { childList: true, subtree: true, characterData: true });
+		return () => watch.disconnect();
+	});
+
 	// Placed against its own measured size once it shows (offidia measures `offsetWidth` right after
-	// building it, :84); the effect reads `bar.anchor`, so every recompute places again.
+	// building it, :84); the effect reads `bar.anchor`, so every recompute places again. Until it has been placed
+	// over the current words it is laid out unseen (`bar.placed`), never at the place it stood before.
 	$effect(() => {
 		if (bar.visible && barEl !== null) bar.place(barEl.offsetWidth, barEl.offsetHeight);
 	});
+	const seen = $derived(bar.placed !== null && bar.placed === bar.anchor);
 
 	const apple = isApplePlatform();
 	const key = (chord: string): string => shortcutLabel(chord, apple);
@@ -77,6 +108,22 @@
 		finishLink(host(), linkInput?.value ?? '');
 	}
 
+	/** Escape anywhere (offidia's events.js:67): the bar goes until the selection changes. A standing link field
+	 * answers its own Escape (`linkKeydown`); with the focus elsewhere it is put down the same way. */
+	function onWindowKeydown(event: KeyboardEvent): void {
+		if (event.key !== 'Escape' || event.isComposing || !bar.visible) return;
+		if (!bar.linkOpen) bar.dismiss();
+		else if (event.target !== linkInput) cancelLink(host());
+	}
+
+	/** A press outside the standing link field puts it down as Escape does (offidia's ui-format-toolbar.js:117): the
+	 * address typed and not applied is dropped. */
+	function onWindowMousedown(event: MouseEvent): void {
+		if (!bar.linkOpen || barEl === null) return;
+		if (event.target instanceof Node && barEl.contains(event.target)) return;
+		cancelLink(host());
+	}
+
 	/** The field's own keys (offidia's `keydown`, :111-114): Enter applies, Escape puts the field
 	 * down and the selection back. */
 	function linkKeydown(event: KeyboardEvent): void {
@@ -86,10 +133,13 @@
 			applyLinkField();
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
+			event.stopPropagation(); // the field's Escape puts only the field down: the bar stays over the words
 			cancelLink(host());
 		}
 	}
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} onmousedowncapture={onWindowMousedown} />
 
 {#if bar.visible}
 	<div
@@ -98,7 +148,7 @@
 		role="toolbar"
 		tabindex="-1"
 		aria-label={m.format_bar()}
-		style="left:{bar.left}px; top:{bar.top}px"
+		style="left:{bar.left}px; top:{bar.top}px; visibility:{seen ? 'visible' : 'hidden'}"
 		onmousedown={(event) => event.preventDefault()}
 	>
 		{#if bar.linkOpen}

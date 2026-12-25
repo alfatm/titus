@@ -24,8 +24,9 @@
 	}: {
 		/** The page's id. */
 		id: string;
-		/** What the history reads of the open page: its title now; its status and model in later lanes. */
-		live: Pick<LivePage, 'title' | 'status' | 'model'>;
+		/** What the history reads of the open page: its title, its status, its model, and whether this tab's own
+		 * edits are stored (a restore waits for them). */
+		live: Pick<LivePage, 'title' | 'status' | 'model' | 'saved'>;
 		api?: HistoryApi;
 	} = $props();
 
@@ -100,6 +101,7 @@
 		{api}
 		{blocked}
 		nameOnOpen={nameRequested}
+		saved={() => live.saved()}
 		onClose={() => {
 			open = false;
 			nameRequested = false;

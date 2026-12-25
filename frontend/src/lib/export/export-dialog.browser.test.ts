@@ -11,6 +11,7 @@ import type { Component } from 'svelte';
 import * as Y from 'yjs';
 import type { Page, PageVersions } from '#lib/api/generated';
 import { openDocument } from '#lib/collab/open-document.svelte';
+import { uploads } from '#lib/editor/media/uploads.svelte';
 import { PageModel } from '#lib/editor/model/page';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
@@ -65,6 +66,8 @@ const TREE: Page[] = [wire(OPEN, 'Open one'), wire(PLAN, 'Plan'), wire(CHILD, 'C
 
 /** The pictures `Plan` holds, in order: by default its one uploaded picture. */
 let planPictures: { src: string; name: string }[] = [];
+/** The ids the pictures of `Plan` were given at its last read. */
+let pictureIds: string[] = [];
 
 /** `Plan` as stored: a paragraph, its pictures and its sub-page; `Child` as stored: a paragraph. */
 function stored(id: string): string {
@@ -75,11 +78,12 @@ function stored(id: string): string {
 		model.insert({}, [{ type: 'p', indent: 0, html: 'Child text' }]);
 	} else {
 		model.setTitle('Plan');
-		model.insert({}, [
+		const ids = model.insert({}, [
 			{ type: 'p', indent: 0, html: 'Stored text' },
 			...planPictures.map((one) => ({ type: 'image' as const, indent: 0, src: one.src, name: one.name })),
 			{ type: 'page', indent: 0, page: CHILD }
 		]);
+		pictureIds = ids.slice(1, 1 + planPictures.length);
 	}
 	let raw = '';
 	for (const byte of Y.encodeStateAsUpdate(doc)) raw += String.fromCharCode(byte);
@@ -396,6 +400,25 @@ describe('Export… in the tree', () => {
 		warn.mockRestore();
 	});
 
+	it('a file still uploading in this tab is waited for, in words of its own', async () => {
+		// Catches: a file still uploading told as one that could not be read (the member led to think it is lost);
+		// the page exported with the picture's block empty.
+		planPictures = [{ src: '', name: '' }];
+		const waiting = vi
+			.spyOn(uploads, 'of')
+			.mockImplementation((id) =>
+				pictureIds.includes(id) ? { phase: 'uploading', name: 'cat.png', size: 3 } : undefined
+			);
+		mountShell();
+		await openFromTree(PLAN);
+		button(m.export_run())!.click();
+		await expect.poll(() => button(m.export_retry()) !== null).toBe(true);
+		expect(dialog()!.textContent).toContain(m.export_uploading({ names: 'cat.png (Plan)' }));
+		expect(dialog()!.textContent).not.toContain(m.export_failed_files({ names: 'cat.png (Plan)' }));
+		expect(downloadStub).not.toHaveBeenCalled();
+		waiting.mockRestore();
+	});
+
 	it('PDF prints the page and its sub-pages', async () => {
 		// Catches: the frame left behind after the print; the title not restored, or not the page's while the print
 		// dialog stands; the sub-page left out, or its link left at the workspace; a picture of another site that did
@@ -450,6 +473,31 @@ describe('Export… in the tree', () => {
 		expect(printing.prints).toEqual([]);
 		expect(printFrame()).toBeNull();
 		warn.mockRestore();
+	});
+
+	it('of the app’s own pictures only an upload stops the print; a broken `data:` one is its name', async () => {
+		// Catches: any picture of the app's own origin taken for an upload (a typed address gone for good stopping the
+		// PDF every time); a `data:` picture that does not decode printed as a link to its own broken bytes.
+		printing = watchPrint();
+		const typed = `${location.origin}/no-such-picture.png`;
+		const broken = 'data:image/png;base64,AAAA';
+		await printHtml(
+			`<!doctype html><p>x</p><img src="${typed}" alt="typed.png"><img src="${broken}" alt="broken.png">` +
+				`<img src="${broken}" alt="">`,
+			'Plan',
+			{ picture: 'Picture' }
+		);
+		expect(printing.prints).toEqual([
+			{ title: 'Plan', body: `<p>x</p><a href="${typed}">typed.png</a>broken.pngPicture` }
+		]);
+		printing.frames[0]!.contentWindow!.dispatchEvent(new Event('afterprint'));
+		const upload = `${location.origin}/v1/assets/${ASSET}`;
+		await expect(
+			printHtml(`<!doctype html><img src="${upload}" alt="photo.png"><img src="${typed}" alt="">`, 'Plan', {
+				picture: 'Picture'
+			})
+		).rejects.toMatchObject({ name: 'PrintFailed', addresses: [upload] });
+		expect(printFrame()).toBeNull();
 	});
 
 	it('a print aborted while its pictures load prints nothing and leaves no frame', async () => {
