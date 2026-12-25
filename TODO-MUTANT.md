@@ -1746,3 +1746,20 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/media/embed-url.ts (`googleMaps`): keep the typed host of an embed address (`google.at.ua`).
 - frontend/src/lib/editor/media/BookmarkEdit.svelte (`save`): write every field, changed or not, over what arrived meanwhile.
 - frontend/src/lib/editor/stats.ts (`blockText`): leave a bookmark's title or description out.
+- backend/crates/model/src/inline.rs › dates_of_reads_every_date_that_exists: a leap year counted by fours alone or not at all; a month's length off by one; the year's bounds moved; 24:00 or minute 60 taken; a repeated date dropped; a tag other than `span` read.
+- backend/crates/model/src/inline.rs › a_reminder_reads_its_moment_and_members: the epoch off by a day at a leap year or before 1970; a whole day's lead counted from midnight; the members' order or a member lost.
+- backend/crates/model/src/inline.rs › a_wrong_reminder_leaves_the_date: one list of leads for both forms; the zone bounds widened or dropped; a moment without its `Z` taken; an upper-case id, a doubled space, a repeated member or a twenty-first taken.
+- backend/crates/search/src/dates_tests.rs › a_page_reads_its_to_dos_and_reminders: a to-do's due taken from its last date; a paragraph listed as a to-do; a tick read from anything but `true`; a member reminded twice for one moment of one block; a table cell's dates not read.
+- backend/crates/search/src/dates_tests.rs › hidden_text_reminds_nobody: a deleted block or a hidden `html` read.
+- backend/crates/search/src/index_db_tests.rs › a_reindex_writes_to_dos_and_reminders_and_keeps_what_was_told: `pending` derived anew on every read; a reminder long past made pending; the members whose reminders came or went not said; reminders added instead of replaced; the to-do columns not written.
+- backend/crates/search/src/index_db_tests.rs › a_reminder_just_gone_is_told_and_one_long_gone_is_not: the two-minute grace dropped or widened; the moment compared with the read's time instead of the edit's.
+- backend/crates/pages/src/inbox_db_tests.rs › a_reminder_whose_moment_came_is_told_once: `pending` not cleared; a reminder told before its moment; an id no member has written; the entry written with an author or as a mention; the date not carried.
+- backend/crates/pages/src/inbox_db_tests.rs › a_round_takes_its_limit_and_passes_over_what_is_held: the limit dropped or the order turned; `SKIP LOCKED` or `FOR UPDATE` dropped.
+- backend/crates/pages/src/inbox_db_tests.rs › a_reminders_entry_follows_the_index_and_the_trash: the reminder's arm joined without the moment or without `visible`; a reminder of a trashed page never told; the conflict updating a moved entry or counted as told anew.
+- backend/crates/pages/src/inbox_db_tests.rs › a_name_and_a_reminder_of_one_block_stand_side_by_side: one key for a block's name and its reminders; the name's arm taking a reminder's entry; reading the block reading the name alone.
+- backend/crates/pages/src/inbox_db_tests.rs › upcoming_lists_what_is_still_to_come: `pending`, the moment, `visible` or the member left out; the order turned.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_moved_block_takes_its_inbox_entries: a reminder's entry left behind by a move, or its moment lost.
+- backend/crates/server/src/reminders_tests.rs › the_first_tick_tells_everything_due_in_rounds: one round a tick; the callback not called; a stop not heard.
+- backend/crates/svc/src/inbox_db_tests.rs › a_reminder_walks_the_wire: `upcoming` not mounted or not guarded; the member not the session's; an author answered for a reminder or its date left out; the moment not ISO-8601 UTC.
+- backend/crates/seed/src/doc_tests.rs › an_offidia_date_is_written_as_titus_stores_one: offidia's drawn words kept; `data-remind` carried over; a refused date written as one; a refused date's text lost.
+- frontend/src/lib/shell/inbox.browser.test.ts › a reminder says so, with no author: a reminder's row read for an author; worded as a name in the page; the date rewritten.

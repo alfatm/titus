@@ -119,9 +119,11 @@
 		if (active === null || active === document.body) firstFocus()?.focus();
 	}
 
-	/** What a row says happened: a name in a page's text, a name in a comment, or a reply. */
+	/** What a row says happened: a reminder, a name in a page's text, a name in a comment, or a reply. */
 	function wordsOf(entry: InboxEntry): string {
-		const name = entry.author.name;
+		const date = entry.remind_date ?? null;
+		if (date !== null) return m.inbox_reminder({ date });
+		const name = entry.author?.name ?? '';
 		if ((entry.thread_id ?? null) === null) return m.inbox_mentioned_page({ name });
 		return entry.mention ? m.inbox_mentioned({ name }) : m.inbox_replied({ name });
 	}

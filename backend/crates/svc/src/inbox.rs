@@ -3,6 +3,8 @@
 //! stands after it, so the number and the list come from one read. A mark that went through tells the member's other
 //! tabs, on whatever page they are, that their Inbox changed.
 //!
+//! `upcoming` lists the caller's reminders still to come (D-045); the reminders that came are entries like any other.
+//!
 //! `tell` is the one operation about another member: the caller names whom they picked in a page's text, and that
 //! member's tabs are told. It answers who was told, not an Inbox: the caller's own did not change.
 
@@ -17,12 +19,14 @@ use generated_api::generated::{
     InboxBlockReadSetInput,
     InboxEntry,
     InboxReadSetInput,
+    InboxReminder,
     InboxServiceListCodes,
     InboxServiceService,
     InboxServiceSetBlockReadCodes,
     InboxServiceSetReadCodes,
     InboxServiceSetThreadReadCodes,
     InboxServiceTellCodes,
+    InboxServiceUpcomingCodes,
     InboxTellInput,
     InboxThreadReadSetInput,
     InboxTold,
@@ -102,6 +106,26 @@ impl InboxServiceService for Inbox {
         self.rooms.inbox_changed(&[ctx.member.id]);
         Ok(success(answered(to_wire(inbox))?))
     }
+
+    async fn upcoming(
+        &self,
+        ctx: &Caller,
+    ) -> Result<ApiResponse<Vec<InboxReminder>>, ApiError<InboxServiceUpcomingCodes>> {
+        let upcoming = answered(pages::inbox::upcoming(&self.pool, ctx.member.id).await)?;
+        let mut reminders = Vec::with_capacity(upcoming.len());
+        for reminder in upcoming {
+            reminders.push(InboxReminder {
+                page_id: reminder.page.0,
+                page_title: reminder.page_title,
+                page_icon: reminder.page_icon,
+                block_id: reminder.block,
+                date: reminder.date,
+                remind_at: answered(iso_utc(reminder.at_ms))?,
+                excerpt: reminder.excerpt,
+            });
+        }
+        Ok(success(reminders))
+    }
 }
 
 /// The Inbox, from the domain's shape to the wire's: ids unwrapped, the members gathered, the times told. A number
@@ -122,7 +146,8 @@ fn to_wire(inbox: pages::inbox::Inbox) -> erris::Result<WireInbox> {
             page_icon: entry.page_icon,
             block_id: entry.block,
             quote,
-            author: author_to_wire(entry.author),
+            author: entry.author.map(author_to_wire),
+            remind_date: entry.remind_date,
             excerpt: entry.excerpt,
             mentions: entry.mentions.into_iter().map(author_to_wire).collect(),
             mention: entry.mention,

@@ -1,8 +1,10 @@
 //! Each member's Inbox (D-036): the comments they were told of, as a reply in a thread they wrote in or by their name
-//! in the text, and the blocks of pages whose text a member picked them in. [`tell`] writes the entries of a comment
-//! inside the comment's own transaction, so they stand or fall with it; [`tell_on_block`] writes the entry of a block
-//! at the pick; [`list`] reads both kinds, and [`read_thread`], [`read_block`] and [`read_through`] mark them read.
-//! [`told_of`] and [`told_under`] answer whose Inbox an edit, a delete or a trash elsewhere changes.
+//! in the text, the blocks of pages whose text a member picked them in, and the reminders of dates in a block's text
+//! that fell due (D-045). [`tell`] writes the entries of a comment inside the comment's own transaction, so they stand
+//! or fall with it; [`tell_on_block`] writes the entry of a block at the pick; [`remind_due`] writes the entries of the
+//! reminders whose moment came; [`list`] reads the three kinds, and [`read_thread`], [`read_block`] and
+//! [`read_through`] mark them read. [`told_of`] and [`told_under`] answer whose Inbox an edit, a delete or a trash
+//! elsewhere changes; [`upcoming`] lists the reminders still to come.
 //!
 //! An entry only points at its comment: the text, the author, the thread's page and the names are read through it
 //! at each read, so an edit, a delete and a move need no repair here. A deleted comment and a page in the trash are
@@ -13,6 +15,11 @@
 //! search index: while the block's text, as the index last read it, still names the member. It therefore appears a few
 //! seconds after the typing pauses, and a name taken out hides it until it is back. A move of the block takes it along,
 //! in the move's own edit.
+//!
+//! An entry of a reminder has no author: the member set it, for themselves or for others, and the server tells it at
+//! its moment. It is shown while the index holds that reminder, for that member and moment, in that block: a date
+//! changed or taken out hides it, as a name taken out does. It is written even for a page in the trash, so a restore
+//! brings back what fell due meanwhile.
 //!
 //! Both reads lock the member's rows in the order of their ids, so two tabs of one member reading at once wait for
 //! each other instead of deadlocking, and a reply writing in the same moment is never lost to it.
@@ -38,8 +45,10 @@ pub struct Entry {
     pub page_icon: Option<String>,
     /// As `comments::Thread`'s; for an entry of a block, that block, always.
     pub block: Option<String>,
-    /// Who wrote the comment, or who picked the member in the block's text.
-    pub author: Author,
+    /// Who wrote the comment, or who picked the member in the block's text; `None`: a reminder, which nobody sends.
+    pub author: Option<Author>,
+    /// The date a reminder is about, as the text holds it; `None`: no reminder.
+    pub remind_date: Option<String>,
     /// The start of the text as it reads now, at most [`EXCERPT_CHARS`] characters: the comment's, or the block's as
     /// the index last read it.
     pub excerpt: String,
@@ -73,9 +82,28 @@ pub const SHOWN: i64 = 50;
 /// The longest excerpt of an entry's text, in characters.
 pub const EXCERPT_CHARS: usize = 300;
 
+/// The most reminders [`upcoming`] answers.
+pub const UPCOMING: i64 = 20;
+
+/// A reminder still to come.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Upcoming {
+    pub page: PageId,
+    pub page_title: String,
+    pub page_icon: Option<String>,
+    pub block: String,
+    /// The date it is about, as the text holds it.
+    pub date: String,
+    /// Its moment, in milliseconds since the Unix epoch.
+    pub at_ms: i64,
+    /// The start of the block's text as the index last read it, at most [`EXCERPT_CHARS`] characters.
+    pub excerpt: String,
+}
+
 /// The entries of member `$1` the Inbox shows, as the start of a statement: `visible`, the pages that stand outside the
-/// trash, and `standing`, the member's entries whose comment stands undeleted on such a page, or whose block's text, as
-/// the index last read it, still names them on such a page. [`list`] shows these and [`read_through`] reads only these,
+/// trash, and `standing`, the member's entries whose comment stands undeleted on such a page, whose block's text, as
+/// the index last read it, still names them on such a page, or whose reminder the index still holds in that block, for
+/// that member and moment, on such a page. [`list`] shows these and [`read_through`] reads only these,
 /// so an entry hidden now is never read unseen and a restore brings it back as it was.
 macro_rules! standing {
     () => {
@@ -96,17 +124,24 @@ macro_rules! standing {
              FROM inbox i
              JOIN block_people b ON b.page_id = i.page_id AND b.block_id = i.block_id AND b.member_id = i.user_id
              JOIN visible v ON v.id = i.page_id
-             WHERE i.user_id = $1 AND i.page_id IS NOT NULL
+             WHERE i.user_id = $1 AND i.page_id IS NOT NULL AND i.remind_at IS NULL
+             UNION ALL
+             SELECT i.id, i.mention, i.created_at, i.read_at, false AS of_comment
+             FROM inbox i
+             JOIN block_reminders r ON r.page_id = i.page_id AND r.block_id = i.block_id AND r.member_id = i.user_id
+                 AND r.at = i.remind_at
+             JOIN visible v ON v.id = i.page_id
+             WHERE i.user_id = $1 AND i.remind_at IS NOT NULL
          )"
     };
 }
 
-/// `member`'s Inbox: its number and its rows are of one moment, read by one statement, both kinds of entry together.
-/// An entry of a comment stands while its comment does; one of a block while the search index holds the member's name
-/// in that block, so it follows the page's text by the few seconds the index takes to read it.
+/// `member`'s Inbox: its number and its rows are of one moment, read by one statement, every kind of entry together.
+/// An entry of a comment stands while its comment does; one of a block while the search index holds the member's name,
+/// or the reminder, in that block, so it follows the page's text by the few seconds the index takes to read it.
 ///
-/// The read entries are cut to [`SHOWN`] in each kind before the two are put in one order: what was ever read only
-/// grows, and one sort over both kinds would walk all of it at every read.
+/// The read entries are cut to [`SHOWN`] among the comments' and among the blocks' before the two are put in one
+/// order: what was ever read only grows, and one sort over both would walk all of it at every read.
 pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
     let mut conn = pool.acquire().await?;
     let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
@@ -141,7 +176,7 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
          SELECT s.id, s.mention, s.is_read, s.unread,
                 (floor(extract(epoch FROM s.created_at) * 1000))::bigint AS told_at_ms,
                 c.id AS comment_id, c.body, t.id AS thread_id, coalesce(t.block_id, i.block_id) AS block_id, t.quote,
-                left(sb.body, $3) AS block_text,
+                left(sb.body, $3) AS block_text, i.remind_date,
                 p.id AS page_id, p.title, p.icon,
                 a.id AS author_id, a.name AS author_name, a.picture_url AS author_picture
          FROM shown s
@@ -150,7 +185,7 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
          LEFT JOIN comment_threads t ON t.id = c.thread_id
          LEFT JOIN search_blocks sb ON sb.page_id = i.page_id AND sb.block_id = i.block_id
          JOIN pages p ON p.id = coalesce(t.page_id, i.page_id)
-         JOIN users a ON a.id = coalesce(c.author, i.author)
+         LEFT JOIN users a ON a.id = coalesce(c.author, i.author)
          ORDER BY s.is_read, s.created_at DESC, s.id",
     ))
     .bind(member.0)
@@ -185,6 +220,9 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
                 (None, text.unwrap_or_default(), Vec::new())
             }
         };
+        let author_id: Option<Uuid> = row.get("author_id");
+        let author = author_id
+            .map(|id| Author { id: UserId(id), name: row.get("author_name"), picture_url: row.get("author_picture") });
         entries.push(Entry {
             id: row.get("id"),
             comment,
@@ -192,11 +230,8 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
             page_title: row.get("title"),
             page_icon: row.get("icon"),
             block: row.get("block_id"),
-            author: Author {
-                id: UserId(row.get("author_id")),
-                name: row.get("author_name"),
-                picture_url: row.get("author_picture"),
-            },
+            author,
+            remind_date: row.get("remind_date"),
             excerpt,
             mentions,
             mention: row.get("mention"),
@@ -236,7 +271,7 @@ pub async fn tell_on_block(pool: &PgPool, by: UserId, page: PageId, block: &str,
          SELECT $1, $2, u.id, $4, true, clock_timestamp()
          FROM users u
          WHERE u.id = $3
-         ON CONFLICT (page_id, block_id, user_id) DO UPDATE
+         ON CONFLICT (page_id, block_id, user_id) WHERE remind_at IS NULL DO UPDATE
              SET id = EXCLUDED.id, author = EXCLUDED.author, created_at = EXCLUDED.created_at, read_at = NULL",
     )
     .bind(page.0)
@@ -253,8 +288,8 @@ pub async fn tell_on_block(pool: &PgPool, by: UserId, page: PageId, block: &str,
     Ok(())
 }
 
-/// Read `member`'s entry about the text of `block` of `page`; answers the Inbox after it. No such entry, or a `block`
-/// that is no block's id: nothing changes.
+/// Read every entry of `member`'s about the text of `block` of `page`, the name in it and its reminders alike; answers
+/// the Inbox after it. No such entry, or a `block` that is no block's id: nothing changes.
 pub async fn read_block(pool: &PgPool, member: UserId, page: PageId, block: &str) -> erris::Result<Inbox> {
     let named = is_block_id(block);
     if !named {
@@ -327,6 +362,96 @@ pub async fn told_under(pool: &PgPool, page: PageId) -> erris::Result<Vec<UserId
     .fetch_all(pool)
     .await?;
     Ok(rows.iter().map(|row| UserId(row.get("user_id"))).collect())
+}
+
+/// What one round of [`remind_due`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    /// How many reminders it took; fewer than it was allowed: none is left due.
+    pub taken: i64,
+    /// Whom it told anew, each once.
+    pub told: Vec<UserId>,
+}
+
+/// Tell the members whose reminders' moment has come, at most `limit` reminders, in one transaction: each reminder
+/// taken is no longer pending, and its member, when they exist, has an entry of it, unread, told now. An entry already
+/// standing for that member, block and moment (the block moved here with it, from where it was told) is left as it is.
+/// Answers how many it took and whom it told anew.
+///
+/// The reminders are taken soonest first under `FOR UPDATE SKIP LOCKED`: two servers telling at once share the work
+/// and never tell one twice, and a crash before the commit leaves every one of them pending for the next round. A page
+/// in the trash is told too, hidden by [`list`] until it is restored.
+pub async fn remind_due(pool: &PgPool, limit: i64) -> erris::Result<Round> {
+    let mut tx = pool.begin().await?;
+    let (taken, told): (i64, Vec<Uuid>) = sqlx::query_as(
+        "WITH due AS (
+             SELECT page_id, block_id, member_id, at, date
+             FROM block_reminders
+             WHERE pending AND at <= clock_timestamp()
+             ORDER BY at, page_id, block_id, member_id
+             LIMIT $1
+             FOR UPDATE SKIP LOCKED
+         ),
+         cleared AS (
+             UPDATE block_reminders r SET pending = false
+             FROM due d
+             WHERE r.page_id = d.page_id AND r.block_id = d.block_id AND r.member_id = d.member_id AND r.at = d.at
+         ),
+         told AS (
+             INSERT INTO inbox (page_id, block_id, user_id, mention, created_at, remind_at, remind_date)
+             SELECT d.page_id, d.block_id, d.member_id, false, clock_timestamp(), d.at, d.date
+             FROM due d JOIN users u ON u.id = d.member_id
+             ON CONFLICT (page_id, block_id, user_id, remind_at) WHERE remind_at IS NOT NULL DO NOTHING
+             RETURNING user_id
+         )
+         SELECT (SELECT count(*) FROM due), ARRAY(SELECT DISTINCT user_id FROM told)",
+    )
+    .bind(limit)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Round { taken, told: told.into_iter().map(UserId).collect() })
+}
+
+/// `member`'s next [`UPCOMING`] reminders whose moment is still to come, on pages outside the trash, the soonest first.
+pub async fn upcoming(pool: &PgPool, member: UserId) -> erris::Result<Vec<Upcoming>> {
+    let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
+    let rows = sqlx::query(
+        "WITH RECURSIVE visible AS (
+             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+             UNION ALL
+             SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
+         )
+         SELECT r.page_id, p.title, p.icon, r.block_id, r.date,
+                (extract(epoch FROM r.at) * 1000)::bigint AS at_ms, left(sb.body, $3) AS excerpt
+         FROM block_reminders r
+         JOIN visible v ON v.id = r.page_id
+         JOIN pages p ON p.id = r.page_id
+         JOIN search_blocks sb ON sb.page_id = r.page_id AND sb.block_id = r.block_id
+         WHERE r.member_id = $1 AND r.pending AND r.at > clock_timestamp()
+         ORDER BY r.at, r.page_id, r.block_id
+         LIMIT $2",
+    )
+    .bind(member.0)
+    .bind(UPCOMING)
+    .bind(excerpt_chars)
+    .fetch_all(pool)
+    .await?;
+    let upcoming = rows
+        .iter()
+        .map(|row| {
+            Upcoming {
+                page: PageId(row.get("page_id")),
+                page_title: row.get("title"),
+                page_icon: row.get("icon"),
+                block: row.get("block_id"),
+                date: row.get("date"),
+                at_ms: row.get("at_ms"),
+                excerpt: row.get("excerpt"),
+            }
+        })
+        .collect();
+    Ok(upcoming)
 }
 
 /// Tell the members `comment` is for, inside its write's transaction: those in `named` and, for a reply, those with an

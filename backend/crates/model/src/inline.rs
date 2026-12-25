@@ -28,6 +28,207 @@ pub fn people_of(html: &str) -> Vec<UserId> {
     span_ids(html, PERSON).into_iter().map(UserId).collect()
 }
 
+/// A date in the text (D-044): a wall clock's words, the same for every reader, and the reminder it carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DateChip {
+    /// `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, exactly as the text holds it.
+    pub date: String,
+    /// Whom to remind and when (D-045); `None`: no reminder, or one whose attributes do not all hold.
+    pub remind: Option<Remind>,
+}
+
+/// A date's reminder (D-045).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Remind {
+    /// The moment to remind at, in milliseconds since the Unix epoch, on a whole minute.
+    pub at_ms: i64,
+    /// Whom to remind: 1 to [`REMIND_MAX_MEMBERS`], each once, in the order the text names them.
+    pub members: Vec<UserId>,
+}
+
+/// The most members one date reminds.
+pub const REMIND_MAX_MEMBERS: usize = 20;
+
+/// The dates `html` holds, in reading order, each as often as it stands: a `<span>` start tag whose `data-date` is a
+/// day, or a day and a time, that exists, years 1900 to 2199, written as the editor stores it. Any other value is no
+/// date. The tag is read as the browser reads it ([`link::attribute`]), the values as strictly as the editor writes
+/// them.
+///
+/// A reminder stands when its three attributes all hold: `data-remind` one of the values the date's form offers,
+/// `data-at` a moment written `YYYY-MM-DDTHH:MMZ`, `data-for` 1 to [`REMIND_MAX_MEMBERS`] members' ids as the editor
+/// writes them, one space between, each once. The moment must also be one some time zone gives for that date and
+/// that lead (UTC−12 to UTC+14): a moment no member's clock could have computed reminds nobody. One that fails takes
+/// the reminder away and leaves the date.
+///
+/// The same one pass as [`people_of`].
+#[must_use]
+pub fn dates_of(html: &str) -> Vec<DateChip> {
+    let mut found = Vec::new();
+    if !holds_name(html, DATE) {
+        return found;
+    }
+    let mut rest = html;
+    while let Some(open) = rest.find('<') {
+        let tagged = rest.get(open..).unwrap_or_default();
+        // At least the `<` itself: the walk always moves on.
+        let end = link::tag_end(tagged);
+        let tag = tagged.get(..end).unwrap_or(tagged);
+        let chip = date_chip(tag);
+        if let Some(chip) = chip {
+            found.push(chip);
+        }
+        rest = tagged.get(end..).unwrap_or_default();
+    }
+    found
+}
+
+/// The attribute of a date.
+const DATE: &str = "data-date";
+
+/// The leads a date with a time offers, as stored, in minutes.
+const LEADS_TIMED: [(&str, i64); 9] =
+    [("0", 0), ("5m", 5), ("10m", 10), ("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120), ("1d", 1440), ("2d", 2880)];
+
+/// The leads a whole day offers, counted from [`DAY_REMIND_MINUTE`], in minutes.
+const LEADS_DAY: [(&str, i64); 4] = [("0", 0), ("1d", 1440), ("2d", 2880), ("1w", 10_080)];
+
+/// The minute of a whole day its reminder counts from: 09:00.
+const DAY_REMIND_MINUTE: i64 = 9 * 60;
+
+/// The earliest and the latest a clock stands from UTC, in minutes: UTC−12 and UTC+14.
+const OFFSETS: std::ops::RangeInclusive<i64> = -12 * 60..=14 * 60;
+
+const MINUTE_MS: i64 = 60_000;
+
+/// The date the start tag `tag` holds, as [`dates_of`] reads one.
+fn date_chip(tag: &str) -> Option<DateChip> {
+    if !is_named(tag, "<span") {
+        return None;
+    }
+    let date = link::attribute(tag, DATE)?;
+    let wall = wall_minutes(date, 1900..=2199)?;
+    let remind = remind_of(tag, wall);
+    Some(DateChip { date: date.to_owned(), remind })
+}
+
+/// The reminder of the date tag `tag` whose wall clock is `wall`, as [`dates_of`] reads one.
+fn remind_of(tag: &str, wall: Wall) -> Option<Remind> {
+    let lead = link::attribute(tag, "data-remind")?;
+    let at = link::attribute(tag, "data-at")?;
+    let members = link::attribute(tag, "data-for")?;
+    let (leads, from): (&[(&str, i64)], i64) = match wall.minute {
+        Some(minute) => (&LEADS_TIMED, minute),
+        None => (&LEADS_DAY, DAY_REMIND_MINUTE),
+    };
+    let lead = leads.iter().find(|(name, _)| *name == lead).map(|(_, minutes)| *minutes)?;
+    let at = at.strip_suffix('Z').filter(|at| at.len() == 16)?;
+    let at = wall_minutes(at, 1800..=2300)?;
+    let at_minutes = at.days * 1440 + at.minute?;
+    let due = wall.days * 1440 + from - lead;
+    let offset = due - at_minutes;
+    if !OFFSETS.contains(&offset) {
+        return None;
+    }
+    let members = members_of(members)?;
+    Some(Remind { at_ms: at_minutes * MINUTE_MS, members })
+}
+
+/// The members `value` names, as `data-for` holds them: 1 to [`REMIND_MAX_MEMBERS`] ids as the editor writes them,
+/// lower case with hyphens, one space between, each once. Any other value names nobody at all.
+fn members_of(value: &str) -> Option<Vec<UserId>> {
+    let mut members: Vec<UserId> = Vec::new();
+    for part in value.split(' ') {
+        let id = Uuid::try_parse(part).ok()?;
+        let as_written = id.to_string() == part;
+        let again = members.contains(&UserId(id));
+        if !as_written || again || members.len() == REMIND_MAX_MEMBERS {
+            return None;
+        }
+        members.push(UserId(id));
+    }
+    Some(members)
+}
+
+/// A wall clock's day and minute.
+#[derive(Debug, Clone, Copy)]
+struct Wall {
+    /// Days since 1970-01-01.
+    days: i64,
+    /// The minute of the day; `None`: the whole day.
+    minute: Option<i64>,
+}
+
+/// `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` read as a day that exists, its year in `years`, and its minute; any other
+/// string, a 30 February or a 24:00 among them, is none.
+fn wall_minutes(value: &str, years: std::ops::RangeInclusive<i64>) -> Option<Wall> {
+    let bytes = value.as_bytes();
+    let timed = match bytes.len() {
+        10 => false,
+        16 => true,
+        _other => return None,
+    };
+    let at = |i: usize| bytes.get(i).copied();
+    let marks = at(4) == Some(b'-') && at(7) == Some(b'-');
+    let time_marks = !timed || (at(10) == Some(b'T') && at(13) == Some(b':'));
+    if !marks || !time_marks {
+        return None;
+    }
+    let year = digits(value, 0, 4)?;
+    let month = digits(value, 5, 2)?;
+    let day = digits(value, 8, 2)?;
+    if !years.contains(&year) || !(1..=12).contains(&month) || !(1..=days_in_month(year, month)).contains(&day) {
+        return None;
+    }
+    let minute = if timed {
+        let hour = digits(value, 11, 2)?;
+        let minute = digits(value, 14, 2)?;
+        let exists = (0..24).contains(&hour) && (0..60).contains(&minute);
+        if !exists {
+            return None;
+        }
+        Some(hour * 60 + minute)
+    } else {
+        None
+    };
+    Some(Wall { days: days_from_civil(year, month, day), minute })
+}
+
+/// The number written by the `len` ASCII digits at `from` in `value`; `None` when any of them is no digit.
+fn digits(value: &str, from: usize, len: usize) -> Option<i64> {
+    let part = value.get(from..from.checked_add(len)?)?;
+    if !part.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    part.parse().ok()
+}
+
+/// How many days `month` of `year` has, in the Gregorian calendar.
+fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if is_leap(year) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _other => 31,
+    }
+}
+
+/// Whether `year` is a leap year: every fourth, but not every hundredth, but every four hundredth.
+fn is_leap(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+/// The days from 1970-01-01 to the given day of the Gregorian calendar, negative before it: counted in eras of 400
+/// years from 1 March of year 0, so that a leap day ends its year.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let month_from_march = (month + 9) % 12;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
 /// The attribute of a comment's mark.
 const MARK: &str = "data-comment";
 
@@ -245,7 +446,7 @@ fn maximal(bytes: &[u8], wanted: impl Fn(u8) -> bool) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{marks_of, people_of, strip_marks};
+    use super::{DateChip, Remind, dates_of, marks_of, people_of, strip_marks};
     use crate::id::{ThreadId, UserId};
     use erris::be;
     use erris::prelude::*;
@@ -402,6 +603,152 @@ mod tests {
             matches!(strip_marks(no_id), Cow::Borrowed(held) if held == no_id),
             "a value that is no id is no mark"
         )?;
+        Ok(())
+    }
+
+    /// A date as the editor stores it, with the reminder attributes given.
+    fn date(date: &str, remind: &str) -> String {
+        format!("<span data-date=\"{date}\"{remind}>{}</span>", date.replace('T', " "))
+    }
+
+    /// Every date stands in reading order, as often as it stands, the text around it and a member's chip beside it
+    /// read past; a day that exists is a date at month ends and leap days, a day that does not, or a value of another
+    /// shape, is none.
+    ///
+    /// Mutation this catches: a leap year counted by fours alone (1900-02-29, 2100-02-29 taken) or not at all
+    /// (2000-02-29, 2024-02-29 refused); a month's length off by one (04-31 taken, 12-31 refused); the year's bounds
+    /// moved; 24:00 or a minute 60 taken; a date read twice dropped; a tag other than `span` read.
+    #[test]
+    fn dates_of_reads_every_date_that_exists() -> erris::Result<()> {
+        let ann = UserId::generate();
+        let html = format!(
+            "a {} <b>{}</b> {} {}",
+            date("2026-12-26", ""),
+            date("2026-12-26T15:00", ""),
+            chip(ann),
+            date("2026-12-26", "")
+        );
+        let read: Vec<String> = dates_of(&html).into_iter().map(|chip| chip.date).collect();
+        be::eq!(read, vec!["2026-12-26", "2026-12-26T15:00", "2026-12-26"], "every date, in reading order")?;
+
+        let real = [
+            "2000-02-29",
+            "2024-02-29",
+            "2026-12-31",
+            "2026-04-30",
+            "1900-01-01",
+            "2199-12-31",
+            "2026-12-31T23:59",
+            "2026-01-01T00:00",
+        ];
+        for value in real {
+            be::eq!(dates_of(&date(value, "")).len(), 1, "`{value}` is a date")?;
+        }
+        let none = [
+            "1900-02-29",
+            "2100-02-29",
+            "2023-02-29",
+            "2026-04-31",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-12-00",
+            "1899-12-31",
+            "2200-01-01",
+            "2026-12-26T24:00",
+            "2026-12-26T12:60",
+            "2026-1-01",
+            "2026-12-26 15:00",
+            "2026-12-26T15:00Z",
+            "2026-12-26T1500",
+            "+026-12-26",
+        ];
+        for value in none {
+            be::sure!(dates_of(&date(value, "")).is_empty(), "`{value}` is no date")?;
+        }
+        let elsewhere = [
+            "<time data-date=\"2026-12-26\">x</time>".to_owned(),
+            "<spanner data-date=\"2026-12-26\">x</spanner>".to_owned(),
+            "data-date=\"2026-12-26\"".to_owned(),
+            "<span title='data-date=\"2026-12-26\"'>x</span>".to_owned(),
+            "a<span data-date=\"2026-12-26".to_owned(),
+        ];
+        for html in elsewhere {
+            be::sure!(dates_of(&html).is_empty(), "`{html}` holds no date")?;
+        }
+        Ok(())
+    }
+
+    /// A reminder's moment is the UTC minute `data-at` names, read to the epoch across a leap day, a month's end and a
+    /// year's; a whole day counts its lead from 09:00 of the member's clock; its members come in the order written.
+    ///
+    /// Mutation this catches: the epoch off by a day at a leap year or before 1970 (the era arithmetic); a whole day's
+    /// lead counted from midnight (2000-02-29 refused as out of every zone); the members' order or a member lost.
+    #[test]
+    fn a_reminder_reads_its_moment_and_members() -> erris::Result<()> {
+        let ann = UserId::generate();
+        let ben = UserId::generate();
+        let cases = [
+            ("2026-12-26T15:00", "1h", "2026-12-26T11:00Z", 1_798_282_800_000_i64),
+            ("2024-02-29T00:30", "1h", "2024-02-28T23:30Z", 1_709_163_000_000),
+            ("2000-03-01", "1d", "2000-02-29T09:00Z", 951_814_800_000),
+            ("2027-01-01T00:00", "2d", "2026-12-30T00:00Z", 1_798_588_800_000),
+            ("1900-03-01T00:00", "0", "1900-03-01T00:00Z", -2_203_891_200_000),
+        ];
+        for (day, lead, at, at_ms) in cases {
+            let html = date(day, &format!(" data-remind=\"{lead}\" data-at=\"{at}\" data-for=\"{ann} {ben}\""));
+            let want = DateChip { date: day.to_owned(), remind: Some(Remind { at_ms, members: vec![ann, ben] }) };
+            be::eq!(dates_of(&html), vec![want], "`{day}` {lead} before")?;
+        }
+        Ok(())
+    }
+
+    /// One reminder attribute missing or wrong takes the reminder away and leaves the date: a lead the date's form does
+    /// not offer, a moment of another shape or no clock could give, members written otherwise, twice or past twenty.
+    ///
+    /// Mutation this catches: one list of leads for both forms; the zone bounds widened or dropped; a moment without
+    /// its `Z` taken; an upper-case id, a doubled space, a repeated member or a twenty-first taken.
+    #[test]
+    fn a_wrong_reminder_leaves_the_date() -> erris::Result<()> {
+        let ann = UserId::generate();
+        let ben = UserId::generate();
+        let many: Vec<String> = (0..21).map(|_| UserId::generate().to_string()).collect();
+        let twenty = many.get(..20).unwrap_or_default().join(" ");
+        let reminded = |day: &str, lead: &str, at: &str, members: &str| {
+            date(day, &format!(" data-remind=\"{lead}\" data-at=\"{at}\" data-for=\"{members}\""))
+        };
+        let timed = "2026-12-26T15:00";
+        let all = format!("{ann} {ben}");
+        let wrong = [
+            date(timed, &format!(" data-at=\"2026-12-26T14:00Z\" data-for=\"{ann}\"")),
+            date(timed, &format!(" data-remind=\"1h\" data-for=\"{ann}\"")),
+            date(timed, " data-remind=\"1h\" data-at=\"2026-12-26T14:00Z\""),
+            reminded(timed, "1w", "2026-12-19T15:00Z", &all),
+            reminded("2026-12-26", "5m", "2026-12-26T08:55Z", &all),
+            reminded(timed, "3h", "2026-12-26T12:00Z", &all),
+            reminded(timed, "1h", "2026-12-26T14:00", &all),
+            reminded(timed, "1h", "2026-12-26 14:00Z", &all),
+            reminded(timed, "1h", "2026-12-27T02:01Z", &all),
+            reminded(timed, "1h", "2026-12-25T23:59Z", &all),
+            reminded(timed, "1h", "2026-12-26T14:00Z", &ann.to_string().to_uppercase()),
+            reminded(timed, "1h", "2026-12-26T14:00Z", &format!("{ann}  {ben}")),
+            reminded(timed, "1h", "2026-12-26T14:00Z", &format!("{ann} {ben} {ann}")),
+            reminded(timed, "1h", "2026-12-26T14:00Z", &many.join(" ")),
+            reminded(timed, "1h", "2026-12-26T14:00Z", ""),
+        ];
+        for html in wrong {
+            let read = dates_of(&html);
+            let want = vec![DateChip { date: timed.to_owned(), remind: None }];
+            let day = vec![DateChip { date: "2026-12-26".to_owned(), remind: None }];
+            be::sure!(read == want || read == day, "`{html}` keeps its date and no reminder: {read:?}")?;
+        }
+        let edges = [
+            reminded(timed, "1h", "2026-12-27T02:00Z", &twenty),
+            reminded(timed, "1h", "2026-12-26T00:00Z", &ann.to_string()),
+        ];
+        for html in edges {
+            let read = dates_of(&html);
+            be::sure!(read.first().is_some_and(|chip| chip.remind.is_some()), "`{html}` reminds: UTC−12 and UTC+14")?;
+        }
         Ok(())
     }
 }

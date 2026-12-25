@@ -1,6 +1,7 @@
 """
 Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
-one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+one whose text names them, or a block of a page whose text names them, or a reminder of a date in a block's text whose
+moment came (D-045). Nobody is told of their own acts but their reminders. Each
 operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
 """
 type InboxService @service @version(n: 1) @auth(require: session) {
@@ -28,11 +29,41 @@ type InboxService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/block/mention/create")
         @throws(codes: ["not_found", "page_trashed", "comment_invalid"])
 
-    "Read the caller's entry about the text of the block. A block they have no entry of changes nothing."
+    "Read every entry of the caller's about the text of the block: the name in it and its reminders alike. A block they have no entry of changes nothing."
     setBlockRead(input: InboxBlockReadSetInput!): Inbox!
         @mutation
         @rpc(path: "/api/pages/block/read/set")
         @throws(codes: [])
+
+    "The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first."
+    upcoming: [InboxReminder!]!
+        @query
+        @rpc(path: "/api/pages/inbox/upcoming")
+        @throws(codes: [])
+}
+
+"""A reminder still to come."""
+type InboxReminder {
+    "The page the block is on."
+    pageId: UUID!
+
+    "The page's title, as the tree shows it."
+    pageTitle: String!
+
+    "The page's icon; absent: none."
+    pageIcon: String
+
+    "The block whose text holds the date."
+    blockId: String!
+
+    "The date it is about, as the text holds it: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a wall clock's words."
+    date: String!
+
+    "When the caller is to be reminded, ISO-8601 UTC."
+    remindAt: String!
+
+    "The start of the block's text as it reads now, at most 300 characters."
+    excerpt: String!
 }
 
 """Who was told."""
@@ -76,8 +107,11 @@ type InboxEntry {
     "The start of the selected text the thread is about, as it read then; absent: the whole block or page."
     quote: String
 
-    "The member who wrote the comment, or who named the caller in the block."
-    author: CommentAuthor!
+    "The member who wrote the comment, or who named the caller in the block; absent: a reminder, which nobody sends."
+    author: CommentAuthor
+
+    "The date a reminder is about, as the text holds it; absent: not a reminder."
+    remindDate: String
 
     "The start of the text as it reads now, at most 300 characters; a mention is never cut."
     excerpt: String!

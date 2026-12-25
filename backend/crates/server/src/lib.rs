@@ -17,6 +17,9 @@ pub(crate) mod indexer;
 #[cfg(test)]
 mod indexer_tests;
 mod logging;
+pub(crate) mod reminders;
+#[cfg(test)]
+mod reminders_tests;
 pub(crate) mod seal;
 #[cfg(test)]
 mod seal_tests;

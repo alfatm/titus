@@ -23,6 +23,7 @@ journal = { workspace = true }
 linkpreview = { workspace = true }
 model = { workspace = true }
 oidc = { workspace = true }
+pages = { workspace = true }
 s3store = { workspace = true }
 search = { workspace = true }
 serde_json = { workspace = true }

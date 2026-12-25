@@ -694,23 +694,26 @@ const MOVE_BLOCK_THREADS: &str = "
     UPDATE comment_threads t SET page_id = $1, block_id = m.to_block FROM moved m WHERE t.id = m.id
 ";
 
-/// The Inbox entries about the text of the blocks a move took (D-036), from where each block stood to the id the edit
-/// gave it in page `$1`: `$2`, `$3`, `$4` are `SET_FORWARDS`' arrays.
+/// The Inbox entries about the text of the blocks a move took (D-036), its names and its reminders alike (D-045), from
+/// where each block stood to the id the edit gave it in page `$1`: `$2`, `$3`, `$4` are `SET_FORWARDS`' arrays.
 ///
 /// - Only an entry still on the page its block left (`page_id = from_page`) goes, as for the threads.
-/// - An entry's id, author, time and whether it was read stay as they are: a move is nobody naming anyone.
+/// - An entry's id, author, time and whether it was read stay as they are: a move is nobody naming anyone. A
+///   reminder's entry keeps its moment, so the reminder the index then reads in the moved block finds it standing and
+///   tells nobody again.
 /// - The rows are taken in the order of their ids under `FOR UPDATE`, after every thread: each move takes them in one
 ///   order, and a new pick on a standing entry at the same moment is waited for. That pick gives the entry a new id,
 ///   so the update finds the row by its place, not by the id. A first pick stored after this statement began is not
 ///   seen: its entry stays with the place the block left.
 ///
-/// It cannot fail on what an edit carries. The key `(page_id, block_id, user_id)` cannot be hit: every `to_block` is an
-/// id the room drew for this edit, a fresh uuid no pick could have named before, and two blocks of one edit never share
+/// It cannot fail on what an edit carries. The keys `(page_id, block_id, user_id)` of a name and
+/// `(page_id, block_id, user_id, remind_at)` of a reminder cannot be hit: every `to_block` is an id the room drew for
+/// this edit, a fresh uuid no pick and no reminder could have named before, and two blocks of one edit never share
 /// one. Two forwards from one place never reach it: `SET_FORWARDS` refuses such an edit whole, and the API refuses it
 /// at the door; were they to, each row would still be updated once, by one of them.
 const MOVE_BLOCK_INBOX: &str = "
     WITH moved AS (
-        SELECT i.page_id, i.block_id, i.user_id, f.to_block
+        SELECT i.page_id, i.block_id, i.user_id, i.remind_at, f.to_block
         FROM inbox i
         JOIN unnest($2::uuid[], $3::text[], $4::text[]) AS f(from_page, from_block, to_block)
             ON i.page_id = f.from_page AND i.block_id = f.from_block
@@ -720,6 +723,7 @@ const MOVE_BLOCK_INBOX: &str = "
     UPDATE inbox i SET page_id = $1, block_id = m.to_block
     FROM moved m
     WHERE i.page_id = m.page_id AND i.block_id = m.block_id AND i.user_id = m.user_id
+      AND i.remind_at IS NOT DISTINCT FROM m.remind_at
 ";
 
 /// The threads about a text a move brought into page `$1` (D-035), each to the block whose text holds its mark: `$2`

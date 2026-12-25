@@ -232,8 +232,10 @@ export interface InboxEntry {
   block_id?: string | null
   /** The start of the selected text the thread is about, as it read then; absent: the whole block or page. */
   quote?: string | null
-  /** The member who wrote the comment, or who named the caller in the block. */
-  author: CommentAuthor
+  /** The member who wrote the comment, or who named the caller in the block; absent: a reminder, which nobody sends. */
+  author?: CommentAuthor | null
+  /** The date a reminder is about, as the text holds it; absent: not a reminder. */
+  remind_date?: string | null
   /** The start of the text as it reads now, at most 300 characters; a mention is never cut. */
   excerpt: string
   /** The members the text names, each once. */
@@ -250,6 +252,24 @@ export interface InboxEntry {
 export interface InboxReadSetInput {
   /** The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing. */
   through: string
+}
+
+/** A reminder still to come. */
+export interface InboxReminder {
+  /** The page the block is on. */
+  page_id: string
+  /** The page's title, as the tree shows it. */
+  page_title: string
+  /** The page's icon; absent: none. */
+  page_icon?: string | null
+  /** The block whose text holds the date. */
+  block_id: string
+  /** The date it is about, as the text holds it: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a wall clock's words. */
+  date: string
+  /** When the caller is to be reminded, ISO-8601 UTC. */
+  remind_at: string
+  /** The start of the block's text as it reads now, at most 300 characters. */
+  excerpt: string
 }
 
 /** Whom the caller named, and where. */
@@ -1432,7 +1452,8 @@ export type HistoryServiceOperations = globalThis.ReturnType<typeof createHistor
 
 /**
  * Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
- * one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+ * one whose text names them, or a block of a page whose text names them, or a reminder of a date in a block's text whose
+ * moment came (D-045). Nobody is told of their own acts but their reminders. Each
  * operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
  */
 export function createInboxServiceOperations(client: RpcClient) {
@@ -1440,7 +1461,7 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted. */
     list: (options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/inbox', {}, options),
-    /** Read the caller's entry about the text of the block. A block they have no entry of changes nothing. */
+    /** Read every entry of the caller's about the text of the block: the name in it and its reminders alike. A block they have no entry of changes nothing. */
     setBlockRead: (input: InboxBlockReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/block/read/set', input, options),
     /** Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread. */
@@ -1452,6 +1473,9 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`. */
     tell: (input: InboxTellInput, options?: RpcCallOptions): globalThis.Promise<InboxTold> =>
       client.call<InboxTold>('/v1/api/pages/block/mention/create', input, options),
+    /** The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first. */
+    upcoming: (options?: RpcCallOptions): globalThis.Promise<InboxReminder[]> =>
+      client.call<InboxReminder[]>('/v1/api/pages/inbox/upcoming', {}, options),
   }
 }
 
@@ -1642,6 +1666,7 @@ export function createApi(client: RpcClient) {
       setRead: (input: InboxReadSetInput) => queryKey('inboxservice', 'setRead', input),
       setThreadRead: (input: InboxThreadReadSetInput) => queryKey('inboxservice', 'setThreadRead', input),
       tell: (input: InboxTellInput) => queryKey('inboxservice', 'tell', input),
+      upcoming: () => queryKey('inboxservice', 'upcoming', undefined),
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
@@ -1836,6 +1861,14 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: InboxTellInput) => ops.inboxservice.tell(input),
         }),
       },
+      upcoming: {
+        call: ops.inboxservice.upcoming,
+        queryKey: keys.inboxservice.upcoming,
+        queryOptions: (): QueryOptionsResult<InboxReminder[]> => ({
+          queryKey: keys.inboxservice.upcoming(),
+          queryFn: ({ signal }) => ops.inboxservice.upcoming({ signal }),
+        }),
+      },
     },
     instanceservice: {
       info: {
@@ -2028,6 +2061,7 @@ export const operationKeys = {
     setRead: ['inboxservice', 'setRead'] as const,
     setThreadRead: ['inboxservice', 'setThreadRead'] as const,
     tell: ['inboxservice', 'tell'] as const,
+    upcoming: ['inboxservice', 'upcoming'] as const,
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
