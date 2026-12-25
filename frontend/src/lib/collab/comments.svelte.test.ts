@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RpcError } from '#lib/api/generated';
 import type { CommentThread } from '#lib/api/generated';
-import { commentOps, commentsOptions, threadsAfter, threadsByBlock } from './comments.svelte';
+import { commentOps, commentsOptions, pageThreads, threadsAfter, threadsByBlock } from './comments.svelte';
 import type { CommentCalls } from './comments.svelte';
 
 const ADA = { id: 'u-1', name: 'Ada' };
@@ -125,6 +125,31 @@ describe("a page's threads", () => {
 		}
 		expect(client.getQueryData<CommentThread[]>(key)).toBe(held); // the cache untouched by every refusal
 		expect(warn).toHaveBeenCalledTimes(3); // only what the member cannot be told more of
+		client.clear();
+	});
+
+	it("tells the page's own threads from its blocks'", async () => {
+		// Mutations caught: the page's thread under a block, or a block's among the page's; `null` sent as an id.
+		const page = wire('t-page', null, ['c0']);
+		const other = wire('t-other', null, ['c1'], { resolved_at: '2026-12-21T09:00:00.000Z', resolved_by: ADA });
+		const onBlock = wire('t-1', 'b', ['c2']);
+		const answer = [page, onBlock, other];
+		expect(pageThreads(answer).map((thread) => [thread.id, thread.blockId])).toEqual([
+			['t-page', null],
+			['t-other', null]
+		]);
+		expect(pageThreads(answer)[1].resolved).toEqual({ at: '2026-12-21T09:00:00.000Z', by: 'Ada' });
+		expect(pageThreads(undefined)).toEqual([]);
+		expect([...threadsByBlock(answer).keys()]).toEqual(['b']);
+		expect(threadsByBlock(answer).get('b')?.map((thread) => thread.id)).toEqual(['t-1']);
+
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		client.setQueryData(commentsOptions('p-1').queryKey, []);
+		const creating = calls(page);
+		expect(await commentOps('p-1', client, creating).create(null, 'x')).toEqual({ ok: true });
+		const sent = vi.mocked(creating.create).mock.calls[0]?.[0];
+		expect(sent).toEqual({ page_id: 'p-1', body: 'x' });
+		expect(sent !== undefined && 'block_id' in sent).toBe(false);
 		client.clear();
 	});
 

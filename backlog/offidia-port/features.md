@@ -129,7 +129,7 @@ shown.
 | **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: Version history, Name current version and the Copy/Download-as-Markdown rows (the ☆ sits beside the ⋯ as its own button); the rest missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: emoji and coloured Lucide page icons; image icons and custom emoji missing | emoji: no; image icons: yes (upload) |
-| hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon, and Backlinks N (D-034); cover, tags and comment missing | no |
+| hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon, Add comment (D-035) and Backlinks N (D-034); cover and tags missing | no |
 | last edited time and who, under the title | view-page.js | ~5 | done: the moment and the name, from the tree's answer (D-032); no face (Titus has no person chip) | done (`editedBy`) |
 | backlinks bar | backlinks.js | 50 | done: Backlinks N above the title (N the pages linking here), the list under the title, one row per linking block opening it at the block; folded per tab; offidia's per-page customize (open / hidden) missing | done (`backlinks`) |
 | cover, fonts, small text, full width, lock, viewer zoom (page look) | view-page-look.js | 481 | missing | page look → **catalogue** |
@@ -215,7 +215,7 @@ Outside edit mode, offidia shows only items 8–10.
 |---|---|---|---|
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
 | sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search and Library stand in the sidebar; Inbox and To-dos later | Search v1; the others later or the owner decides |
-| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar is done (D-034); the rest missing | the rest → catalogue |
+| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034) and the page discussion box (D-035) are done; the rest missing | the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | missing | small; v1 if the owner wants them |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
 

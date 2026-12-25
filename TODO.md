@@ -348,3 +348,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageEditor.svelte (thread opened at its words): a thread just made on selected words whose answer reaches the page's threads only after the next turn (the cache's notify late) closes the popover it was to show; the thread and its mark stand.
 - frontend/src/lib/collab/live-page.svelte.ts (`saved`): five seconds offline answer `failed`, and the member reads the general *Not sent* words, not that this tab is offline.
 - frontend/src/lib/editor/comment-range.ts (`lightPending`): the `comment-pending` highlight is the document's, by name; two editors on one screen (none today) would share it.
+- frontend/src/lib/collab/LivePageView.svelte (`drafts`): what was typed in a comment field and not sent goes when the page is left; only closing a field keeps it.
+- frontend/src/lib/collab/LivePageView.svelte (the trash): a page trashed without any version shows no editor, so neither its block threads nor its discussion can be read.
+- frontend/src/lib/editor/CommentCompose.svelte (`submit`): a write whose answer is lost (the network drops after the server stored it) is refused, and the text sent again makes a second thread or comment.

@@ -213,7 +213,8 @@ describe("a block's comments", () => {
 					};
 				})
 		);
-		ops.create.mockImplementation(async (blockId: string, body: string) => {
+		ops.create.mockImplementation(async (on: string | null, body: string) => {
+			const blockId = on as string;
 			(page as Page).threads.set(blockId, [thread('t-new', blockId, [comment(ME, body)])]);
 			return OK;
 		});
