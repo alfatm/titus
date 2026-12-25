@@ -399,6 +399,36 @@ describe("the page's comments panel", () => {
 		expect(panel()?.querySelector('.cm-gone')).toBeNull();
 	});
 
+	it('a thread on words is named by the words its mark covers now, the quote under it when they differ', async () => {
+		// Mutations caught: the title read from the quote alone (the words edited since would not show); the resolved
+		// thread left out of the reading; the pieces of a mark split by a bold not joined; the *was* line shown when
+		// nothing changed, or never.
+		const other = '0a0a0a0a-0000-4000-8000-000000000002';
+		const same = '0a0a0a0a-0000-4000-8000-000000000003';
+		const v = mountView({
+			roomTitle: 'Plan',
+			roomBlocks: [
+				{ id: 'a', text: `see <span data-comment="${MARK}">new <b>wor</b>ds</span> here` },
+				{ id: 'b', text: `<span data-comment="${other}">settled now</span> and <span data-comment="${same}">kept</span>` }
+			]
+		});
+		seedThreads(v, [
+			wire(MARK, 'a', 'about these words', { quote: 'old words' }),
+			wire(other, 'b', 'done', { quote: 'settled then', ...RESOLVED }),
+			wire(same, 'b', 'as it was', { quote: 'kept' })
+		]);
+		await joined(v);
+		await openPanel();
+		await expect.poll(() => goTo(MARK)?.textContent?.trim()).toBe('“new words”');
+		expect(entry(MARK)?.querySelector('.cm-was')?.textContent).toBe(m.comments_quote_was({ quote: 'old words' }));
+		expect(goTo(same)?.textContent?.trim()).toBe('“kept”');
+		expect(entry(same)?.querySelector('.cm-was')).toBeNull();
+
+		tab(m.comments_tab_resolved({ count: 1 }))?.click();
+		await expect.poll(() => goTo(other)?.textContent?.trim()).toBe('“settled now”');
+		expect(entry(other)?.querySelector('.cm-was')?.textContent).toBe(m.comments_quote_was({ quote: 'settled then' }));
+	});
+
 	it('resolved and reopened, a thread changes tabs', async () => {
 		// Mutation caught: the panel closing on one's own resolve, as the popover does; the counts read once.
 		const v = mountView({ roomTitle: 'Plan', roomBlocks: [{ id: 'a', text: 'first' }] });

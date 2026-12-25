@@ -9,12 +9,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryObserver, setQueryClientContext } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { mount, unmount } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import type { Component } from 'svelte';
 import * as Y from 'yjs';
 
 import { goto } from '$app/navigation';
 import type { BlockResolved, CommentThread } from '#lib/api/generated';
-import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
+import { blockJump, JUMP_TTL_MS, requestBlockJump } from '#lib/editor/block-jump.svelte';
+import { revealBlock } from '#lib/editor/reveal';
 import { clientFrame, FakeSocket, INBOX, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -30,6 +32,11 @@ const fetchStub = vi.hoisted(() => vi.fn());
 
 vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(async () => {}) }));
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: vi.fn() }));
+// The real reveal, watched: how often a block is revealed shows, and one test makes a block's row missing.
+vi.mock('#lib/editor/reveal', async (importOriginal) => {
+	const real = await importOriginal<typeof import('#lib/editor/reveal')>();
+	return { ...real, revealBlock: vi.fn(real.revealBlock) };
+});
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
 	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
@@ -41,6 +48,8 @@ interface View {
 	container: HTMLElement;
 	client: QueryClient;
 	last: () => FakeSocket;
+	/** The address's hash moved, as a hash-only navigation moves it. */
+	setHash: (next: string) => void;
 }
 
 interface RoomBlock {
@@ -113,6 +122,7 @@ function mountView(roomBlocks: RoomBlock[], hash = ''): View {
 		});
 	});
 	const sockets: FakeSocket[] = [];
+	const address = new SvelteMap<'hash', string>([['hash', hash]]);
 	const client = testQueryClient();
 	// The sidebar's Inbox, which the shell keeps watching: an invalidation asks it again.
 	const observer = new QueryObserver(client, inboxOptions());
@@ -125,7 +135,9 @@ function mountView(roomBlocks: RoomBlock[], hash = ''): View {
 			client,
 			viewProps: {
 				id: 'abc-123',
-				hash,
+				get hash() {
+					return address.get('hash') ?? '';
+				},
 				deps: {
 					open: () => {
 						const socket = new FakeSocket();
@@ -138,7 +150,14 @@ function mountView(roomBlocks: RoomBlock[], hash = ''): View {
 			}
 		}
 	});
-	const view: View = { room, app, container, client, last: () => sockets[sockets.length - 1] };
+	const view: View = {
+		room,
+		app,
+		container,
+		client,
+		last: () => sockets[sockets.length - 1],
+		setHash: (next) => address.set('hash', next)
+	};
 	open.push(view);
 	return view;
 }
@@ -202,6 +221,7 @@ afterEach(() => {
 	blocksAnswer = [];
 	vi.mocked(toast).mockClear();
 	vi.mocked(goto).mockClear();
+	vi.mocked(revealBlock).mockClear();
 });
 
 describe('a thread from the Inbox', () => {
@@ -370,5 +390,91 @@ describe("a page's text from the Inbox", () => {
 			.toEqual([m.search_block_missing()]);
 		expect(blockReads()).toEqual([]);
 		expect(goto).not.toHaveBeenCalled();
+	});
+});
+
+/** Another block id a hash takes. */
+const OTHER = '1c2d3e4f-5061-4728-899a-bbccddeeff00';
+
+/** How often block `id` was revealed. */
+const reveals = (id: string): number => vi.mocked(revealBlock).mock.calls.filter((call) => call[3] === id).length;
+
+describe('the way to a comment, whatever the page does', () => {
+	it('a page slower than the join budget still makes both jumps', async () => {
+		// Mutations caught: the 30 s bound applied to a jump its page's view stands for (a slow page drops it silently,
+		// the entry unread, the member on the page without its thread); only one of the two jumps held.
+		stubServer();
+		threadsAnswer = [wire('t-one', 'a', 'the one asked')];
+		const v = mountView([
+			{ id: 'a', text: 'first' },
+			{ id: NAMED, text: 'ask Ada' }
+		]);
+		requestBlockJump('abc-123', NAMED, true);
+		requestThreadJump('abc-123', 't-one');
+		await expect.poll(() => blockJump.pending?.held === true && threadJump.pending?.held === true).toBe(true);
+		const real = Date.now.bind(Date);
+		const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + JUMP_TTL_MS + 5000);
+		try {
+			await joined(v);
+			await expect.poll(() => blockReads(), { timeout: 5000 }).toEqual([{ page_id: 'abc-123', block_id: NAMED }]);
+			await expect.poll(() => popover()?.querySelector('[data-thread]')?.getAttribute('data-thread')).toBe('t-one');
+			await expect.poll(() => readInputs()).toEqual([{ thread_id: 't-one' }]);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it('a view left before its page shows drops its jump, and no other page\'s', async () => {
+		// Mutations caught: a held jump kept after its view was left (opening the page later by hand would jump to the
+		// block); the drop clearing a jump asked for another page.
+		stubServer();
+		const v = mountView([{ id: 'a', text: 'first' }]);
+		requestBlockJump('abc-123', 'a', true);
+		requestThreadJump('p-2', 't-other');
+		await expect.poll(() => blockJump.pending?.held).toBe(true);
+		open.splice(open.indexOf(v), 1);
+		await unmount(v.app);
+		v.container.remove();
+		expect(blockJump.pending).toBeNull();
+		expect(threadJump.pending).toMatchObject({ pageId: 'p-2', threadId: 't-other' });
+	});
+
+	it('a thread on a block no row shows opens in the panel at it, and is read then', async () => {
+		// Mutation caught: the thread asked of a row that is not there — nothing opens, yet the entry is read.
+		stubServer();
+		threadsAnswer = [wire('t-one', 'a', 'the one asked')];
+		const v = mountView([{ id: 'a', text: 'first' }]);
+		await joined(v);
+		vi.mocked(revealBlock).mockReturnValueOnce(false);
+
+		requestThreadJump('abc-123', 't-one');
+		await expect.poll(() => panelEntry('t-one'), { timeout: 5000 }).not.toBeNull();
+		await expect.poll(() => inPanelView(panelEntry('t-one'))).toBe(true);
+		expect(popover()).toBeNull();
+		await expect.poll(() => readInputs()).toEqual([{ thread_id: 't-one' }]);
+	});
+
+	it("an entry about the open page's text reveals its block once", async () => {
+		// Mutations caught: the hash that follows the Inbox's jump asking for a second one (the block flashed and
+		// scrolled to twice); the hash left deaf after it (a later block link's hash would reveal nothing).
+		stubServer();
+		threadsAnswer = [];
+		const v = mountView([
+			{ id: 'a', text: 'first' },
+			{ id: NAMED, text: 'ask Ada' },
+			{ id: OTHER, text: 'another' }
+		]);
+		await joined(v);
+
+		requestBlockJump('abc-123', NAMED, true);
+		await expect.poll(() => blockReads(), { timeout: 5000 }).toEqual([{ page_id: 'abc-123', block_id: NAMED }]);
+		v.setHash(`#${NAMED}`);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(blockJump.pending).toBeNull();
+		expect(reveals(NAMED)).toBe(1);
+
+		v.setHash(`#${OTHER}`);
+		await expect.poll(() => reveals(OTHER)).toBe(1);
+		expect(reveals(NAMED)).toBe(1);
 	});
 });

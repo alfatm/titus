@@ -404,6 +404,31 @@ describe('page mentions', () => {
 		expect(chip()).toBe(chipEl); // the DOM was not rewritten
 	});
 
+	it('a member without a name reads as the comment field shows them: the e-mail, else the id', async () => {
+		// Mutations caught: the `@` list's row labelled by the bare name (an empty row); the chip, picked or repainted,
+		// reading a bare `@`; the id shown where an e-mail stands.
+		const people: MentionPerson[] = [
+			{ id: P, name: ' ', email: 'nameless@x.y' },
+			{ id: Q, name: '', email: null }
+		];
+		const { ops } = mentionOps(
+			() => [],
+			() => people
+		);
+		const h = await pageWith(`<span data-person="${Q}">@Old</span> `, ops);
+		const chips = (): string[] =>
+			[...h.txt(h.a).querySelectorAll<HTMLElement>('span[data-person]')].map((one) => one.textContent ?? '');
+		await expect.poll(chips).toEqual([`@${Q}`]);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), (h.txt(h.a).textContent ?? '').length);
+		await user.keyboard('@');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['nameless@x.y', Q]);
+		await user.keyboard('{Enter}');
+		await closedMenu();
+		await expect.poll(chips).toEqual([`@${Q}`, '@nameless@x.y']);
+	});
+
 	it('a person the workspace does not hold keeps the stored text, and a click on a chip opens nothing', async () => {
 		// Mutation caught: a chip whose member is not in the list emptied, renamed or given another's title; the chip
 		// drawn with no list at all; a click or a middle click on a person's chip opening something.

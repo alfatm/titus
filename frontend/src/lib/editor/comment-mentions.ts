@@ -72,14 +72,18 @@ function claim(candidate: string, id: string): boolean {
 	return true;
 }
 
-/** The text a field shows for a member, remembered for this tab: `@Name`; when another member has that label already,
- * `@Name (e-mail)`, or `@Name (2)` and on without an e-mail. Line breaks and runs of spaces in the name are folded to
- * one space. A member with no name goes by their e-mail, else their id: a bare `@` for a label would name them wherever
- * an `@` stands alone. */
+/** The name a member reads by wherever one is shown — a comment's field, the `@` list of a page's text, a chip: their
+ * name, its line breaks and runs of spaces folded to one space. A member with no name goes by their e-mail, else their
+ * id: an empty row, or a bare `@` that would name them wherever an `@` stands alone, tells nobody who it is. */
+export function nameOf(person: Mentioned & { email?: string | null }): string {
+	return person.name.replace(/\s+/g, ' ').trim() || person.email || person.id;
+}
+
+/** The text a field shows for a member, remembered for this tab: `@` and their `nameOf`; when another member has that
+ * label already, `@Name (e-mail)`, or `@Name (2)` and on without an e-mail. */
 export function labelFor(person: Mentioned & { email?: string | null }): string {
 	labelled.set(person.id, { id: person.id, name: person.name, email: person.email ?? null });
-	const name = person.name.replace(/\s+/g, ' ').trim();
-	const base = `@${name || person.email || person.id}`;
+	const base = `@${nameOf(person)}`;
 	const plain = claim(base, person.id);
 	if (plain) return base;
 	const email = person.email ?? '';
