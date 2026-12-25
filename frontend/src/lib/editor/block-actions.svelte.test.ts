@@ -13,12 +13,14 @@ import {
 	planDelete,
 	planDuplicate,
 	planMove,
+	planMoveRange,
 	planPaint,
 	planTurn,
 	restoreAt,
 	runPlan
 } from './block-actions';
 import type { ActionCtx } from './block-actions';
+import { columnsOf, isRow } from './model/columns';
 import { PageModel } from './model/page';
 import type { NewBlock } from './model/schema';
 import { PageUndo } from './model/undo';
@@ -136,6 +138,26 @@ describe('move', () => {
 		runPlan(second.ctx, null, need(planMove(second.ctx, sd, -1, null)));
 		expect(texts(second.model)).toEqual(['A', 'D', 'B', 'C']);
 		expect(second.focuses).toEqual([]);
+	});
+});
+
+describe('move a selection beside a row of columns', () => {
+	it('planMoveRange takes full-width blocks into the row at its last column’s bottom going up, its first one’s top going down', () => {
+		// Mutation caught: the run put above the last column's last block, or below the first column's first one; a run
+		// inside a column taken for a full-width one (it would stay where it stands).
+		const col = (html: string, key: string): NewBlock => ({ ...p(html), col: `x/${key}` });
+		const page = () => makePage([p('T1'), p('T2'), col('A1', 'a'), col('A2', 'a'), col('B1', 'b'), col('B2', 'b'), p('E1'), p('E2')]);
+		const read = (model: PageModel) =>
+			columnsOf(model.blocks()).map((part) => (isRow(part) ? part.cols.map((c) => c.blocks.map((b) => b.html)) : part.block.html));
+		const down = page();
+		const [t1, t2, a1, a2] = down.ids;
+		runPlan(down.ctx, null, need(planMoveRange(down.ctx, [t1, t2], 1)));
+		expect(read(down.model)).toEqual([[['T1', 'T2', 'A1', 'A2'], ['B1', 'B2']], 'E1', 'E2']);
+		runPlan(down.ctx, null, need(planMoveRange(down.ctx, [a1, a2], 1)));
+		expect(read(down.model)).toEqual([[['T1', 'T2'], ['B1', 'A1', 'A2', 'B2']], 'E1', 'E2']);
+		const up = page();
+		runPlan(up.ctx, null, need(planMoveRange(up.ctx, up.ids.slice(6), -1)));
+		expect(read(up.model)).toEqual(['T1', 'T2', [['A1', 'A2'], ['B1', 'B2', 'E1', 'E2']]]);
 	});
 });
 

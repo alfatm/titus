@@ -1737,7 +1737,37 @@ describe('columns (D-049)', () => {
 		const [c1] = model.insert({ after: id('end'), col: 'y/b' }, [p('c1')]);
 		model.insert({ before: c1, col: 'y/a' }, [p('c0')]);
 		model.moveBy(id('end'), 1);
-		expect(read(model)).toEqual(['top', 'a1', 'b1', 'a1', [['c0', 'end'], ['c1']]]);
+		expect(read(model)).toEqual(['top', 'a1', 'b1', 'a1', [['end', 'c0'], ['c1']]]);
+	});
+
+	it('moves a full-width block one step up into a row to the bottom of its last column, below that one’s subtree', () => {
+		// Mutation caught: the block swapped with the last column's last block (landing above it); its position kept but
+		// its column not written (it stays full width); a block of another column moved up taken for a full-width one.
+		const { model, id } = rowPage([['a1'], ['b1', 'b2']]);
+		model.insert({ after: id('b2') }, [{ ...p('kid'), indent: 1 }]);
+		model.moveBy(id('end'), -1);
+		expect(read(model)).toEqual(['top', [['a1'], ['b1', 'b2', 'kid', 'end']]]);
+		expect(model.blocks().map((b) => [b.html, b.indent])).toEqual([
+			['top', 0], ['a1', 0], ['b1', 0], ['b2', 0], ['kid', 1], ['end', 0]
+		]);
+		model.moveBy(id('end'), -1); // inside the column it walks as ever: past b2 and its child
+		expect(read(model)).toEqual(['top', [['a1'], ['b1', 'end', 'b2', 'kid']]]);
+		model.moveBy(id('b1'), -1); // a column's first block passes the column before: still the old step
+		expect(read(model)).toEqual(['top', [['b1', 'a1'], ['end', 'b2', 'kid']]]);
+	});
+
+	it('moves a full-width block one step down into a row to the top of its first column, its subtree with it', () => {
+		// Mutation caught: the block swapped with the first column's first block (landing below it); its column not written;
+		// a block of a column moved down taken for a full-width one (it would stay where it stands).
+		const { model, id } = rowPage([['a1', 'a2'], ['b1']]);
+		model.insert({ after: id('top') }, [{ ...p('kid'), indent: 1 }]);
+		model.moveBy(id('top'), 1);
+		expect(read(model)).toEqual([[['top', 'kid', 'a1', 'a2'], ['b1']], 'end']);
+		expect(model.block(id('kid'))?.indent).toBe(1);
+		model.moveBy(id('top'), 1); // inside the column it walks as ever: past a1
+		expect(read(model)).toEqual([[['a1', 'top', 'kid', 'a2'], ['b1']], 'end']);
+		model.moveBy(id('a2'), 1); // a column's last block passes into the next column: still the old step
+		expect(read(model)).toEqual([[['a1', 'top', 'kid'], ['b1', 'a2']], 'end']);
 	});
 
 	it('gives a row new shares in one undo step, a share of 1 stored as none', () => {

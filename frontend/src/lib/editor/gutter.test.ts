@@ -212,7 +212,8 @@ describe('a new column by dragging', () => {
 	});
 
 	it('at a row of columns: left of it, in a gap once moved 30px sideways, or its last 12px make a column there', () => {
-		// Mutation caught: a gap offered to a drag going straight down through it; the new column named by the row's
+		// Mutation caught: a gap offered to a drag going straight down through it, or at once to a page from the sidebar
+		// or a file from the desktop; the new column named by the row's
 		// name instead of a block of its column; the right edge read as the last column's text; the line not as high as
 		// the row.
 		const parts = sidePage();
@@ -223,7 +224,9 @@ describe('a new column by dragging', () => {
 		expect(gap?.place).toEqual({ beside: 'b1', side: 'left' });
 		expect(gap?.line).toEqual({ top: 50, left: 321, width: 4, height: 60 });
 		expect(columnAt(parts, 320, 60, 300, inPage)).toBeUndefined(); // 20px sideways: still a drop into the column
-		expect(columnAt(parts, 320, 60, 320, fromSide)?.place).toEqual({ beside: 'b1', side: 'left' });
+		// from the sidebar or the desktop the drag starts at the pointer: never a gap (offidia's), the edges still
+		expect(columnAt(parts, 320, 60, 320, fromSide)).toBeUndefined();
+		expect(columnAt(parts, 540, 60, 540, fromSide)?.place).toEqual({ beside: 'b1', side: 'right' });
 		const right = columnAt(parts, 540, 60, 300, inPage);
 		expect(right?.place).toEqual({ beside: 'b1', side: 'right' });
 		expect(right?.line.left).toBe(546);

@@ -584,6 +584,66 @@ describe('the gutter of a destroyed editor', () => {
 	});
 });
 
+describe('a drag near the scroller’s edge', () => {
+	/** Forty rows in a scroller 400px tall, the editor mounted in it. */
+	function tallPage(): { ed: Editor; scroller: HTMLElement; rows: string[] } {
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const rows = model.insert({}, Array.from({ length: 40 }, (_, i) => ({ type: 'p' as const, html: `R${i}`, indent: 0 })));
+		const undo = new PageUndo(model);
+		const scroller = document.createElement('div');
+		scroller.style.cssText = 'height:400px;overflow-y:auto';
+		document.body.append(scroller);
+		const app = mount(PageEditor, { target: scroller, props: { model, undo, pageId: 'page-1' } });
+		const find = (key: string): HTMLElement => {
+			const el = scroller.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
+			if (el === null) throw new Error(`no editable for ${key}`);
+			return el;
+		};
+		const ed: Editor = { doc, model, undo, container: scroller, app, txt: find, title: () => find('title') };
+		return { ed, scroller, rows };
+	}
+
+	it('runs the page on under a still pointer, the drop following the rows, and stops with the drag however it ends', async () => {
+		// Mutation caught: no autoscroll on the block drag (the page stands still, the drop stays where the pointer
+		// first stood); the drop not read again as the page runs (the block lands by the row that stood under the
+		// pointer before the run); the run outliving a drop, an Escape or the editor's end.
+		for (const end of ['drop', 'escape', 'destroy'] as const) {
+			const { ed, scroller, rows } = tallPage();
+			let mounted = true;
+			try {
+				await tick();
+				await hover(ed, rows[1]);
+				const { x0 } = pressGrip(ed, rows[1]);
+				const y = scroller.getBoundingClientRect().bottom - 4;
+				dragTo(x0, y);
+				const first = document.elementFromPoint(x0 + 80, y)?.closest<HTMLElement>('.blk[data-id]')?.dataset.id ?? '';
+				expect(rows.indexOf(first)).toBeGreaterThan(1);
+				await expect.poll(() => scroller.scrollTop, { timeout: 3000 }).toBeGreaterThan(300);
+				if (end === 'drop') release(x0, y);
+				else if (end === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+				else {
+					await unmount(ed.app);
+					mounted = false;
+				}
+				const stopped = scroller.scrollTop;
+				await wait(150);
+				expect(scroller.scrollTop).toBe(stopped);
+				expect(ghost()).toBeNull();
+				expect(line()).toBeNull();
+				const at = order(ed).indexOf(rows[1]);
+				if (end === 'drop') expect(at).toBeGreaterThan(rows.indexOf(first) + 5);
+				else expect(at).toBe(1);
+			} finally {
+				if (mounted) await unmount(ed.app);
+				ed.undo.destroy();
+				ed.doc.destroy();
+				scroller.remove();
+			}
+		}
+	});
+});
+
 describe('the gutter in a row of columns (D-049)', () => {
 	const cids = { top: '', one: '', two: '', three: '', end: '' };
 	/** `top`, a row of two columns — `one`, `two` | `three` —, then `end`; ids in `cids`. */
@@ -679,6 +739,28 @@ describe('the gutter in a row of columns (D-049)', () => {
 		expect(line()?.style.width).toBe('4px');
 		release(x, y);
 		await expect.poll(() => drawn(ed)).toEqual([[['one', 'two'], ['top'], ['three']], 'end']);
+	});
+
+	it('a column’s only block dropped at its own edge writes nothing and leaves the typing run open', async () => {
+		// Mutation caught: the in-place column drop run as a structural step that writes nothing — it closes the typing
+		// run, so one Ctrl+Z takes back only the letter typed after the drop.
+		const ed = columnsPage();
+		await tick();
+		const user = userEvent.setup();
+		await focusAt(user, ed.txt(cids.one), 3);
+		await user.keyboard('a');
+		await hover(ed, cids.three);
+		pressGrip(ed, cids.three);
+		const r = blk(ed, cids.three).getBoundingClientRect();
+		const right = ed.container.querySelector<HTMLElement>('.cols > .col:last-child')?.getBoundingClientRect().right ?? NaN;
+		dragTo(right - 4, r.top + 4); // the row's last 12px: a new column after `one`'s, where `three`'s stands
+		expect(line()?.style.width).toBe('4px');
+		release(right - 4, r.top + 4);
+		await tick();
+		expect(drawn(ed)).toEqual(['top', [['onea', 'two'], ['three']], 'end']);
+		await user.keyboard('b');
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => ed.model.block(cids.one)?.html).toBe('one');
 	});
 
 	it('in a narrow window a full-width block still takes a column beside it, a stacked column never', async () => {

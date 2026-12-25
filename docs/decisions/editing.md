@@ -351,8 +351,11 @@ Color, Comment, Copy link to block, Move to, Turn into page, then the *Turn into
 makes a sub-page named by the block's text, writes what was nested under it there (D-022), and leaves a page block in
 its place. Pressed and moved, it drags the
 block with what is nested under it between the rows; the distance dragged sideways sets its depth, as offidia's
-does, and Escape cancels. Ctrl+/ opens the same actions
-over the caret's block under a filter input; typed text ranks them as the slash menu ranks its rows (D-017).
+does, and Escape cancels. Near the top or bottom edge of the page's scroller the page runs on by itself under any drag
+over it (a block by `⋮⋮`, files from the desktop, a page from the sidebar, the band, the text drag), as offidia's does,
+and the drop line follows the rows that move under a still pointer; the running ends with the drag, however it ends.
+Ctrl+/ opens the same actions over the caret's block under a filter input; typed text ranks them as the slash menu
+ranks its rows (D-017).
 Except:
 - `+` on an empty paragraph opens the slash menu in that line instead of adding one below it (Outline, Notion);
 - the *Turn into* list marks the block's current type, and a plain heading picked on a toggle heading removes the
@@ -1003,7 +1006,7 @@ Every write is an ordinary field of an ordinary block:
 | Enter in the title | full width, above every block |
 | A deeper block brought to the top | that of the top-level block it stood under |
 | A top-level block indented | only under a block of its own column, or of the full width |
-| Moved one step up or down | the column of the block it passes: it walks page order, into and out of columns |
+| Moved one step up or down | the column of the block it passes: it walks page order, into and out of columns; a full-width block moved into a row lands at the bottom of its last column (up) or the top of its first (down) |
 | Split by Enter, duplicated, turned into another type, a mark at a line's start | stays |
 | A copy or a paste holding a row | at full width: the row under a new name; inside a column: its blocks one after another in that column |
 | Moved to another page, a page duplicated, a version restored | carried as every field (the server checks both like the other fields); a single column of a row goes as full-width blocks |
@@ -1023,7 +1026,7 @@ On the screen a member meets:
 | Making a row | the slash's *2 columns* to *5 columns* (found by "columns", "колонки", "рядом" too), offered only in a full-width block at the page's top: that many empty paragraphs after the block, the caret in the first; the block typed in goes when left empty; one undo step |
 | Drawing | the columns side by side, each growing by its share, 46px apart; one under another in a window narrower than 760px; nothing in a column (a long word, a table, a picture, code) is wider than the column: it wraps or scrolls in its own box |
 | The gap between two columns | dragged, or focused and moved by ← →: its two neighbours re-share their joint width, neither under 60px, one undo step, peers see it on release; a double-click makes every column of the row equal; a screen reader meets a vertical separator holding the left column's share in percent; inert in the history, the trash, a locked or read-only page |
-| ↑ ↓ | through a column's blocks; ↓ in a column's last line to the block after the row, ↑ in its first line to the block before; into a row from above or below, the column under the caret; stacked, page order |
+| ↑ ↓ | through a column's blocks; ↓ in a column's last line to the block after the row, ↑ in its first line to the block before; into a row from above or below (the title included), the column under the caret; stacked, page order |
 | ← → | page order, from a column's end into the next column |
 | Backspace at the start of a column's first block | empty: the block goes, its column with it when it was the last, the caret to the end of the block before; not empty: nothing joined, the caret to the end of the block before |
 | Delete at the end of a column's last block | the mirror: an empty block across the border, in a column, goes; a full one is not joined; the caret stays |
@@ -1031,11 +1034,11 @@ On the screen a member meets:
 | The gutter | beside the block under the pointer, in its column; hidden over a gap |
 | Dropping a dragged block or a file | at a column's border: inside a column, into it (after its last block, before its first); between the rows, full width |
 | Dragging a block, a file or a sidebar page beside a full-width block at the page's top | its last 40px, or more than 30px left of it (and, for a block dragged in the page, 20px left of where the drag began): a new row of two, that block with its subtree in one column, what is dropped in the other, on that side |
-| Dragging one to a row of columns | left of it as above, into a gap between two columns (a block once 30px sideways from where it began), or its last 12px: a new column there, between the two columns or at that edge |
+| Dragging one to a row of columns | left of it as above, into a gap between two columns (a block only, once 30px sideways from where it began; never a file or a sidebar page), or its last 12px: a new column there, between the two columns or at that edge |
 | What a new column takes | what is dropped comes to the top, its own depths below its first block kept, in a column of a new name and the plain share of 1; the columns beside keep theirs; one undo step |
 | The line for a new column | upright, 4px wide, as high as the block (with its subtree) or the row |
 | A row of five | takes no sixth; a column the drag empties leaves room for its own blocks |
-| Dropped where it stands | writes nothing: a column's only block dropped at its own gap or edge, or a place whose block a peer removed meanwhile |
+| Dropped where it stands | writes nothing and leaves the typing run open: every block of a column dropped at its own gap or edge, or a place whose block a peer removed meanwhile |
 | Blocks dragged holding two or more columns of one row | land at full width only: never beside a block, never into a column |
 | A narrow window | no gap and no side to a stacked column; beside a full-width block as on a wide one |
 | The band | a row it covers whole is taken whole; one covered in part gives the blocks it touches in the columns it crosses |
@@ -1064,7 +1067,9 @@ On the screen a member meets:
   column only, so typing a peer does meanwhile in the blocks it moves survives.
 - The side and the gap ask for a sideways move first, as offidia's do: a block dragged up or down by its handle, near
   the page's left edge or through a gap, would otherwise make columns nobody asked for. The cost: a block dragged far
-  left to come out of a nesting, over a block, makes a column beside it instead.
+  left to come out of a nesting, over a block, makes a column beside it instead. A file or a sidebar page has no start
+  in the page to move sideways from, so it never takes a gap, as in offidia (whose file drop makes no column at all);
+  it takes a side or an edge, which a drag from outside reaches only on purpose.
 - A row carried whole stays a row at full width: put beside a block or into a column it would have to become one
   column, its own columns lost.
 

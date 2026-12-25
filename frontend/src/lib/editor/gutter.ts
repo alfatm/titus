@@ -255,8 +255,9 @@ function columnDropOf(place: ColumnPlace, x: number, top: number, bottom: number
  * - Over a full-width block at depth 0, or a deeper full-width row under it: its last 40px, or left of it (`sideLeft`),
  *   make a row of two of that block, its subtree and the dragged ones, the line standing as high as all of them.
  * - Over a row of columns that the drag leaves with fewer than five: left of it (`sideLeft`), in a gap between two
- *   columns once the pointer went 30px sideways from where it began (from the sidebar or the desktop, at once), or
- *   in its last 12px: a new column there, the line as high as the row. The place names a block of the column the new one
+ *   columns once the pointer went 30px sideways from where it began (offidia's gap, drag-blocks.js:122-126: so never
+ *   from the sidebar or the desktop, whose start is the pointer itself), or in its last 12px: a new column there, the
+ *   line as high as the row. The place names a block of the column the new one
  *   stands beside, never the row's name.
  * - A narrow window's stacked columns have no gap and no side: nothing.
  * Undefined anywhere else, and between the rows. */
@@ -302,7 +303,7 @@ export function columnAt(
 		for (let k = 1; k < part.cols.length; k++) {
 			const l = part.cols[k - 1];
 			const r = part.cols[k];
-			if (x < l.right || x >= r.left || !(opts.fromSide || Math.abs(x - x0) > 30)) continue;
+			if (x < l.right || x >= r.left || Math.abs(x - x0) <= 30) continue;
 			// beside the nearest column the drag leaves standing: the one right of the gap, else the one left of it
 			const after = part.cols.slice(k).find((c) => c.rows.length > 0);
 			const before = part.cols.slice(0, k).reverse().find((c) => c.rows.length > 0);
