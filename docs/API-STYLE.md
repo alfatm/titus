@@ -22,14 +22,17 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
    workspace's member list), `asset` (an uploaded file), a page's slot `place` (its parent and the sibling it
    stands behind), a page's `favorite` (its mark in the caller's list), a page's `version`, a page's `blocks`
    (written at its end by `create`), a page's `copy` (made by `create`: the page with the pages under it), a
-   page's `filled` (made by `create`: a page with its content), a page's `header` (its title and icon, written by `set`), a page's `backlinks` (the blocks of other pages that
-   link to it), `blocks` at the domain's root (blocks of any pages, named by page and id: a read), a version's
-   slot `name` (the name a member gives a version), a page's `comments` (its threads, a read) and `thread` (one of
-   them, made by `create` with its first comment), a thread's `comment` (made by `create`: a reply) and `resolved`
-   (whether it is settled, written by `set`), a comment's `body`, `inbox` (the caller's list of what they were
-   told), a page's `block` (one of its blocks, named by page and id) and a block's `mention` (a member picked in its
-   text, made by `create`), and `read` (a thread's, a block's or the inbox's: whether the caller has read it, written
-   by `set`).
+   page's `filled` (made by `create`: a page with its content), a page's `header` (its title and icon, written by
+   `set`), a page's `backlinks` (the blocks of other pages that link to it), `blocks` at the domain's root (blocks
+   of any pages, named by page and id: a read), a version's slot `name` (the name a member gives a version), a
+   page's `comments` (its threads, a read) and `thread` (one of them, made by `create` with its first comment), a
+   thread's `comment` (made by `create`: a reply) and `resolved` (whether it is settled, written by `set`), a
+   comment's `body`, `inbox` (the caller's list of what they were told), a page's `block` (one of its blocks,
+   named by page and id) and a block's `mention` (a member picked in its text, made by `create`), `read` (a
+   thread's, a block's or the inbox's: whether the caller has read it, written by `set`), `templates` (the
+   workspace's templates with the pages under them, a read), `template` (one of them, made by `create`: a copy of
+   a page, or empty), a template's `page` (an ordinary page copied from it, made by `create`), and a page's
+   `content` (a template's, written into a page that holds none by `create`).
 4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
 5. **A bare resource is a read; every write carries a verb** from the dictionary below.
 

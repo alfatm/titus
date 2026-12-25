@@ -1,7 +1,7 @@
 """
 The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
-their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
-and it is the task of the members its text names. Nothing is stored beside the pages.
+their page. A task is a to-do block with some text on a page outside the trash and outside templates; its day is the
+first date in its text, and it is the task of the members its text names. Nothing is stored beside the pages.
 """
 type TasksService @service @version(n: 1) @auth(require: session) {
     "The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 5000: `limit_out_of_range`."

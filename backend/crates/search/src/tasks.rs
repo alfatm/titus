@@ -130,7 +130,7 @@ pub async fn set_done(pool: &PgPool, page: PageId, block: &str, done: bool) -> e
 /// that one row carries them.
 pub(crate) const LIST: &str = "
     WITH RECURSIVE visible AS (
-        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
         UNION ALL
         SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
     ),

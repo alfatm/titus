@@ -18,7 +18,9 @@
 //! whole run (its advisory lock lives on it): a store that stops answering, or answers a byte at a time,
 //! must cost the pool a bounded wait, never an unbounded one. One seal makes at most three calls (the put,
 //! the read-back after a refused put, the seal's own verifying get), so its wait is bounded by three
-//! [`OPERATION_TIMEOUT`]s. The SDK's own retry keeps its default — its attempts live inside the bound.
+//! [`OPERATION_TIMEOUT`]s. The SDK's own retry keeps its default — its attempts live inside the bound. An opened
+//! object (a download) holds no connection of the pool and lasts as long as its reader takes, so only its headers
+//! fall under that bound, and each wait for the next piece of its body under one of its own.
 //!
 //! The server must honour `If-None-Match: *` on a put. One that ignores it (MinIO before late 2024, older
 //! Ceph RGW) would overwrite silently; today that would rewrite an object with the same bytes, since a key
@@ -41,6 +43,8 @@ use aws_smithy_http_client::tls::Provider;
 use aws_smithy_http_client::tls::rustls_provider::CryptoMode;
 use aws_types::region::Region;
 use erris::prelude::*;
+use futures_util::StreamExt;
+use futures_util::stream::{self, BoxStream};
 use std::fmt;
 use std::time::Duration;
 
@@ -97,6 +101,12 @@ const OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
 /// the exchange. A server that cannot be dialled is known in seconds, and a seal should spend them,
 /// not the whole bound, finding that out.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long an opened body may keep the reader waiting for its next piece. The whole of a long download is no
+/// bound to hold it to, but a server that stops sending must still be found out: a store that has gone silent
+/// mid-body ends the reader's download within this, rather than holding it open for good. Under a shorter operation
+/// bound (a test's), that one applies.
+const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The [`journal::ObjectStore`] that keeps sealed segments in one bucket of an S3 server.
 pub struct S3Store {
@@ -210,33 +220,40 @@ impl journal::ObjectStore for S3Store {
         ))?
     }
 
-    /// Exactly `len` of the object's bytes from `start` on, asked of the server alone; `None` only where the store
-    /// says the object is not there, and an `Err` for an answer of any other length, as for every other no.
-    async fn get_range(&self, key: &str, start: u64, len: u64) -> erris::Result<Option<Vec<u8>>> {
-        let bounded = tokio::time::timeout(self.operation_timeout, self.get_range_unbounded(key, start, len)).await;
+    /// The object, or exactly `len` of its bytes from `start` on, asked of the server alone and handed on as the
+    /// server sends it; `None` only where the store says the object is not there. The wait for the headers is bounded
+    /// by the operation's bound; an answer that names no length, or a range answered with another length than asked,
+    /// is an `Err` before any piece is handed out. Each wait for the next piece is bounded on its own
+    /// ([`CHUNK_TIMEOUT`]), and only while a piece is being waited for: a reader who takes its time never trips it,
+    /// and the SDK's stall protection counts a stretch nobody reads as the reader's, never the server's.
+    async fn open(&self, key: &str, range: Option<(u64, u64)>) -> erris::Result<Option<journal::Opened>> {
+        let bounded = tokio::time::timeout(self.operation_timeout, self.open_unbounded(key, range)).await;
         bounded.wrap_report(format_args!(
-            "s3: get of a range of `{key}` from bucket `{}` did not finish within {:?}",
+            "s3: get of `{key}` from bucket `{}` did not answer within {:?}",
             self.bucket, self.operation_timeout
         ))?
     }
 }
 
 impl S3Store {
-    /// [`get_range`](journal::ObjectStore::get_range) without its overall bound: the server is asked for the range
-    /// alone, and an answer of another length than `len` (an object that ends sooner, a server that ignored the
-    /// range) is an `Err`, never bytes the caller would take for that range.
-    async fn get_range_unbounded(&self, key: &str, start: u64, len: u64) -> erris::Result<Option<Vec<u8>>> {
-        let Some(last) = start.checked_add(len).and_then(|end| end.checked_sub(1)) else {
-            return Err(erris::report!("s3: get of `{key}`: an empty range or one past the largest offset"));
+    /// [`open`](journal::ObjectStore::open) up to its headers, without their bound: the server is asked for the
+    /// range alone, and an answer of another length than the range's (an object that ends sooner, a server that
+    /// ignored the range) is an `Err`, never pieces the caller would take for that range.
+    async fn open_unbounded(&self, key: &str, range: Option<(u64, u64)>) -> erris::Result<Option<journal::Opened>> {
+        let mut request = self.client.get_object().bucket(self.bucket.as_str()).key(key);
+        let mut asked = None;
+        let what = match range {
+            None => format!("`{key}`"),
+            Some((start, len)) => {
+                let Some(last) = start.checked_add(len).and_then(|end| end.checked_sub(1)) else {
+                    return Err(erris::report!("s3: get of `{key}`: an empty range or one past the largest offset"));
+                };
+                request = request.range(format!("bytes={start}-{last}"));
+                asked = Some(len);
+                format!("bytes {start}-{last} of `{key}`")
+            }
         };
-        let answer = self
-            .client
-            .get_object()
-            .bucket(self.bucket.as_str())
-            .key(key)
-            .range(format!("bytes={start}-{last}"))
-            .send()
-            .await;
+        let answer = request.send().await;
         let response = match answer {
             std::result::Result::Ok(response) => response,
             std::result::Result::Err(err) => {
@@ -245,24 +262,26 @@ impl S3Store {
                 if absent {
                     return Ok(None);
                 }
-                return Err(failed(
-                    err,
-                    format!("s3: get of bytes {start}-{last} of `{key}` from bucket `{}` failed", self.bucket),
-                ));
+                return Err(failed(err, format!("s3: get of {what} from bucket `{}` failed", self.bucket)));
             }
         };
-        let body = response.body.collect().await;
-        let kept =
-            body.wrap_report(format_args!("s3: get of bytes {start}-{last} of `{key}`: its body was not read whole"))?;
-        let bytes = kept.into_bytes().to_vec();
-        let found = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if found != len {
+        let told = response.content_length();
+        let Some(found) = told.and_then(|told| u64::try_from(told).ok()) else {
             return Err(erris::report!(
-                "s3: get of bytes {start}-{last} of `{key}` from bucket `{}` answered {found} bytes, not {len}",
+                "s3: get of {what} from bucket `{}` answered no length: its bytes could not be told whole",
+                self.bucket
+            ));
+        };
+        if let Some(len) = asked
+            && found != len
+        {
+            return Err(erris::report!(
+                "s3: get of {what} from bucket `{}` answered {found} bytes, not {len}",
                 self.bucket
             ));
         }
-        Ok(Some(bytes))
+        let bound = self.operation_timeout.min(CHUNK_TIMEOUT);
+        Ok(Some(journal::Opened { len: found, chunks: pieces(response.body, bound, what) }))
     }
 
     /// [`get`](journal::ObjectStore::get) without its overall bound.
@@ -286,6 +305,31 @@ impl S3Store {
         let kept = body.wrap_report(format_args!("s3: get of `{key}`: its body was not read whole"))?;
         Ok(Some(kept.into_bytes().to_vec()))
     }
+}
+
+/// The body's pieces as the server sends them, each wait for the next bounded by `bound` alone; a wait that runs out,
+/// or a body that fails, is one `Err` naming `what`, and the pieces end there.
+fn pieces(body: ByteStream, bound: Duration, what: String) -> BoxStream<'static, erris::Result<Vec<u8>>> {
+    stream::unfold(Some(body), move |body| {
+        let what = what.clone();
+        async move {
+            let mut body = body?;
+            let next = tokio::time::timeout(bound, body.try_next()).await;
+            match next {
+                std::result::Result::Err(_elapsed) => {
+                    Some((Err(erris::report!("s3: get of {what}: no more of its body came within {bound:?}")), None))
+                }
+                std::result::Result::Ok(std::result::Result::Err(err)) => {
+                    Some((Err(failed(err, format!("s3: get of {what}: its body broke off"))), None))
+                }
+                std::result::Result::Ok(std::result::Result::Ok(None)) => None,
+                std::result::Result::Ok(std::result::Result::Ok(Some(piece))) => {
+                    Some((Ok(Vec::from(piece)), Some(body)))
+                }
+            }
+        }
+    })
+    .boxed()
 }
 
 /// Whether the service answered this call with the error code `code` — as opposed to the call failing

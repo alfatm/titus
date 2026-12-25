@@ -2,7 +2,7 @@
 //! `#[ignore = "database"]` and run under `just test-db`.
 
 use crate::State;
-use crate::page_copy::{COPY_LIMITS, CopyLimits, CopyTooLarge, copy_page_within};
+use crate::page_copy::{COPY_LIMITS, CopyAs, CopyLimits, CopyTooLarge, copy_page_within};
 use crate::pages_db_tests::{call, code_of, data_of, member, state_on};
 use axum::http::StatusCode;
 use erris::be;
@@ -394,7 +394,9 @@ async fn a_copy_past_the_limit_in_table_cells_is_refused_before_the_rest_is_read
 
     let before = counts(pool).await?;
     let limits = CopyLimits { pages: 200, bytes: 1000 };
-    let copied = copy_page_within(pool, state.rooms.journal().as_ref(), ann_id, page_id(&a)?, None, limits).await;
+    let copied =
+        copy_page_within(pool, state.rooms.journal().as_ref(), ann_id, page_id(&a)?, CopyAs::duplicate(None), limits)
+            .await;
     let report = be::err!(copied, "four cells of 300 bytes pass a limit of 1000")?;
     be::sure!(report.unwrap_ref::<CopyTooLarge>().is_some(), "refused by size, before the broken page: {report:?}")?;
     be::eq!(counts(pool).await?, before, "nothing written")?;
@@ -476,7 +478,8 @@ async fn copy_within(
 ) -> erris::Result<Option<usize>> {
     let before = counts(pool).await?;
     let limits = CopyLimits { pages: 200, bytes };
-    let copied = copy_page_within(pool, state.rooms.journal().as_ref(), by, original, None, limits).await;
+    let copied =
+        copy_page_within(pool, state.rooms.journal().as_ref(), by, original, CopyAs::duplicate(None), limits).await;
     match copied {
         Ok(copy) => Ok(Some(stored_size(pool, copy).await?)),
         Err(report) => {

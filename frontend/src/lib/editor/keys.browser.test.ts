@@ -1129,4 +1129,44 @@ describe('at a column’s border (D-049)', () => {
 		await user.keyboard('{ArrowUp}');
 		expect(caretState()[0]).toBe(ids[0]); // up out of the row from its first block
 	});
+
+	it('↓ in the title enters a row of columns first on the page in the column under the caret', async () => {
+		// Mutation caught: the title leaving to the page's first block whatever stands under its caret (always the first
+		// column).
+		let ids: string[] = [];
+		const ed = setup((model) => {
+			model.setTitle('x'.repeat(60));
+			ids = model.insert({}, [
+				{ type: 'p', html: 'one', indent: 0, col: 'r/ka' },
+				{ type: 'p', html: 'two', indent: 0, col: 'r/kb' },
+				{ type: 'p', html: 'end', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const one = ed.txt(ids[0]).getBoundingClientRect();
+		const two = ed.txt(ids[1]).getBoundingClientRect();
+		const title = ed.title();
+		const all = document.createRange();
+		all.selectNodeContents(title);
+		const lines = all.getClientRects();
+		const last = lines[lines.length - 1].bottom;
+		// an offset on the title's last line over each column
+		let over = { one: -1, two: -1 };
+		for (let i = 0; i <= 60; i++) {
+			setCaret(title, i);
+			const caret = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+			if (caret === undefined || last - caret.bottom > 10) continue;
+			if (over.one < 0 && caret.left < one.right - 10) over = { ...over, one: i };
+			if (over.two < 0 && caret.left > two.left + 10) over = { ...over, two: i };
+		}
+		expect(over.one).toBeGreaterThanOrEqual(0);
+		expect(over.two).toBeGreaterThan(0);
+		await focusAt(user, title, over.two);
+		await user.keyboard('{ArrowDown}');
+		expect(caretState()[0]).toBe(ids[1]);
+		await focusAt(user, title, over.one);
+		await user.keyboard('{ArrowDown}');
+		expect(caretState()[0]).toBe(ids[0]);
+	});
 });

@@ -3,7 +3,7 @@
  * FLIP the block list plays when it re-renders (motion.js:34, 248-317), and the pop and the shrink
  * a single element plays (the to-do's box, the page's icon). The caller measures the rows with
  * `snapshotRows` while the DOM still stands as before, re-renders, and calls `playRows`: a kept row
- * whose top moved slides from where it stood, a row that is new fades in and rises, and a row that
+ * that moved, down or across into another column, slides from where it stood, a row that is new fades in and rises, and a row that
  * kept its place does nothing. Under `prefers-reduced-motion` nothing slides, rises, pops or
  * shrinks — offidia keeps only opacity fades there (motion.css:124-129).
  */
@@ -96,8 +96,9 @@ export function snapshotRows(root: HTMLElement): Map<string, DOMRectReadOnly> | 
 }
 
 /**
- * offidia's FLIP after the list re-rendered (motion.js:286-317): each row in `before` whose top
- * moved slides from its old place (300 ms `EASE_OUT`); each row not in `before` fades in and
+ * offidia's FLIP after the list re-rendered (motion.js:286-317): each row in `before` that moved
+ * slides from its old place on both axes (300 ms `EASE_OUT`), so a row moved into another column of a row
+ * comes from beside it; each row not in `before` fades in and
  * rises 6px (260 ms, 22 ms stagger, at most 10 stepped), and more than 40 new rows enter with no
  * motion at all. Under reduced motion nothing slides or rises: new rows only fade. `before` null
  * or empty does nothing — the first render and a page switch never animate. Returns the number
@@ -108,7 +109,7 @@ export function playRows(root: HTMLElement, before: Map<string, DOMRectReadOnly>
 	const rows = rowEls(root);
 	if (rows.length > ROWS_MAX) return 0;
 	const reduced = reducedMotion();
-	const moved: Array<[HTMLElement, number]> = [];
+	const moved: Array<[HTMLElement, number, number]> = [];
 	const fresh: HTMLElement[] = [];
 	for (const row of rows) {
 		const was = before.get(row.dataset.id ?? '');
@@ -117,14 +118,16 @@ export function playRows(root: HTMLElement, before: Map<string, DOMRectReadOnly>
 			fresh.push(row);
 			continue;
 		}
+		const dx = was.left - now.left;
 		const dy = was.top - now.top;
-		if (Math.abs(dy) >= MIN_MOVE_PX) moved.push([row, dy]);
+		if (Math.abs(dx) >= MIN_MOVE_PX || Math.abs(dy) >= MIN_MOVE_PX) moved.push([row, dx, dy]);
 	}
 	if (fresh.length > NEW_ROWS_MAX) fresh.length = 0;
 	let started = 0;
 	if (!reduced) {
-		for (const [row, dy] of moved) {
-			startRow(row, [{ transform: `translateY(${Math.round(dy)}px)` }, { transform: 'none' }], FLIP_MS, 0);
+		for (const [row, dx, dy] of moved) {
+			const from = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+			startRow(row, [{ transform: from }, { transform: 'none' }], FLIP_MS, 0);
 			started += 1;
 		}
 	}

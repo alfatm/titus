@@ -14,7 +14,7 @@ import { mount, tick, unmount } from 'svelte';
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
-import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
+import { caretState, focusAt, mountEditor, setup, shape, type Editor } from './editor-test-utils';
 
 /** The row of a block. */
 function blk(ed: Editor, id: string): HTMLElement {
@@ -941,6 +941,50 @@ describe('the block selection', () => {
 			await expect.poll(() => menuBox() !== null).toBe(true);
 		} finally {
 			await after();
+		}
+	});
+
+	it('an editor destroyed during a band from the page’s area or a text drag leaves no listener, box or `sel-dragging`', async () => {
+		// Mutation caught: the destroy not ending the press — the band's box and `sel-dragging` (no text selectable
+		// anywhere) left on the body until the next mouseup or Escape, and the window's listeners picking rows of a gone
+		// editor on the next move.
+		for (const kind of ['band', 'text'] as const) {
+			const ids: string[] = [];
+			const ed = mountEditor((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			let mounted = true;
+			try {
+				await tick();
+				const [a, , c] = ids;
+				const aBox = blk(ed, a).getBoundingClientRect();
+				const cBox = blk(ed, c).getBoundingClientRect();
+				const page = ed.container.querySelector<HTMLElement>('.page');
+				if (page === null) throw new Error('no page');
+				if (kind === 'band') {
+					const x = page.getBoundingClientRect().left + 10;
+					pressAt(page, x, cBox.bottom + 30);
+					dragTo(x, aBox.top + 2);
+					expect(document.querySelector('.rubber')).not.toBeNull();
+				} else {
+					pressAt(ed.txt(a), aBox.left + 4, aBox.top + 4);
+					dragTo(aBox.left + 4, cBox.top + 4);
+				}
+				expect(document.body.classList.contains('sel-dragging')).toBe(true);
+				await unmount(ed.app);
+				mounted = false;
+				expect(document.querySelector('.rubber')).toBeNull();
+				expect(document.body.classList.contains('sel-dragging')).toBe(false);
+				dragTo(aBox.left + 4, cBox.top + 8); // a drag still listening would draw its box or take `sel-dragging` again
+				expect(document.querySelector('.rubber')).toBeNull();
+				expect(document.body.classList.contains('sel-dragging')).toBe(false);
+				releaseAt(aBox.left + 4, cBox.top + 8);
+			} finally {
+				if (mounted) await unmount(ed.app);
+				ed.undo.destroy();
+				ed.doc.destroy();
+				ed.container.remove();
+			}
 		}
 	});
 

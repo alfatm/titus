@@ -40,6 +40,7 @@ function wire(id: string, editedMinute: string): Page {
 		id,
 		parent_id: null,
 		position: `pos-${id}`,
+		template: false,
 		title: `Page ${id}`,
 		icon: null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

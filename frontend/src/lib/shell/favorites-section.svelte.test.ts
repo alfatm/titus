@@ -26,6 +26,7 @@ function favWire(id: string, opts: { title?: string; icon?: string; parent?: str
 		id,
 		parent_id: opts.parent ?? null,
 		position: `pos-${id}`,
+		template: false,
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

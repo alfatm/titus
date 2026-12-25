@@ -69,6 +69,7 @@ function treePage(id: string, parentId: string | null): Page {
 		id,
 		parent_id: parentId,
 		position: `pos-${id}`,
+		template: false,
 		title: id,
 		icon: null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

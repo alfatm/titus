@@ -7,6 +7,7 @@ version.workspace = true
 [dependencies]
 blake3 = { workspace = true }
 erris = { workspace = true }
+futures-util = { workspace = true }
 model = { workspace = true }
 sqlx = { workspace = true, features = ["uuid"] }
 thiserror = { workspace = true }

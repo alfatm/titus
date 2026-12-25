@@ -40,4 +40,4 @@ mod test_store;
 mod versions_db_tests;
 
 pub use pg::{Error, PgJournal, SealLimits, Sealed, Version, VersionAuthor, VersionName, append_in};
-pub use store::ObjectStore;
+pub use store::{ObjectStore, Opened};

@@ -65,17 +65,37 @@ describe('the row FLIP', () => {
 		expect(playRows(root, before)).toBe(3);
 		const moved = rowAnimations(rowEl(root, 'a'));
 		expect(moved).toHaveLength(1);
-		expect(String(framesOf(moved[0] as Animation)[0]?.transform)).toContain('translateY(-80px)');
+		expect(String(framesOf(moved[0] as Animation)[0]?.transform)).toBe('translate(0px, -80px)');
 		expect((moved[0]?.effect as KeyframeEffect).getTiming().duration).toBe(300);
 		// Chromium serializes the curve back with spaces and leading zeros; what stands behind it
 		// is `EASE_OUT`.
 		expect(String((moved[0]?.effect as KeyframeEffect).getTiming().easing).replace(/\s+/g, '').replace(/0\./g, '.')).toBe(
 			EASE_OUT
 		);
-		expect(String(framesOf(rowAnimations(rowEl(root, 'b'))[0] as Animation)[0]?.transform)).toContain(
-			'translateY(40px)'
+		expect(String(framesOf(rowAnimations(rowEl(root, 'b'))[0] as Animation)[0]?.transform)).toBe(
+			'translate(0px, 40px)'
 		);
 		expect(rowAnimations(rowEl(root, 'keep'))).toHaveLength(0);
+	});
+
+	it('a row moved into the next column of a row slides from beside it, across as well as down', () => {
+		// Mutation caught: the slide measuring the vertical shift alone — a row moved sideways at the same height starts
+		// no slide and jumps, and one moved across and down slides only down.
+		const root = document.createElement('div');
+		root.innerHTML = '<div class="cols" style="display:flex;width:400px"><div class="col" style="width:200px"></div>'
+			+ '<div class="col" style="width:200px"></div></div>';
+		document.body.append(root);
+		boxes.push(root);
+		const [left, right] = root.querySelectorAll<HTMLElement>('.col');
+		addRow(left, 'a');
+		addRow(left, 'b');
+		addRow(right, 'c');
+		const before = snapshotRows(root);
+		right.prepend(rowEl(root, 'a')); // `a` goes to the top of the right column: 200px across, the same height
+		right.append(rowEl(root, 'b')); // `b` to the right column's end: 200px across, 40px down
+		expect(playRows(root, before)).toBe(3);
+		expect(String(framesOf(rowAnimations(rowEl(root, 'a'))[0] as Animation)[0]?.transform)).toBe('translate(-200px, 0px)');
+		expect(String(framesOf(rowAnimations(rowEl(root, 'b'))[0] as Animation)[0]?.transform)).toBe('translate(-200px, -40px)');
 	});
 
 	it('fades in a new row, and only it', () => {
