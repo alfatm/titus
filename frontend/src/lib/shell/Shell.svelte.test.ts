@@ -575,6 +575,22 @@ describe('Shell topbar star', () => {
 		await waitFor(() => expect(fetchStub.mock.calls.some(([url]) => String(url).endsWith('/api/pages/favorites'))).toBe(true));
 		expect(container.querySelector('[data-page-favorite]')).toBeNull();
 	});
+
+	it('a template\'s page has no star, once the templates say it is one', async () => {
+		// Mutation: the star kept on a template's page (a favourite no list of favourites would ever show).
+		const state = await appPage();
+		state.params = { id: 't1' };
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/templates')) return envelope({ data: [{ ...treePage('t1', null), template: true }] });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await waitFor(() => expect(fetchStub.mock.calls.some(([url]) => String(url).endsWith('/api/pages/templates'))).toBe(true));
+		await waitFor(() => expect(container.querySelector('[data-page-favorite]')).toBeNull());
+	});
 });
 
 describe('Shell scroll box', () => {

@@ -12,8 +12,9 @@
  * The section menu (`openSectionMenu`, offidia's `openSideSecMenu`) lives here too, for the three heads
  * that open it.
  */
-import { ArrowDown, ArrowUpDown, ArrowUp, EyeOff, List } from '@lucide/svelte';
+import { ArrowDown, ArrowUpDown, ArrowUp, EyeOff, LayoutTemplate, List } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
+import { openTemplates } from '#lib/templates/templates-dialog.svelte';
 import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
 import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
@@ -191,13 +192,15 @@ function hideSection(key: SectionKey): void {
 }
 
 /**
- * The section's `⋯` menu, offidia's `openSideSecMenu` in its order: *Sort* (Pages only), *Show*, *Move
- * up* and *Move down* among `shownKeys` — disabled at their ends — and *Hide from sidebar*.
+ * The section's `⋯` menu, offidia's `openSideSecMenu` in its order: *New page from template…* and *Sort* (Pages only),
+ * *Show*, *Move up* and *Move down* among `shownKeys` — disabled at their ends — and *Hide from sidebar*.
  */
 export function sectionMenu(key: SectionKey, shownKeys: readonly SectionKey[]): MenuEntry[] {
 	const at = shownKeys.indexOf(key);
 	const entries: MenuEntry[] = [];
 	if (key === 'pages') {
+		// the head's `+` from a template: the Templates dialog, the page made at the top level unless its tick says
+		entries.push({ label: m.tpl_new_page(), icon: LayoutTemplate, action: () => openTemplates() });
 		const sorts: [PagesSort, string][] = [
 			['manual', m.side_sort_manual()],
 			['edited', m.side_sort_edited()]

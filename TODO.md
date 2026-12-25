@@ -167,3 +167,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/import/import-dialog.svelte.ts: a member who leaves the tab despite the question ends the run mid-page; a page made with only its first part is named nowhere afterwards.
 - frontend/src/lib/import/import-dialog.svelte.ts: a stopped import is not resumed; choosing the files again imports everything anew beside what stands.
 - frontend/src/lib/import/ImportDialog.svelte: no test renders the dialog itself (the drop area, the folded bar, the outcome's list); its state is tested through `import-dialog.svelte.ts`.
+- frontend/src/lib/templates/TemplatesDialog.svelte: *Delete* on a locked template sends it to the trash without the question the tree's *Delete* asks of a locked page.
+- frontend/src/lib/collab/LivePageView.svelte (`useTemplate`): *Use* on a template's page always makes the page at the top level; there is no way to choose a parent from there but the dialog.
+- frontend/src/lib/collab/LivePageView.svelte (`showHint`): a templates read that fails leaves the hint hidden on every blank page until the query answers; the hint has no built-ins-only fallback.
+- frontend/src/lib/templates/actions.ts (`copyBuiltin`): the template is made, then written in a second request; if `createBlocks` fails, a titled empty template stays among ours.
+- frontend/src/lib/templates/actions.ts (`fillWithBuiltin`): a built-in is written by `createBlocks`, which appends; the page is checked in the browser at the click, so words typed or a lock set by another member while the request is on its way do not refuse it, and the built-in stands after those words; a stored template's fill is refused by the server.
+- frontend/src/lib/templates/template-ops.ts: no test holds that an ordinary page's `@` list leaves a template's pages out; only the template's own page adding them is tested.

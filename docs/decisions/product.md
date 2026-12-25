@@ -5,8 +5,8 @@
 **Problem:** offidia holds far more than a first version can carry; its databases alone are its largest part.
 
 **Decision:** Owner decision. The first version ports the interface: the page tree, the blocks listed in
-[PRODUCT.md](../PRODUCT.md), history, trash, search and comments (D-035). Databases come in a later wave; the AI
-chat and templates are not planned. Imports came later at the owner's word (D-051).
+[PRODUCT.md](../PRODUCT.md), history, trash, search and comments (D-035). Page templates (D-050) and imports (D-051)
+came later at the owner's word. Databases come in a later wave; the AI chat is not planned.
 
 **Why:** the product is to stay small, and the editor is what the team needs first. The cost: a page cannot hold a
 table of records until the next wave.
@@ -800,6 +800,68 @@ page's fields, as offidia stores them (of two members tagging at once, one loses
 was typed (`Work` and `work` two tags); a colour chosen and stored for each tag (a second thing to keep in step, and a
 peer's value reaching a style); offidia's half-typed match of `#pla` against `plan` in the search (the server matches a
 tag or the tags within it, and a prefix would narrow by tags nobody meant).
+
+## D-050. A template is a page outside the tree (2026-12-25)
+
+**Problem:** members start the same kinds of page again and again (meeting notes, a plan, a journal) and want to start
+them from a ready shape, their own or one the app brings, as offidia's page templates give them. offidia keeps each
+template as a copy inside its one document and edits it in a temporary page saved back over it; in Titus every page is
+its own co-edited document (D-008), so two members editing a template that way would edit two copies, and the last
+save would drop the other's work.
+
+**Decision:** Owner decision. A template is an ordinary page that carries a mark and stands at no parent, outside the
+tree. It is written, co-edited, versioned, commented and trashed as any page; using it is the copy of a page with what
+stands under it (D-030).
+
+| What a member does | What happens |
+|---|---|
+| *Save as template* in a page's ⋯ or its row menu in the tree | a copy of the page with every page under it that stands becomes a template, titled as the page; the toast's *Show* opens *Page templates* |
+| *Templates* in the workspace menu, *New page from template…* in the tree's *Pages* menu or a row's menu | *Page templates*: *My templates*, then *Built-in templates*, one field searching both; from a row, *Create under "<page>"* is ticked, else it names the open page unticked |
+| *Create page* on a template | a page made from it, with the pages under it, at the top level or last under the ticked page, opened |
+| *Create page* on a built-in | a page with its content in one request, opened |
+| *Edit* | opens the template's page, edited as any page, by anyone at once |
+| *Delete* | the template and the pages under it go to the trash, with the toast and *Undo* trashing a page has |
+| *Copy and edit* on a built-in | it becomes one of *My templates*, opened |
+| *New template* | an empty template, opened with its title selected |
+| Opens a blank page (one empty line or none, whatever its title) | under the line: *This page is empty…* with up to five templates, ours first, and *More templates…*; a pick writes the template into this page; the hint goes at the first character anyone types, and never takes the caret |
+| Writes a template into a blank page | its blocks as one edit everyone on the page receives; its title, icon, cover and look only where the page has none; its tags beside the page's; the pages under it copied under the page |
+| Someone types in or locks the page while it is being filled | the fill is refused and said; the sub-pages already copied for it go to the trash, from where anyone can restore them; nothing is deleted |
+| Opens a template's page | above the title, *This page is a template…* with *Use*; the breadcrumbs read *Templates / <name>*; no ☆, no *Save as template*; no blank-page hint |
+| Moves a template under a page | it becomes an ordinary page there; moved within the top level, it stays a template |
+| Duplicates a template | the copy is a template |
+| Restores a template from the trash, where it is marked *Template* | it comes back a template |
+
+| What | Rule |
+|---|---|
+| Built-ins | *Meeting notes*, *To-do list*, *Journal*, *Project plan* (its tasks as to-dos, no board and no sub-page), *Weekly plan*; written in the member's language at the moment of use, today's date as a date chip (D-044) |
+| The lock (D-039) | a template, and a page made from one, start unlocked; a duplicate keeps the lock |
+| Where it is not | the tree, search, Recent, favourites, the Inbox, reminders told or upcoming, tags, tasks, backlinks and the editor's *Move to* leave out a template and every page under it; a reminder in a template shows in no Inbox |
+| A link inside a template to its own block | answers as it stands, as in any page |
+| Limits | a save, a page made from one and a fill copy at most 200 pages and 64 MiB of documents at once, as a duplicate; past that, refused whole |
+| Who | any member (D-002) |
+| Later | *Template* as a row of the slash menu, writing one where the caret stands; *Reading list*, with databases |
+
+**Why:**
+- A page is already everything a template needs: one editor, live co-editing, history, comments, the trash. A second
+  store would need its own editor, its own history and a "save back" that loses one member's edits to another's.
+- Using a template is a copy, which D-030 already makes whole or not at all, links within the set re-pointed, so a
+  page made from a template stands on its own and a later edit of the template never reaches it.
+- The pages a template holds stay out of every list that shows pages to read, so a template neither clutters the tree
+  nor shows its placeholder words in a search, a task list or an Inbox.
+- A blank page is the moment a member wants a shape; offering it there costs one line and leaves the page as it was.
+- Built-ins are written by the browser, so they speak the member's language and carry the day they are used. The
+  cost: a built-in cannot be changed in place; *Copy and edit* makes it ours.
+- The cost: templates are found only through their dialog, the breadcrumbs and the trash, not the tree; a template
+  saved from a page is a copy that does not follow the page; and the fill that a member's typing overtakes leaves its
+  copied sub-pages in the trash for someone to clear.
+
+**Rejected:**
+- offidia's copies inside the document with a temporary editing page: two members would edit two copies of one
+  template, and saving one would discard the other.
+- A table of templates apart from the pages: a second editor and a second history for what a page already is.
+- Templates in a folder of the tree: every list of pages would show them, and their placeholder words would turn up in
+  search, tasks and reminders.
+- Built-ins stored on the server: one language and one date for everyone, and a store to keep for text the app ships.
 
 ## D-051. An import is read in the member's browser and written page by page (2026-12-25)
 

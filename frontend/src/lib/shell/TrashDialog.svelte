@@ -4,8 +4,8 @@
 	first, each row its page's icon and title over a line naming where it stood, who trashed it and
 	when. One field filters the rows by title — the trash answers no text, so that is all it can
 	filter — and each row offers *Restore*: the page goes back to the place it left, or to the top
-	level when that place is itself in the trash (D-012), and a toast names it. Nothing here deletes
-	a page for good.
+	level when that place is itself in the trash (D-012), and a toast names it. A template says so beside its title, and
+	comes back a template, outside the tree (D-050). Nothing here deletes a page for good.
 
 	While the list is on its way the dialog shows nothing; a failed load says so, an empty trash
 	says so, and words that leave no row say *No pages match*. Every open asks the server again —
@@ -97,6 +97,8 @@
 		restoringId = null;
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.trash.queryKey() });
+		// A template comes back among the templates, which the tree does not hold.
+		void queryClient.invalidateQueries({ queryKey: api.pagesservice.templates.queryKey() });
 		// The page returns to its seats in the member's Favorites and Recent, which left it out while trashed.
 		refreshFavorites();
 		void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
@@ -133,6 +135,7 @@
 						</span>
 						<div class="rb">
 							{rowTitle(item)}
+							{#if item.page.template}<span class="tpl-mark" data-template-mark>{m.tpl_mark()}</span>{/if}
 							<small>
 								{m.trash_row_meta({
 									from: rowFrom(item),
@@ -240,6 +243,16 @@
 		flex: none;
 		width: 20px;
 		text-align: center;
+		color: var(--muted);
+	}
+
+	/* A template's mark beside its title (D-050): a quiet pill. */
+	:global(.trash-dialog .tpl-mark) {
+		margin-inline-start: 6px;
+		padding: 0 6px;
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		font-size: 11px;
 		color: var(--muted);
 	}
 

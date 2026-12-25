@@ -169,6 +169,14 @@ describe('the trash dialog', () => {
 		);
 	});
 
+	it('marks a template as one, and no other page', async () => {
+		// Mutation caught: the mark on every row, or on none, so a template in the trash reads as an ordinary page.
+		trashState.items = [{ ...ALPHA }, { ...BETA, page: { ...BETA.page, parent_id: null, template: true } }];
+		await open();
+		await expect.poll(() => rowEls()).toHaveLength(2);
+		expect(rowEls().map((row) => row.querySelector('[data-template-mark]')?.textContent ?? null)).toEqual([null, m.tpl_mark()]);
+	});
+
 	it('typing filters the rows to the titles that hold the words', async () => {
 		// Mutation caught: the filter run case-sensitively (BETA finds nothing); the list rebuilt
 		// from the unfiltered answer (typing changes nothing).

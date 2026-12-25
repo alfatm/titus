@@ -3,7 +3,8 @@
 	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover ↗, `⋯` and `+`)
 	over one row per page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its
 	`::after` stretched over the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
-	menu a right-click opens at the pointer: add a page inside, duplicate it with the pages under it, move up
+	menu a right-click opens at the pointer: add a page inside, a page inside from a template (the Templates dialog, its
+	tick on this page), duplicate it with the pages under it, save it as a template (D-050), move up
 	or down one step among the siblings, rename it (title and icon, in a popover at the row), move to another
 	page, add the page to or remove it from the member's favourites, copy the link, open in a new tab, and
 	move to trash. The order and nesting are the
@@ -55,6 +56,7 @@
 		CornerDownRight,
 		Ellipsis,
 		FileText,
+		LayoutTemplate,
 		Link,
 		Pencil,
 		Plus,
@@ -81,6 +83,8 @@
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { openExport } from '#lib/export/export-dialog.svelte';
 	import { readPage } from '#lib/export/read-page.svelte';
+	import { saveAsTemplate } from '#lib/templates/actions';
+	import { openTemplates } from '#lib/templates/templates-dialog.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
@@ -338,10 +342,20 @@
 				action: () => void addInside(target)
 			},
 			{
+				label: m.tpl_new_page(),
+				icon: LayoutTemplate,
+				action: () => openTemplates({ kind: 'new', under: { id: target.id, title: rowTitle(target) } })
+			},
+			{
 				label: m.tree_duplicate(),
 				icon: Copy,
 				disabled: copyPage.isPending,
 				action: () => void duplicate(target)
+			},
+			{
+				label: m.tpl_save_as(),
+				icon: LayoutTemplate,
+				action: () => void saveAsTemplate(queryClient, target.id)
 			},
 			{
 				label: m.tree_move_up(),
