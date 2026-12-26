@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { CellChanges } from './changes';
-import { fromCsv, guessType, toCsv } from './csv';
+import { csvFileName, fromCsv, groupedOnce, guessType, toCsv } from './csv';
 import { ALICE, database, prop, row, words } from './test-rows';
 import type { Value, View } from './types';
 
@@ -39,6 +39,21 @@ describe('toCsv', () => {
 				`'=SUM(A1),-5,Yes,2026-12-25 10:00 → 2026-12-26,Todo,"say ""hi"", now"\r\n` +
 				`'@me,,No,,,"line\nbreak"`
 		);
+	});
+});
+
+describe('a view as a file', () => {
+	it('writes a grouped view group after group, each row once, where it first shows', () => {
+		// Mutation: a row of two options written twice, or the groups' order lost (rows written in their own order).
+		const [a, b, c] = [row('a'), row('b'), row('c')];
+		expect(groupedOnce([{ rows: [c, a] }, { rows: [a, b] }, { rows: [] }]).map((r) => r.id)).toEqual(['c', 'a', 'b']);
+	});
+
+	it('names the file by the database and the view, each made safe, an untitled database by its word', () => {
+		// Mutation: the view's name left out, a slash kept in the name (a folder on save), the untitled word unused.
+		expect(csvFileName('Plans 2027', 'Board', 'Untitled')).toBe('Plans 2027 – Board.csv');
+		expect(csvFileName('a/b', 'x:y', 'Untitled')).toBe('a-b – x-y.csv');
+		expect(csvFileName('', 'Table', 'Untitled')).toBe('Untitled – Table.csv');
 	});
 });
 

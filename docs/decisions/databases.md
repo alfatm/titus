@@ -4,8 +4,9 @@ Settled before the code; the owner left these choices to the lead, who took them
 principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
 
 Built so far: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
-rows made, opened, duplicated, dragged and trashed, Ctrl+Z, and *New database* from the sidebar. Not built yet: a row's
-properties above its text, the side panel, CSV, and everything of the second wave (D-053).
+rows made, opened, duplicated, dragged and trashed, Ctrl+Z, *New database* from the sidebar, and a view exported as
+CSV. Not built yet: a row's properties above its text, the side panel, a CSV's rows imported into a database, and
+everything of the second wave (D-053).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -104,6 +105,7 @@ Where the database's page differs from offidia, as a member meets it:
 | A cell refused or not sent | keeps what was typed, marked in words, with *Try again*; leaving the page or the session ending asks first | nothing typed is lost (D-052) |
 | A number that is none, a text past its limit | its field stays open on it, saying why; another view, the settings or a lock wait for it, and leaving the page asks first | nothing typed is lost |
 | The session over | no cell and no row goes to the server until the same member is back | whoever signs in next in this browser would be named as its author |
+| *Export as CSV* in the view's menu, in the trash too | the rows as this member sees them now: their search, own filter and sorts, a group's order (a row in several groups once, where it first shows); the view's shown columns in its order; the file named `<database> – <view>.csv` | the file is what was on the screen; it is made in the browser, so what is typed and not yet stored is in it |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 

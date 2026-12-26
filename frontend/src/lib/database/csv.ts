@@ -6,6 +6,7 @@
 // (D-051), whatever does not fit is listed with its reason, never dropped unsaid.
 
 import { dateText } from '#lib/editor/model/date';
+import { exportName } from '#lib/editor/model/markdown';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedDate, typedNumber } from './values';
 import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
@@ -51,6 +52,29 @@ export function toCsv(rows: readonly Row[], view: View, database: Database, word
 		.filter((f): f is Field => f !== undefined);
 	const lines = [fields.map((f) => csvCell(f.name)), ...rows.map((row) => fields.map((f) => csvCell(csvText(f, row, words))))];
 	return `﻿${lines.map((cells) => cells.join(',')).join('\r\n')}`;
+}
+
+/** The rows of a grouped view in the order it shows them, group after group, each once: a row standing in several
+ * groups (options of a multi-select, people) is written where it first shows. */
+export function groupedOnce(groups: readonly { rows: readonly Row[] }[]): Row[] {
+	const seen = new Set<string>();
+	const out: Row[] = [];
+	for (const group of groups) {
+		for (const row of group.rows) {
+			if (seen.has(row.id)) continue;
+			seen.add(row.id);
+			out.push(row);
+		}
+	}
+	return out;
+}
+
+/** The file a view's CSV is saved as: `<database's title> – <view's name>.csv`, each part made safe for a file's name
+ * (`exportName`), an untitled database under `untitled`. */
+export function csvFileName(title: string, viewName: string, untitled: string): string {
+	const view = exportName(viewName, '');
+	const base = exportName(title, untitled);
+	return `${[base, view].filter((part) => part !== '').join(' – ')}.csv`;
 }
 
 /** Why a cell of an import fits nowhere. */

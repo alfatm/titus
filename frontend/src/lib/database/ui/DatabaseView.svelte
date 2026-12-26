@@ -147,6 +147,8 @@
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { download } from '#lib/export/download';
+	import { csvFileName, groupedOnce, toCsv } from '../csv';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
 	import { groupRows, presetValues } from '../group';
@@ -157,14 +159,14 @@
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
 	import { fieldOf, TITLE } from '../types';
-	import type { Row, Sort } from '../types';
+	import type { Database, Row, Sort } from '../types';
 	import { DatabaseUndo } from '../undo';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { filterBy } from './filter-edit';
-	import { wordsOf } from './labels';
+	import { fieldName, kindLabel, wordsOf } from './labels';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
@@ -538,6 +540,22 @@
 		openChips('filter', undefined);
 	}
 
+	// ---- CSV ----------------------------------------------------------------------------------------------------------
+
+	/** *Export as CSV*: the rows as this member sees them now (their search, filter and sorts, a group's order), the
+	 * view's shown columns under the names they show; read from nothing but this tab, so what is typed and not stored
+	 * is in it. */
+	function exportCsv(): void {
+		const named: Database = {
+			...database,
+			titleName: fieldName({ id: TITLE, name: database.titleName, type: 'title', options: [] }),
+			properties: database.properties.map((p) => ({ ...p, name: fieldName(p) }))
+		};
+		const text = toCsv(grouped ? groupedOnce(groups) : list, view, named, words);
+		const viewName = view.name.trim() === '' ? kindLabel(view.kind) : view.name;
+		download(new Blob([text], { type: 'text/csv;charset=utf-8' }), csvFileName(source.getText('title').toString(), viewName, words.untitled));
+	}
+
 	// ---- Keys ---------------------------------------------------------------------------------------------------------
 
 	/** Whether `target` takes typing: there the browser's own undo stands. */
@@ -769,7 +787,7 @@
 </div>
 
 {#if settingsAt !== null}
-	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} />
+	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} />
 {/if}
 
 <style>
