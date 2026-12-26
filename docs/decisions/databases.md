@@ -1,4 +1,4 @@
-a board, a calendar and a timeline tick nothing |# Decisions: databases
+# Decisions: databases
 
 Settled before the code; the owner left these choices to the lead, who took them by offidia's behaviour, the
 principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
@@ -9,7 +9,8 @@ sidebar, a row's properties under its title on its own page, a view exported as 
 database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
 or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
 database's templates, and a rollup shows what a row's related rows come to. The third wave is being built, at the
-owner's word of 2026-12-26: a database shows as a timeline (D-063), and rows stand as a tree of sub-items (D-064).
+owner's word of 2026-12-26: a database shows as a timeline (D-063) and as a chart of its rows' figures (D-066), and
+rows stand as a tree of sub-items (D-064).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -83,7 +84,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 | | First | Second | Third |
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
-| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart, form, feed |
+| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form, feed |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies, automations, a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
@@ -101,8 +102,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar*, *Gallery* and *Timeline* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
-| A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar*, *Gallery*, *Timeline* and *Chart* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board or a chart with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -138,7 +139,7 @@ Where the database's page differs from offidia, as a member meets it:
 | A paste of one value, or of a table that fits a whole number of times | fills the range, or repeats the table over it, as spreadsheets do | |
 | Delete or a cut over a range | the title and computed cells are left, said when nothing else was there | a row's title is its page's name: a range swept by Delete should not leave a column of *Untitled* |
 | A paste's Ctrl+Z | the cells and the options it made, one step; the rows it made past the last are not taken back, each goes to the trash on its own | the rows are pages made on the server, as an import's are |
-| Rows ticked | in a table, a list and a gallery: a checkbox before the row (at a card's corner), shown on hover, on the focused row and while any is ticked, Shift with a press for the run between, the header's for all shown, Shift+Space from the keys; Escape clears; this tab's own, kept while the view stands; a board and a calendar tick nothing | offidia ticks rows of every view, the board's and the calendar's too |
+| Rows ticked | in a table, a list and a gallery: a checkbox before the row (at a card's corner), shown on hover, on the focused row and while any is ticked, Shift with a press for the run between, the header's for all shown, Shift+Space from the keys; Escape clears; this tab's own, kept while the view stands; a board, a calendar, a timeline and a chart tick nothing | offidia ticks rows of every view, the board's and the calendar's too |
 | A ticked row the filter, the search or a folded parent hides | stays ticked and is counted apart (*Selected: 5, not shown: 2*); every act touches only the rows shown, its button saying how many | offidia acts on every row ticked, seen or not: a filter changed under the ticks would trash rows nobody sees |
 | A range and ticks | never at once: a tick drops the range of cells, a range of more than one cell clears the ticks | the bar acting on rows while cells stand marked would leave it unclear what Delete or a paste touches |
 | The bar over ticked rows | *Select all shown*, *Set a property* (its editor as a cell's; a checkbox ticked or not), *Duplicate*, *Copy links*, *Move to trash*, ✕; reached by Tab, ← → between its buttons; in the trash *Copy links* alone | offidia's bar has no *Copy links*: a row is a page here, and a list of their links is what is sent on |
@@ -178,6 +179,10 @@ Where the database's page differs from offidia, as a member meets it:
 | Sub-items turned on | over a relation to itself that carries the role of parent, made or chosen in the view's settings (D-064); offidia keeps the setting beside the properties | the role travels with the relation, and one place says whether they are on |
 | A sub-item whose parent the filter hides | its parents drawn dimmed above it, not counted, ticked or exported; offidia shows it at the top level, out of its place | a sub-item read without its parent loses what it is part of |
 | Open and folded sub-items | each member's own, kept in the browser per view, folded at first; offidia keeps them in the document for everyone | one member opening a branch should not open it under the team |
+| A chart from the keyboard | one Tab stop for the plot, ← → ↑ ↓, Home and End walking the marks (D-066); offidia makes every mark a Tab stop | a hundred bars would stand a hundred presses between the bar above and the page |
+| A chart's figures as a table | *Show as table* in the view's bar, in place of the plot, the member's own and never kept; offidia has none | a screen reader reads a table, and a member copies the numbers from one |
+| A row opened from a chart's mark | the panel's previous and next walk the rows of that mark; offidia's panel walks the view's rows | the rows walked are those just chosen |
+| A chart over a related database still being read | waits, as a rollup waits; offidia reads every database at once | a relation's rows counted under *No …* for a moment would be a wrong figure |
 | A parent's sub-items on a board's or a gallery's card | `↳ 2/5` with a bar of the share done; offidia shows the count alone | the share done is what a parent's card is read for |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
@@ -648,3 +653,41 @@ the role of parent: its value names a row's parent, its other side lists the sub
 - The tree of pages (D-052): rows are already pages under their database; nesting their pages would move them out of it.
 - offidia's setting kept beside the properties: a role on the relation travels with it through a copy and a CSV of the
   database, and one place says whether sub-items are on.
+
+## D-066. A chart counts or adds up the rows a view passes by one property, drawn by Titus itself (2026-12-26)
+
+**Problem:** a team reads its database by its figures as much as by its rows: how many tasks stand in each status, the
+hours each area takes, how the work done grows by week. A board counts its columns, but compares nothing at a glance;
+offidia has a chart view for it.
+
+**Decision:** a view of kind *Chart* draws the rows its filter and the search pass, counted or worked out by one
+property, as vertical bars (the default), horizontal bars, a line or a donut.
+
+| What | The contract |
+|---|---|
+| The kind | *Chart*, among a view's layouts, the slash menu's *Database* rows, and a new database's shapes, which starts as a board does, with a *Status* and no row |
+| Its settings | in the view's settings, offidia's: the kind; the property counted by (the first status, else the first with options, else the first but the title), a date by day, week, month (the default) or year, a status by its group or its options; *Count* or a number property worked out as sum (the default), average, min or max; a second property splitting each bar, none on a donut; the order: the property's own, by figure or by name, each way; *Omit empty values*; the palette (option colours where they have any, the chart's eight, or shades of one colour); the height; the legend, the values and the grid, each shown by default |
+| Stored | each setting its own key in the view's `chart`, absent for its default, so two members changing two settings keep both; a setting that does not read, or names a property gone, reads as its default |
+| Added up | a row with several options, people or related rows stands in each; a row without a value in *No …*, last; a row without the number in nothing but a count; a formula or a rollup as what it reads as; a stacked count or sum is the sum of its parts, an average, min or max the figure of its rows |
+| Many series or slices | past eight, the smallest fold into *Other*, grey; too many categories for the width, bars scroll sideways, none dropped |
+| A mark | hover or focus says the category, the series, the figure and a stack's total; a press, Enter or Space lists its rows, each opening as rows open everywhere, the panel's previous and next walking that list |
+| From the keyboard | the plot one Tab stop, ← → ↑ ↓, Home and End walking the marks, each named for a screen reader |
+| *Show as table* | in the view's bar, the figures as a table in place of the plot; the member's own, never kept |
+| Nothing to draw | no row, no property to count by, no row holding a value: said in words, with what to set; a related database still read is waited for, as a rollup waits |
+| Sorts, grouping, columns, ticks | not shown for a chart, and what is stored stays for the view's other kinds; *+ New* in the bar makes a row and opens it |
+| A locked database, one in the trash, print, a page's block | as other views; a phone narrows the plot and keeps the figures |
+| CSV | the view's export goes on writing its rows |
+
+**Why:**
+- A chart of our own, in SVG: four shapes and offidia's rules are a few hundred lines worked out apart from the drawing,
+  in the theme's colours light and dark, and reachable from the keyboard as every other view is.
+- One Tab stop with arrows rather than offidia's stop a mark: a chart of a hundred bars would stand a hundred presses
+  between the bar above and the page.
+- The figures as a table: what a screen reader reads, and what a member copies.
+- The cost: the figures are worked out in each reader's browser at each change of the rows, about five milliseconds for
+  ten thousand rows of two properties; a chart's look is offidia's four shapes, no more.
+
+**Rejected:**
+- A charting library: its size, for four shapes, and its own colours, keys and words to bend to ours.
+- The settings stored as one value: two members changing two settings at once would lose one.
+- Categories past a limit dropped: a chart that leaves rows out unsaid misreads the figures.

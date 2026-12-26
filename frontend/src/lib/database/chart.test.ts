@@ -71,7 +71,7 @@ describe('a chart as stored', () => {
 		expect(readChart('bar')).toEqual({});
 	});
 
-	it('reads each default: the first status, else the first with options, else the first property', () => {
+	it('reads each default: the first status, else the first with options, else the first but the title', () => {
 		// Mutation caught: the axis defaulting to the title's place (the first property whatever its type) when a status
 		// stands, a select passed over for a later status, a count turned into a sum, the legend or the values off.
 		const status = prop('st', 'status', { options: [{ id: 's1', name: 'Open' }] });
