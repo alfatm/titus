@@ -414,3 +414,61 @@ function rowsIn(value: Value | undefined): readonly string[] {
 export function withRows<W extends Words>(words: W, related: RelatedDatabases): W {
 	return { ...words, row: (target: string, id: string) => related.row(target, id) };
 }
+
+/** A cell of the other side whose change is not stored in a holder: the first fault among its holders, null while every
+ * one is on its way, and the holder it is at, of the database `target`. */
+export interface MirrorFault {
+	fault: Fault | null;
+	target: string;
+	holder: string;
+}
+
+/** For each row, each other side among `mirrors` whose change is not stored in a holder, and where it stands: what a
+ * view's cell and a row's page say behind such a cell, from one place. */
+export function mirrorFaults(related: RelatedDatabases, mirrors: readonly Field[]): ReadonlyMap<string, ReadonlyMap<string, MirrorFault>> {
+	const out = new Map<string, Map<string, MirrorFault>>();
+	for (const field of mirrors) {
+		const target = field.target ?? '';
+		const cells = related.store(target)?.unstored;
+		for (const [row, behind] of mirrorUnstored(related, field)) {
+			const at = behind.holders.find((one) => cells?.get(one)?.get(field.mirror ?? '')?.fault === behind.fault) ?? behind.holders[0];
+			const said = out.get(row) ?? new Map<string, MirrorFault>();
+			said.set(field.id, { fault: behind.fault, target, holder: at });
+			out.set(row, said);
+		}
+	}
+	return out;
+}
+
+/** The holders' cells behind `row`'s other sides among `mirrors` (`prop` alone, when given): each with its store and
+ * relation. */
+function behindMirrors(related: RelatedDatabases, mirrors: readonly Field[], row: string, prop?: string): Array<{ store: DatabaseRows; holder: string; relation: string }> {
+	const out: Array<{ store: DatabaseRows; holder: string; relation: string }> = [];
+	for (const field of mirrors) {
+		if (prop !== undefined && field.id !== prop) continue;
+		const holders = related.store(field.target ?? '');
+		const cell = mirrorUnstored(related, field).get(row);
+		if (holders === null || cell === undefined) continue;
+		for (const holder of cell.holders) out.push({ store: holders, holder, relation: field.mirror ?? '' });
+	}
+	return out;
+}
+
+/** *Try again* on `row`'s other sides among `mirrors` (`prop` alone, when given): the holders' cells behind them are sent
+ * again. True when one of them is kept for want of a session, which the page's gate has to ask for first. */
+export function retryMirrors(related: RelatedDatabases, mirrors: readonly Field[], row: string, prop?: string): boolean {
+	const holders = behindMirrors(related, mirrors, row, prop);
+	for (const one of holders) one.store.retry(one.holder, one.relation);
+	return holders.some((one) => one.store.unstored.get(one.holder)?.get(one.relation)?.fault === 'signed-out');
+}
+
+/** *Give up* on `row`'s other sides among `mirrors` (`prop` alone, when given): the holders behind them show what is
+ * stored instead of what was typed. */
+export function giveUpMirrors(related: RelatedDatabases, mirrors: readonly Field[], row: string, prop?: string): void {
+	for (const one of behindMirrors(related, mirrors, row, prop)) one.store.giveUp(one.holder, one.relation);
+}
+
+/** The other sides of relations among `fields`. */
+export function mirrorsOf(fields: readonly Field[]): Field[] {
+	return fields.filter((p) => p.type === 'relation' && p.mirror !== undefined);
+}

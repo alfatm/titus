@@ -10,7 +10,9 @@
 	hands into it. A value refused (`onset` answers false) is said; what was typed stands in its field again, to be changed
 	or written again by Enter or Tab, and given up by Escape. With `edit` the names open the property's menu and *Add a
 	property* stands at the foot; without it (a locked database) no property or option is made or changed. `readonly` (the
-	row locked, in the trash, a version) writes nothing, and the links in values still open.
+	row locked, in the trash, a version) writes nothing, and the links in values still open. A change the owner sent
+	elsewhere and was refused there (the other side of a relation, written into the rows that hold it) is said at its
+	value from `faults`, with *Try again* and *Give up* handed back.
 -->
 <script lang="ts">
 	import { Plus } from '@lucide/svelte';
@@ -45,9 +47,13 @@
 		onset(field: Field, value: Value | null): boolean;
 		/** A property or an option was deleted, under this name: the owner may offer its undo. */
 		ondeleted?(name: string): void;
+		/** The changes of this row not stored, by property: the fault in words, null while on its way. */
+		faults?: ReadonlyMap<string, { fault: string | null }>;
+		onretry?(prop: string): void;
+		ongiveup?(prop: string): void;
 	}
 
-	let { database, row, words, members, edit, readonly = false, onset, ondeleted }: Props = $props();
+	let { database, row, words, members, edit, readonly = false, onset, ondeleted, faults, onretry, ongiveup }: Props = $props();
 
 	const uid = $props.id();
 
@@ -389,7 +395,10 @@
 				edited={!readonly && !computed(field)}
 				editing={editing?.prop === field.id}
 				idBase={uid}
+				fault={faults?.get(field.id)?.fault ?? null}
 				onname={(f, anchor) => (propMenu = { field: f, anchor })}
+				{onretry}
+				{ongiveup}
 			/>
 		{/each}
 	</dl>

@@ -267,6 +267,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseView.svelte (`trashTicked`): Delete over ticked rows does not trash them as offidia's does; Delete stays a cell's, and the bar's *Move to trash* is the way.
 - frontend/src/lib/database/ui/DatabaseTable.svelte (`handleDown`): a row dragged where rows are ticked (the gutter twice as wide) has no test; the table's harness mounts it without ticks.
 - frontend/src/lib/database/ui/RowsBar.svelte: offidia's rubber band over rows (`rubberSelectRows`) is not built; rows are ticked one by one, by a run or all shown.
-- frontend/src/lib/database/ui/DatabaseView.svelte `giveUpCell`: *Give up* on a cell of the other side gives up the whole relation cell of each holder behind it, so another row's change typed into the same holder and not stored goes with it.
+- frontend/src/lib/database/related.svelte.ts `giveUpMirrors`: *Give up* on a cell of the other side (in a view or on a row's page) gives up the whole relation cell of each holder behind it, so another row's change typed into the same holder and not stored goes with it.
 - frontend/src/lib/database/related.svelte.ts: a write into a related database refused, and the property that shows it deleted: the refusal is shown nowhere, the page only asks on leaving; undoing the deletion shows it again.
 - frontend/src/lib/database/related.svelte.ts: a related database's rows read by `PageRows` hold a refused creation as unsaved with a toast's *Try again* and no line to give it up, as the database's own page has.

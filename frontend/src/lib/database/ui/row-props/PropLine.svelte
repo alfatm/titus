@@ -1,7 +1,8 @@
 <!--
 	One property of a row on its page (offidia's `rowPropLine`): its mark and name at the left, a button opening its menu
 	when the database may be changed, then its value at the right as `CellValue` reads it, wrapped, *Empty* faint where it
-	holds nothing (a checkbox shows its box). The value is a Tab stop; one that is edited says so to a screen reader (a
+	holds nothing (a checkbox shows its box). A change of it not stored is marked beside it, as a view's card marks one,
+	its fault in words with *Try again* and *Give up*. The value is a Tab stop; one that is edited says so to a screen reader (a
 	button, a checkbox ticked or not), one that is not (computed, or nothing written here) is a field read only. Presses and keys
 	are the owner's: it listens on the list, so a line holds no handler of its own but its name's.
 -->
@@ -10,6 +11,7 @@
 	import { momentOf, rowValue } from '../../values';
 	import type { Field, Row, Words } from '../../types';
 	import CellValue from '../CellValue.svelte';
+	import RowFault from '../RowFault.svelte';
 	import { fieldName, typeIcon } from '../labels';
 
 	let {
@@ -20,7 +22,10 @@
 		edited,
 		editing,
 		idBase,
-		onname
+		fault = null,
+		onname,
+		onretry,
+		ongiveup
 	}: {
 		field: Field;
 		row: Row;
@@ -33,7 +38,11 @@
 		editing: boolean;
 		/** A prefix for the id that ties the value to its name. */
 		idBase: string;
+		/** A change of the value not stored, in words; null when there is none or it is on its way. */
+		fault?: string | null;
 		onname: (field: Field, anchor: HTMLElement) => void;
+		onretry?: (prop: string) => void;
+		ongiveup?: (prop: string) => void;
 	} = $props();
 
 	const Icon = $derived(typeIcon(field.type));
@@ -41,6 +50,7 @@
 	const empty = $derived(field.type !== 'checkbox' && rowValue(field, row) === undefined && momentOf(field, row) === undefined);
 	const checked = $derived(field.type === 'checkbox' && rowValue(field, row) !== undefined);
 	const nameId = $derived(`${idBase}-${field.id}`);
+	const faultId = $derived(fault === null ? undefined : `${nameId}-f`);
 </script>
 
 <div class="line" data-prop={field.id}>
@@ -55,7 +65,7 @@
 	</dt>
 	<dd class="vd">
 		{#if edited && field.type === 'checkbox'}
-			<div class="v ed" role="checkbox" tabindex="0" aria-checked={checked} aria-labelledby={nameId} data-value={field.id}>
+			<div class="v ed" role="checkbox" tabindex="0" aria-checked={checked} aria-labelledby={nameId} aria-describedby={faultId} data-value={field.id}>
 				<CellValue {field} {row} {words} wrap />
 			</div>
 		{:else if edited}
@@ -66,16 +76,23 @@
 				tabindex="0"
 				id={`${nameId}-v`}
 				aria-labelledby={`${nameId} ${nameId}-v`}
+				aria-describedby={faultId}
 				data-value={field.id}
 			>
 				<CellValue {field} {row} {words} wrap />
 				{#if empty}<span class="faint">{m.db_value_empty()}</span>{/if}
 			</div>
 		{:else}
-			<div class="v" role="textbox" tabindex="0" aria-readonly="true" aria-labelledby={nameId} data-value={field.id}>
+			<div class="v" role="textbox" tabindex="0" aria-readonly="true" aria-labelledby={nameId} aria-describedby={faultId} data-value={field.id}>
 				<CellValue {field} {row} {words} wrap />
 				{#if empty}<span class="faint">{m.db_value_empty()}</span>{/if}
 			</div>
+		{/if}
+		{#if fault !== null}
+			<span class="vf">
+				<RowFault faults={[{ prop: field.id, name, fault }]} tabbable onretry={(prop) => onretry?.(prop)} ongiveup={(prop) => ongiveup?.(prop)} />
+			</span>
+			<span class="sr-only" id={faultId}>{m.db_cell_unstored({ fault })}</span>
 		{/if}
 	</dd>
 </div>
@@ -132,9 +149,21 @@
 	}
 
 	.vd {
+		display: flex;
+		align-items: flex-start;
 		flex: 1;
 		min-width: 0;
 		margin: 0;
+	}
+
+	.vd > .v {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.vf {
+		flex: none;
+		padding: 5px 0 0 4px;
 	}
 
 	.v {

@@ -9,7 +9,7 @@ import { RpcError } from '#lib/api/generated';
 import type { ErrorCode } from '#lib/api/generated';
 import { DatabaseEdit } from './edit';
 import { readDatabase } from './read';
-import { RelatedDatabases, cellsRouter, mirrorUnstored, setCells, undoOnce, writeMirror } from './related.svelte';
+import { RelatedDatabases, cellsRouter, giveUpMirrors, mirrorFaults, mirrorUnstored, retryMirrors, setCells, undoOnce, writeMirror } from './related.svelte';
 import type { RelatedPage, RelatedRows } from './related.svelte';
 import { DatabaseRows } from './rows.svelte';
 import { ROWS_MAX } from './types';
@@ -367,5 +367,29 @@ describe('setCells', () => {
 		await answer(s.take(TASKS, 'read'), [R(t1), stored, R(t3)]);
 		expect(undo.undo()).toBe(true);
 		expect((s.related.store(TASKS) as DatabaseRows).stored(t2, s.proj)).toBeUndefined();
+	});
+	// Mutation: a row's page left saying nothing of a refused holder (the fault not answered for the row and its other
+	// side, or answered at another holder than the refused one); *Try again* not sending the holder's cell again or
+	// sending a cell of another other side; *Give up* leaving the typed list shown, or taking it off another one.
+	it('says a holder\'s refusal at the row, tries it again and gives it up', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p2] } }), R(t2), R(t3)]);
+		const mirrors = [s.back];
+		writeMirror(s.related, p1, s.back, { rows: [t1, t2] });
+		expect(mirrorFaults(s.related, mirrors).get(p1)?.get(s.back.id)).toEqual({ fault: null, target: TASKS, holder: t1 });
+		await fail(s.take(TASKS, 'setValues'), code('page_locked'));
+		await answer(s.take(TASKS, 'setValues'), R(t2, { [s.proj]: { rows: [p1] } }));
+		expect(mirrorFaults(s.related, mirrors).get(p1)?.get(s.back.id)).toEqual({ fault: 'locked', target: TASKS, holder: t1 });
+		expect(mirrorFaults(s.related, mirrors).has(p2)).toBe(false);
+		expect(retryMirrors(s.related, [], p1)).toBe(false);
+		expect(s.calls.filter((c) => !c.done)).toEqual([]);
+		expect(retryMirrors(s.related, mirrors, p1, s.back.id)).toBe(false);
+		expect(mirrorFaults(s.related, mirrors).get(p1)?.get(s.back.id)?.fault).toBeNull();
+		await fail(s.take(TASKS, 'setValues'), code('page_locked'));
+		giveUpMirrors(s.related, mirrors, p1, 'another');
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p2, p1] });
+		giveUpMirrors(s.related, mirrors, p1, s.back.id);
+		expect(mirrorFaults(s.related, mirrors).size).toBe(0);
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p2] });
+		expect(s.tasks.stored(t2, s.proj)).toEqual({ rows: [p1] });
 	});
 });

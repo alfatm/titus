@@ -14,7 +14,7 @@
 <script lang="ts" module>
 	import { observeDatabase, readDatabase } from '#lib/database/read';
 	import { RelatedDatabases } from '#lib/database/related.svelte';
-	import { PageRows } from '#lib/database/ui/DatabaseView.svelte';
+	import { mirrorFaultText, PageRows } from '#lib/database/ui/DatabaseView.svelte';
 	import type { Database } from '#lib/database/types';
 	import { LivePage } from './live-page.svelte';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -69,7 +69,7 @@
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
 	import { withRelated } from '#lib/database/related';
-	import { cellsRouter, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
+	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, retryMirrors, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
 	import type { Field, Row, Value } from '#lib/database/types';
 	import { Deletions } from '#lib/database/ui/deleted';
 	import { wordsOf } from '#lib/database/ui/labels';
@@ -78,6 +78,7 @@
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { askAgain } from '#lib/session/unsaved';
 	import { toast } from '#lib/ui/toast.svelte';
 
 	/** How long the database's document may keep a row's properties away before a line says they are being read: the
@@ -174,6 +175,21 @@
 		return true;
 	}
 
+	/** The other sides among the properties: a change of one is written into the rows that hold the relation, and what
+	 * of it is not stored there is said at its value, as a view's cell says it. */
+	const mirrors = $derived(mirrorsOf(rowDb.database.properties));
+	const faults = $derived.by(() => {
+		const out = new Map<string, { fault: string | null }>();
+		for (const [prop, one] of mirrorFaults(related, mirrors).get(live.id) ?? []) out.set(prop, { fault: mirrorFaultText(one, related, words.untitled) });
+		return out;
+	});
+
+	/** Send the holders' cells behind an other side again. One kept for want of a session goes once the page's gate has
+	 * seen the same member. */
+	function retryMirror(prop: string): void {
+		if (retryMirrors(related, mirrors, live.id, prop)) askAgain();
+	}
+
 	/** The wait for the database's document came round. */
 	let late = $state(false);
 	$effect(() => {
@@ -212,6 +228,9 @@
 		readonly={readonly || locked}
 		{onset}
 		ondeleted={(name) => deletions.say(name)}
+		{faults}
+		onretry={retryMirror}
+		ongiveup={(prop) => giveUpMirrors(related, mirrors, live.id, prop)}
 	/>
 {:else if !readonly && failed}
 	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>
