@@ -54,7 +54,9 @@ export function shortcutSections(): { title: string; rows: { label: string; keys
 		{ title: m.shortcuts_selection(), rows: [
 			{ label: m.shortcuts_select_block(), keys: ['Esc'] },
 			{ label: m.shortcuts_extend(), keys: ['Shift+↑', 'Shift+↓'] },
-			{ label: m.shortcuts_select_all(), keys: ['Ctrl+A'] }
+			{ label: m.shortcuts_select_all(), keys: ['Ctrl+A'] },
+			{ label: m.shortcuts_cells(), keys: ['Shift+↑ ↓ ← →', 'Shift+Click'] },
+			{ label: m.shortcuts_cells_column(), keys: ['Ctrl+A'] }
 		] }
 	];
 }

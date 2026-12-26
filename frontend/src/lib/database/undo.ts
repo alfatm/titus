@@ -2,7 +2,8 @@
 // cell's change (kept by `CellChanges`, written through the rows' store) or a change of properties and views (kept by
 // Yjs's undo of the database's document). One list says which kind each step was; each kind keeps its own steps. A
 // step that would change nothing any more is passed over for the one before it, as Yjs passes over its own: so that
-// Yjs never reaches past a cell step for an older one of its own, it is shown only its last step at a time.
+// Yjs never reaches past a cell step for an older one of its own, it is shown only its last step at a time. An act
+// that makes options and writes cells with them (a paste) is one step of both kinds, taken back and made again whole.
 
 import type * as Y from 'yjs';
 
@@ -11,7 +12,8 @@ import type { CellChange, CellNow } from './changes';
 import { databaseUndo } from './edit';
 import { sameValue } from './values';
 
-type Kind = 'cell' | 'doc';
+/** A step of cells, of Yjs, or of both: Yjs's last `docs` steps and, when `cells`, the last step of cells. */
+type Kind = 'cell' | 'doc' | { docs: number; cells: boolean };
 
 /** What the undo asks of the rows' store. */
 export interface UndoRows {
@@ -29,11 +31,14 @@ export class DatabaseUndo {
 	private redos: Kind[] = [];
 	/** An undo or a redo of ours is moving Yjs's stacks: what it adds is no new step. */
 	private moving = false;
+	/** The step `together` is gathering. */
+	private gathering: { docs: number; cells: boolean } | null = null;
 	private readonly onAdded = (event: { type: 'undo' | 'redo' }): void => {
 		if (this.moving || event.type !== 'undo') return;
 		this.cells.clearRedo();
 		this.redos = [];
-		this.push('doc');
+		if (this.gathering !== null) this.gathering.docs++;
+		else this.push('doc');
 	};
 
 	constructor(doc: Y.Doc, rows: UndoRows) {
@@ -49,7 +54,27 @@ export class DatabaseUndo {
 		this.cells.record(changes);
 		this.yundo.clear(false, true);
 		this.redos = [];
-		this.push('cell');
+		if (this.gathering !== null) this.gathering.cells = true;
+		else this.push('cell');
+	}
+
+	/** What `write` changes is one step, however many options it makes and once it records its cells (one `record`). */
+	together(write: () => void): void {
+		if (this.gathering !== null) {
+			write();
+			return;
+		}
+		const step = { docs: 0, cells: false };
+		this.gathering = step;
+		this.yundo.stopCapturing();
+		try {
+			write();
+		} finally {
+			this.gathering = null;
+		}
+		if (step.docs === 0 && step.cells) this.push('cell');
+		else if (step.docs === 1 && !step.cells) this.push('doc');
+		else if (step.docs > 0) this.push(step);
 	}
 
 	/** Take back the last step that still changes something; false: nothing left to take back. */
@@ -69,19 +94,34 @@ export class DatabaseUndo {
 
 	private move(from: Kind[], to: Kind[], way: 'undo' | 'redo'): boolean {
 		for (let kind = from.pop(); kind !== undefined; kind = from.pop()) {
-			if (kind === 'cell') {
-				const writes = way === 'undo' ? this.cells.undo(this.rows.stored) : this.cells.redo(this.rows.stored);
-				if (writes === null || writes.length === 0) continue;
-				this.rows.write(writes);
+			if (kind === 'cell' || kind === 'doc') {
+				const moved = kind === 'cell' ? this.cellStep(way) : this.yjsStep(way);
+				if (!moved) continue;
 				to.push(kind);
 				return true;
 			}
-			if (this.yjsStep(way)) {
-				to.push(kind);
-				return true;
+			// Both kinds: an undo takes the cells back before the options they name, a redo makes the options first. What
+			// moved is what the other way moves back.
+			const cells = kind.cells && way === 'undo' && this.cellStep(way);
+			let docs = 0;
+			for (let i = 0; i < kind.docs; i++) {
+				const moved = this.yjsStep(way);
+				docs += moved ? 1 : 0;
 			}
+			const again = kind.cells && way === 'redo' && this.cellStep(way);
+			if (docs === 0 && !cells && !again) continue;
+			to.push({ docs, cells: cells || again });
+			return true;
 		}
 		return false;
+	}
+
+	/** Take back (or make again) the last step of cells; false when it changes nothing any more. */
+	private cellStep(way: 'undo' | 'redo'): boolean {
+		const writes = way === 'undo' ? this.cells.undo(this.rows.stored) : this.cells.redo(this.rows.stored);
+		if (writes === null || writes.length === 0) return false;
+		this.rows.write(writes);
+		return true;
 	}
 
 	/** Take back (or make again) Yjs's last step alone: the steps under it are set aside, so a step that changes nothing is
@@ -107,5 +147,6 @@ export class DatabaseUndo {
 		// A cell step dropped here stays at the bottom of `CellChanges`, below every step this list names, where no undo
 		// reaches; a Yjs step is dropped from Yjs's stack itself.
 		if (oldest === 'doc') this.yundo.undoStack.shift();
+		else if (oldest !== undefined && oldest !== 'cell') this.yundo.undoStack.splice(0, oldest.docs);
 	}
 }

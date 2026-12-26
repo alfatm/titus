@@ -2,7 +2,8 @@
 	A row of the table (offidia's `tableView` row): the handle in a gutter that stays put when the table scrolls sideways
 	(dragged, it moves the row; pressed, it opens the row's menu), then a cell a column, the value as `CellValue` reads
 	it, *Open* over the title, a number to the right. A cell whose edit was not stored wears a mark, its words tied to the
-	cell for a screen reader. Presses and keys are the table's: it listens on the grid, so a row holds no handler of its
+	cell for a screen reader. The cells of a range of cells are marked, its edge drawn round it, and said selected.
+	Presses and keys are the table's: it listens on the grid, so a row holds no handler of its
 	own but those of its buttons.
 -->
 <script lang="ts">
@@ -21,6 +22,7 @@
 		words,
 		index,
 		active,
+		sel = null,
 		editing,
 		faults,
 		readonly,
@@ -38,6 +40,8 @@
 		index: number;
 		/** The column of the grid's one Tab stop when it is in this row; -1 otherwise. */
 		active: number;
+		/** The range of cells over this row: its first and last columns, whether this is its first or last row. */
+		sel?: { from: number; to: number; top: boolean; bottom: boolean } | null;
 		/** The column being edited in this row; -1 for none. */
 		editing: number;
 		/** This row's cells not stored, by property: the fault in words, null while on its way. */
@@ -71,6 +75,7 @@
 	{#each columns as c, i (c.field.id)}
 		{@const fault = faults?.get(c.field.id)?.fault ?? null}
 		{@const faultId = `${idBase}-${line.key}-${i}`}
+		{@const inRange = sel !== null && i >= sel.from && i <= sel.to}
 		<div
 			role="gridcell"
 			class="td t-{c.field.type}"
@@ -78,7 +83,13 @@
 			class:wrapped={c.wrap}
 			class:editing={editing === i}
 			class:unstored={fault !== null}
+			class:sel={inRange}
+			class:st={inRange && sel?.top === true}
+			class:sb={inRange && sel?.bottom === true}
+			class:sl={inRange && sel?.from === i}
+			class:sr={inRange && sel?.to === i}
 			tabindex={active === i ? 0 : -1}
+			aria-selected={inRange ? 'true' : 'false'}
 			aria-colindex={i + 1}
 			aria-readonly={readonly || (c.field.type !== 'title' && COMPUTED_TYPES.has(c.field.type)) ? 'true' : undefined}
 			aria-describedby={fault === null ? undefined : faultId}

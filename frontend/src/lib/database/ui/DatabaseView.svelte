@@ -164,7 +164,7 @@
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
 	import { fieldOf, TITLE } from '../types';
-	import type { Database, Row, Sort } from '../types';
+	import type { Database, Row, Sort, Value } from '../types';
 	import { DatabaseUndo } from '../undo';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
@@ -349,6 +349,19 @@
 		if (row === undefined) return null;
 		made.add(row);
 		return row;
+	}
+
+	/** Rows a paste lays past the table's last, in one creation after it: what the filter and `group` say, under what
+	 * was pasted. */
+	function addRows(group: Group | null, made: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>): void {
+		if (readonly || made.length === 0) return;
+		const groupBy = view.group;
+		const preset = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
+		store.create(
+			after,
+			made.map((one) => ({ title: one.title, icon: null, values: new Map([...preset, ...one.values]) }))
+		);
 	}
 
 	/** A board's new row: made, then opened once it is stored, its title to be typed. */
@@ -856,6 +869,8 @@
 			onplace={(row, after) => store.place(row, after)}
 			sorted={shown.sorts.length > 0}
 			onadd={(group) => addRow(group, false)}
+			onaddrows={addRows}
+			onstep={(write) => (undo === null ? write() : undo.together(write))}
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}

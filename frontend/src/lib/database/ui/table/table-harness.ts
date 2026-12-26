@@ -54,6 +54,10 @@ export interface Seen {
 	opened: string[];
 	holds: Array<string | null>;
 	adds: Array<Group | null>;
+	/** Rows a paste made past the last, by call. */
+	made: Array<{ group: Group | null; rows: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }> }>;
+	/** How many steps `onstep` gathered. */
+	steps: number;
 	retries: string[][];
 	giveups: string[][];
 	sorts: Sort[];
@@ -97,7 +101,7 @@ export function mountTable(options: TableOptions = {}) {
 	state.set('rows', options.rows ?? []);
 	state.set('unstored', options.unstored ?? new Map());
 	const folded = new SvelteSet<string>();
-	const seen: Seen = { sets: [], opened: [], holds: [], adds: [], retries: [], giveups: [], sorts: [], menus: [], places: [] };
+	const seen: Seen = { sets: [], opened: [], holds: [], adds: [], made: [], steps: 0, retries: [], giveups: [], sorts: [], menus: [], places: [] };
 	let made = 0;
 
 	const db = (): Database => state.get('db') as Database;
@@ -160,6 +164,14 @@ export function mountTable(options: TableOptions = {}) {
 				const id = `new${made}`;
 				if (options.late !== true) setRows([...rows(), makeRow(id)]);
 				return id;
+			},
+			onaddrows: (group: Group | null, made: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>) => {
+				seen.made.push({ group, rows: made });
+				setRows([...rows(), ...made.map((one, i) => makeRow(`pasted${seen.made.length}-${i}`, one.title, Object.fromEntries(one.values)))]);
+			},
+			onstep: (write: () => void) => {
+				seen.steps++;
+				write();
 			},
 			onopen: (id: string) => void seen.opened.push(id),
 			rowEntries: (id: string) => {

@@ -155,4 +155,27 @@ describe('DatabaseUndo', () => {
 		s.edit.addProperty({ type: 'text', name: 'A' });
 		expect(s.undo.undo()).toBe(false);
 	});
+
+	// Mutation: `together` leaving each option made as a step of its own (three undos, not one), the cells taken back
+	// without their options or the options without their cells, or a redo writing the cells before their options exist.
+	it('takes back and makes again options made with the cells that name them as one step', () => {
+		const s = setup();
+		const p = s.edit.addProperty({ type: 'select', name: 'Kind' }) as string;
+		const options = (): string[] => readDatabase(s.doc).properties.find((one) => one.id === p)?.options.map((o) => o.name) ?? [];
+		s.type('r', 'x', 'before');
+		s.undo.together(() => {
+			s.edit.addOption(p, 'One');
+			s.edit.addOption(p, 'Two');
+			s.rows.cells.set('r/x', { text: 'pasted' });
+			s.undo.record([{ row: 'r', prop: 'x', was: { text: 'before' }, now: { text: 'pasted' } }]);
+		});
+		expect(options()).toEqual(['One', 'Two']);
+		expect(s.undo.undo()).toBe(true);
+		expect([cellText(s, 'r/x'), options()]).toEqual(['before', []]);
+		expect(s.undo.redo()).toBe(true);
+		expect([cellText(s, 'r/x'), options()]).toEqual(['pasted', ['One', 'Two']]);
+		expect(s.undo.undo()).toBe(true);
+		expect(s.undo.undo()).toBe(true);
+		expect(cellText(s, 'r/x')).toBeUndefined();
+	});
 });
