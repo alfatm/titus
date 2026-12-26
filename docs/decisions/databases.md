@@ -940,10 +940,12 @@ the member who presses it, which reads everything the steps need first and refus
 | Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter |
 | What a step sets | what an automation sets (D-069), and: a list added to, taken from or turned over; a number moved by +n or −n; a checkbox flipped; *Now*; the pressed row or a made row in a relation; a copy of another property of the same kind; a formula's result over the pressed row; a text with `{{Property}}` filled in, stored by id; the title too. Never files, a worked-out property or an other side |
 | A press | refused whole, with the step and why in words, when a step is at fault or a database it needs cannot be read; past 50 rows changed it asks with the number, past 500 it is refused |
+| After a question | the rest is worked out again from the rows as they stand once it is answered: what a colleague wrote meanwhile is read, not overwritten. A fault found then stops the press, says which step, and what was written before the question stays |
 | Writes | the values between two questions are one step of Ctrl+Z; at most six calls at once, a refusal said once with *Try again*; rows added said with *Undo*, which trashes them; *Ask first* refused leaves the rest undone; automations and dependencies follow in the pressed row's database only |
-| While it runs | the button is off and says so |
+| On a row's page | in the panel beside a view too: the row's values, its title among them, go into its document, one step of the page's Ctrl+Z with what the automations write after them; the other rows are written as the other side of a relation is from there, said with *Undo*. The databases the steps read are read when it is pressed, never as the page opens, and kept while the page stands |
+| While it runs | the button is off and says so, while what it needs is read too; off on the trash's version, on a template and on a locked row, saying why |
 | Never | sorted, filtered, grouped, calculated, exported to CSV, pasted into, read by a formula or a rollup; its type is not changed, nor another changed to it |
-| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps |
+| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps. On a row's page never hidden as empty: it holds no value, and is not empty |
 | A locked database | pressed as ever; its steps not changed |
 | A copy of the database | its steps name the copy's own properties, options and this database |
 
@@ -956,7 +958,9 @@ the member who presses it, which reads everything the steps need first and refus
   on its own.
 - The cost: a press acts only where a browser of this version presses. An icon set is not taken back by Ctrl+Z (a row's
   icon is its page's header, written by its own call). Rows of another database read by a filter are seen without
-  their formulas' results.
+  their formulas' results, and so are the rows of its own database on a row's page.
+- Worked out again after each question: the press reads the rows twice, but a question that stood a while never writes
+  what was true before it.
 
 **Rejected:**
 - Steps run by the server: every row a press touches read again on the server, a second writer of rows beside their

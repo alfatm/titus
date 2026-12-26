@@ -47,9 +47,13 @@
 
 	const Icon = $derived(typeIcon(madeAs(field)));
 	const name = $derived(fieldName(field));
-	// a column that cannot be worked out shows its fault's mark, not *Empty*
+	// a column that cannot be worked out shows its fault's mark, not *Empty*; a button holds no value and is never empty
 	const empty = $derived(
-		field.type !== 'checkbox' && words.fault?.(field) === undefined && rowValue(field, row) === undefined && momentOf(field, row) === undefined
+		field.type !== 'checkbox' &&
+			field.type !== 'button' &&
+			words.fault?.(field) === undefined &&
+			rowValue(field, row) === undefined &&
+			momentOf(field, row) === undefined
 	);
 	const checked = $derived(field.type === 'checkbox' && rowValue(field, row) !== undefined);
 	const nameId = $derived(`${idBase}-${field.id}`);
