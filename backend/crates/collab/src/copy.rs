@@ -13,9 +13,11 @@
 //! A page of the copied set is named as its copy, as a link is; every other stays, so a copy names the same related
 //! rows, and a relation to itself, or between two databases copied together, names the copies.
 
+use crate::values::any_of;
 use erris::prelude::*;
 use model::inline::strip_marks;
 use model::link::{Target, anchors, attribute, attribute_range, target_of};
+use model::values::Value;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
@@ -55,6 +57,9 @@ pub struct CopySpec<'a> {
     /// template, and a page made from one, start unlocked, since a lock guards a finished page and a copy made to be
     /// written in is none.
     pub keep_lock: bool,
+    /// The copy is a row started from a row template (D-060): it takes no title, the template's being only its name,
+    /// and these values stand over the template's, each under its property's id, as the web editor writes one.
+    pub row: Option<&'a [(String, Value)]>,
 }
 
 /// One page's copy.
@@ -79,6 +84,8 @@ const BLOCKS: &str = "blocks";
 const ICON: &str = "icon";
 /// The page-wide field holding the lock (D-039).
 pub(crate) const LOCKED: &str = "locked";
+/// A database's page-wide field naming its default row template (D-060).
+const ROW_TEMPLATE: &str = "row_template";
 /// The mark the editor puts on a block, a table's row or column, instead of removing it (D-011, D-031).
 const DELETED: &str = "deleted";
 /// A block's shared text: inline HTML, or a code block's escaped text.
@@ -204,17 +211,22 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             database_roots.push((name, source, copy.get_or_insert_map(name)));
         }
     }
+    // A row started from a template with values of its own: they need the root whether the template holds it or not.
+    let given: &[(String, Value)] = spec.row.unwrap_or_default();
+    let row_values = (!given.is_empty()).then(|| copy.get_or_insert_map(VALUES));
 
     let read = original.transact();
     let mut written = false;
     {
         let mut txn = copy.transact_mut();
 
-        // 3. The title given, else the original's; an empty one is not written.
-        let given = spec.title.filter(|text| !text.is_empty());
-        let title = match given {
-            Some(text) => text.to_owned(),
-            None => source_title.get_string(&read),
+        // 3. The title given, else the original's; an empty one is not written. A row started from a template takes
+        // none.
+        let named = spec.title.filter(|text| !text.is_empty());
+        let title = match (named, spec.row) {
+            (_, Some(_)) => String::new(),
+            (Some(text), None) => text.to_owned(),
+            (None, None) => source_title.get_string(&read),
         };
         if !title.is_empty() {
             copy_title.push(&mut txn, title.as_str());
@@ -222,13 +234,17 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
         }
 
         // 4. The page-wide fields, plain values only: a field the copy cannot carry refuses the copy. The lock stays
-        // behind when the spec says so.
+        // behind when the spec says so. A database's default row template names its copy when the set holds it.
         for (key, value) in source_page.iter(&read) {
             if key == LOCKED && !spec.keep_lock {
                 continue;
             }
             match value {
                 Out::Any(value) => {
+                    let value = match key {
+                        ROW_TEMPLATE => remapped_page(&value, spec.remap).unwrap_or(value),
+                        _ => value,
+                    };
                     copy_page.insert(&mut txn, key, value);
                     written = true;
                 }
@@ -261,9 +277,17 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             let carried = copy_database_root(source, &read, target, &mut txn, name, maps, spec)?;
             written |= carried;
         }
+
+        // 7. The values a row started from a template is given, over the template's.
+        if let Some(target) = &row_values {
+            for (key, value) in given {
+                target.insert(&mut txn, key.as_str(), any_of(value));
+                written = true;
+            }
+        }
     }
 
-    // 7. The copy's whole state, read after the write transaction is dropped; nothing written answers none.
+    // 8. The copy's whole state, read after the write transaction is dropped; nothing written answers none.
     let reread = copy.transact();
     let update = written.then(|| reread.encode_state_as_update_v1(&StateVector::default()));
     let title = copy_title.get_string(&reread);

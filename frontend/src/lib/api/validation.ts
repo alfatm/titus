@@ -564,6 +564,38 @@ export const RowFileInputSchema = z.object({
   size: z.number().nullish(),
 })
 
+/** How to make a row from a row template. */
+export const RowFromTemplateCreateInputSchema = z.object({
+  /** The row's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The database. */
+  database_id: UUIDSchema,
+  /** The row template. */
+  template_id: UUIDSchema,
+  /** The row to stand behind; absent means first. */
+  after_id: UUIDSchema.nullish(),
+  /** Values standing over the template's, at most 200; one that clears is none, and leaves the template's. */
+  values: z.array(z.lazy(() => RowValueInputSchema)).nullish(),
+})
+
+/** How to make a row template. */
+export const RowTemplateCreateInputSchema = z.object({
+  /** The template's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The database it is for. */
+  database_id: UUIDSchema,
+  /** A row of the database to copy as the template, with the pages under it; absent makes an empty template. */
+  from: UUIDSchema.nullish(),
+  /** The template's title; absent or empty keeps the row's, or leaves an empty template untitled. */
+  title: z.string().nullish(),
+})
+
+/** Whose row templates to read. */
+export const RowTemplatesInputSchema = z.object({
+  /** The database. */
+  database_id: UUIDSchema,
+})
+
 /** One value to set: the fields of one kind; none set clears it. */
 export const RowValueInputSchema = z.object({
   /** The property, by id. */
@@ -628,7 +660,10 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/comment/body/set': CommentBodySetInputSchema,
   '/v1/api/pages/thread/resolved/set': CommentResolvedSetInputSchema,
   '/v1/api/databases/database/create': DatabaseCreateInputSchema,
+  '/v1/api/databases/row-template/row/create': RowFromTemplateCreateInputSchema,
+  '/v1/api/databases/row-template/create': RowTemplateCreateInputSchema,
   '/v1/api/databases/rows/create': DatabaseRowsCreateInputSchema,
+  '/v1/api/databases/row-templates': RowTemplatesInputSchema,
   '/v1/api/databases/rows': DatabaseRowsInputSchema,
   '/v1/api/databases/row/values/set': RowValuesSetInputSchema,
   '/v1/api/pages/page/favorite/set': FavoriteSetInputSchema,

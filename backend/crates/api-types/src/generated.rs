@@ -683,6 +683,9 @@ pub struct Page {
     pub icon: Option<String>,
     /// The page is a template: it stands outside the tree and pages are made from it.
     pub template: bool,
+    /// The database this template is for (D-060): rows of it are made from it, and it is no page template. Absent for any other page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_of: Option<uuid::Uuid>,
     /// The page is a database: the pages right under it are its rows, which the tree leaves out.
     pub database: bool,
     /// The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything.
@@ -1351,6 +1354,46 @@ pub struct RowFileInput {
     pub size: Option<f64>,
 }
 
+/// How to make a row from a row template.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowFromTemplateCreateInput {
+    /// The row's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The database.
+    pub database_id: uuid::Uuid,
+    /// The row template.
+    pub template_id: uuid::Uuid,
+    /// The row to stand behind; absent means first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+    /// Values standing over the template's, at most 200; one that clears is none, and leaves the template's.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<RowValueInput>>,
+}
+
+/// How to make a row template.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowTemplateCreateInput {
+    /// The template's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The database it is for.
+    pub database_id: uuid::Uuid,
+    /// A row of the database to copy as the template, with the pages under it; absent makes an empty template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<uuid::Uuid>,
+    /// The template's title; absent or empty keeps the row's, or leaves an empty template untitled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Whose row templates to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowTemplatesInput {
+    /// The database.
+    pub database_id: uuid::Uuid,
+}
+
 /// One value of a row: the fields of its kind set, every other absent.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct RowValue {
@@ -1633,6 +1676,31 @@ pub enum ViewKind {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `DatabasesService.createRowFromTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceCreateRowFromTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("value_invalid")] ValueInvalid,
+        #[code("database_full")] DatabaseFull,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.createRowTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceCreateRowTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("page_locked")] PageLocked,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `DatabasesService.createRows` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1645,6 +1713,14 @@ pub enum ViewKind {
         #[code("value_invalid")] ValueInvalid,
         #[code("database_full")] DatabaseFull,
         #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.rowTemplates` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceRowTemplatesCodes := {
+        #[code("not_found")] NotFound,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -2086,6 +2162,27 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/databases/database/create",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_createrowtemplate",
+            method: "POST",
+            path: "/v1/api/databases/row-template/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_createrowfromtemplate",
+            method: "POST",
+            path: "/v1/api/databases/row-template/row/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_rowtemplates",
+            method: "POST",
+            path: "/v1/api/databases/row-templates",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

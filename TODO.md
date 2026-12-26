@@ -283,6 +283,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/archive.svelte.ts:494 `rowOfPage`: a row exported without its database shows no *ID*: the number comes from the database's rows, read only when the database is in the export.
 - frontend/src/lib/database/ui/filter-edit.ts:143 `retarget`: a condition moved from a text to an *ID* reads its value with `typedNumber`, so `TASK-12` typed there is dropped instead of read as 12.
 - frontend/src/lib/database/ui/PrefixField.svelte:36 `maxlength` counts UTF-16 units, so a prefix of 20 characters outside the basic plane cannot be typed whole; `cleanPrefix` and the server count characters.
+- frontend/src/lib/database/csv-merge.ts (`planCsv`): an option a line names is made even when a later line of the same key replaces that line's value, so a merge can make an option no row ends up holding.
+- frontend/src/lib/database/csv-merge.ts (`planCsv`): the plan is worked out again on every change of the rows while the dialog stands; over ten thousand rows each change costs a plan (tens of milliseconds measured), with no debounce.
+- backend/crates/svc/src/databases.rs (`create_row_template`, `create_row_from_template`): whoever has a database open is not told of a row template made, renamed, trashed or restored; the client reads `rowTemplates` again each time it shows the list.
+- backend/crates/collab/src/template.rs (`template_update`): a row template's values fill an empty row without counting them against the 200 values a row holds, so a row holding many values may pass it.
 - frontend/src/lib/import/read.ts:148 (`fromCsv`): a Notion database's *Files & media* column is imported as text (its paths), not as a row's files with the files the import holds.
 - frontend/src/lib/export/database.ts (`pieces`): a database's table links a row's uploads to the workspace's address though the archive carries them beside the row's page.
 - frontend/src/lib/export/archive.svelte.ts (`runExport`): an upload into a row's files still running or refused in this tab is not named as a block's is; the export goes on without it.

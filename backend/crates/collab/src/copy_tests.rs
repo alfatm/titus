@@ -153,7 +153,7 @@ fn copies_the_title_the_icon_and_the_live_blocks_with_new_ids() -> erris::Result
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
@@ -203,7 +203,7 @@ fn a_bookmarks_fields_survive_a_copy() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
@@ -235,6 +235,7 @@ fn the_title_given_replaces_the_original_title() -> erris::Result<()> {
             page: PAGE,
             blocks: &blocks,
             keep_lock: true,
+            row: None,
         },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
@@ -243,7 +244,15 @@ fn the_title_given_replaces_the_original_title() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: Some(""), remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec {
+            title: Some(""),
+            remap: &remap,
+            top: PAGE,
+            page: PAGE,
+            blocks: &blocks,
+            keep_lock: true,
+            row: None,
+        },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     be::eq!(&read_doc(&update)?.title, &"Notes".to_owned(), "an empty title keeps the original's")?;
@@ -271,7 +280,7 @@ fn a_sub_page_block_and_a_mention_name_the_copy() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
@@ -300,7 +309,7 @@ fn an_empty_page_copies_to_nothing() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     be::sure!(copied.update.is_none(), "an empty page copies to no update")?;
     be::eq!(&copied.title, &String::new(), "and no title")?;
@@ -315,6 +324,7 @@ fn an_empty_page_copies_to_nothing() -> erris::Result<()> {
             page: PAGE,
             blocks: &blocks,
             keep_lock: true,
+            row: None,
         },
     )?;
     let update = be::some!(copied.update, "the title given is written")?;
@@ -334,7 +344,15 @@ fn a_value_the_copy_cannot_carry_refuses_it() -> erris::Result<()> {
         let blocks = own_ids(state)?;
         Ok(copy_update(
             state,
-            &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+            &CopySpec {
+                title: None,
+                remap: &remap,
+                top: PAGE,
+                page: PAGE,
+                blocks: &blocks,
+                keep_lock: true,
+                row: None,
+            },
         )
         .is_err())
     };
@@ -388,7 +406,7 @@ fn a_state_that_does_not_decode_is_refused() -> erris::Result<()> {
     let blocks = HashMap::new();
     let refused = copy_update(
         &[0xff, 0x01, 0x02],
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     );
     be::sure!(refused.is_err(), "a state that does not decode is refused")?;
     Ok(())
@@ -437,7 +455,7 @@ fn a_table_copies_its_live_rows_and_columns() -> erris::Result<()> {
     let blocks = own_ids(&state)?;
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let doc = load(&update)?;
@@ -576,7 +594,7 @@ fn a_block_link_inside_the_set_names_the_blocks_copy() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: p, page: p, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: p, page: p, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
@@ -618,7 +636,7 @@ fn the_copy_takes_its_block_ids_from_the_map() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let doc = load(&update)?;
@@ -632,7 +650,7 @@ fn the_copy_takes_its_block_ids_from_the_map() -> erris::Result<()> {
     own.remove("y");
     let refused = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     );
     be::sure!(refused.is_err(), "a live block the map does not name refuses the copy")?;
     Ok(())
@@ -716,7 +734,7 @@ fn a_copy_carries_no_comment() -> erris::Result<()> {
     let blocks = own_ids(&state)?;
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
@@ -752,7 +770,7 @@ fn copied_alone(state: &[u8]) -> erris::Result<crate::copy::Copied> {
     let blocks = own_ids(state)?;
     copy_update(
         state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )
 }
 
@@ -881,7 +899,7 @@ fn a_database_block_names_the_databases_copy() -> erris::Result<()> {
 
     let copied = copy_update(
         &state,
-        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true },
+        &CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None },
     )?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
@@ -938,7 +956,8 @@ fn a_relation_names_the_copies_of_the_pages_copied_with_it() -> erris::Result<()
         values.insert(txn, "note", spelled.clone());
     });
     let blocks = own_ids(&state)?;
-    let spec = CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true };
+    let spec =
+        CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
     let copied = copy_update(&state, &spec)?;
     let update = be::some!(copied.update, "the copy holds something")?;
     let doc = load(&update)?;
@@ -983,7 +1002,8 @@ fn a_row_copied_alone_stays_related_to_the_rows_it_was() -> erris::Result<()> {
         values.insert(txn, "self", rows(&[PAGE, under]));
     });
     let blocks = own_ids(&state)?;
-    let spec = CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true };
+    let spec =
+        CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
     let copied = copy_update(&state, &spec)?;
     let update = be::some!(copied.update, "the copy holds something")?;
     let doc = load(&update)?;
@@ -1029,5 +1049,73 @@ fn a_files_value_is_copied_as_it_stands() -> erris::Result<()> {
     let txn = doc.transact();
     let values = be::some!(txn.get_map("values"), "the copy holds the values")?;
     be::eq!(values.get(&txn, "f1"), Some(Out::Any(files)), "the files as they stand, in their order")?;
+    Ok(())
+}
+
+/// A row started from a row template (D-060) takes none of the template's title, keeps its values where none is given
+/// and takes the values given over them; a database's default template names its copy when the set holds it, and the
+/// original otherwise.
+/// Mutation this catches: the template's title written into the row; the values given dropped, written under the
+/// template's or only where the template holds none; `row_template` copied as it stood, or re-pointed though the set
+/// does not hold it.
+#[test]
+fn a_row_from_a_template_is_untitled_and_takes_the_values_given() -> erris::Result<()> {
+    let kept = object(&[("text", Any::from("kept"))]);
+    let over = object(&[("text", Any::from("theirs"))]);
+    let doc = Doc::new();
+    let title = doc.get_or_insert_text("title");
+    let values = doc.get_or_insert_map("values");
+    {
+        let mut txn = doc.transact_mut();
+        title.push(&mut txn, "Bug report");
+        values.insert(&mut txn, "p1", kept.clone());
+        values.insert(&mut txn, "p2", over);
+    }
+    let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let remap = no_remap();
+    let blocks = own_ids(&state)?;
+    let given = [
+        ("p2".to_owned(), model::values::Value::Text("given".to_owned())),
+        ("p3".to_owned(), model::values::Value::Number(2.0)),
+    ];
+    let spec = CopySpec {
+        title: None,
+        remap: &remap,
+        top: PAGE,
+        page: PAGE,
+        blocks: &blocks,
+        keep_lock: false,
+        row: Some(&given),
+    };
+    let copied = copy_update(&state, &spec)?;
+    be::eq!(copied.title.as_str(), "", "the row is untitled")?;
+    let update = be::some!(copied.update, "the row's copy writes an update")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let values = be::some!(txn.get_map("values"), "the row holds values")?;
+    be::eq!(values.get(&txn, "p1"), Some(Out::Any(kept)), "the template's value where none is given")?;
+    let given_text = object(&[("text", Any::from("given"))]);
+    be::eq!(values.get(&txn, "p2"), Some(Out::Any(given_text)), "the value given over the template's")?;
+    let number = object(&[("number", Any::from(2_i64))]);
+    be::eq!(values.get(&txn, "p3"), Some(Out::Any(number)), "and one the template has not")?;
+
+    let template = Uuid::from_u128(0x7e);
+    let copy = Uuid::from_u128(0x7f);
+    let database = Doc::new();
+    let page = database.get_or_insert_map("page");
+    page.insert(&mut database.transact_mut(), "row_template", template.to_string());
+    let state = database.transact().encode_state_as_update_v1(&StateVector::default());
+    let default_of = |remap: &HashMap<Uuid, Uuid>| -> erris::Result<Option<Out>> {
+        let spec = CopySpec { title: None, remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
+        let update = be::some!(copy_update(&state, &spec)?.update, "the database's copy")?;
+        let doc = load(&update)?;
+        let page = doc.get_or_insert_map("page");
+        let txn = doc.transact();
+        erris::Result::Ok(page.get(&txn, "row_template"))
+    };
+    let with_template = HashMap::from([(PAGE, PAGE), (template, copy)]);
+    be::eq!(default_of(&with_template)?, Some(Out::Any(Any::from(copy.to_string()))), "the default names its copy")?;
+    let alone = HashMap::from([(PAGE, PAGE)]);
+    be::eq!(default_of(&alone)?, Some(Out::Any(Any::from(template.to_string()))), "or the template left behind")?;
     Ok(())
 }

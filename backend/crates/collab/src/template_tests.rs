@@ -181,12 +181,68 @@ fn a_copy_keeps_the_lock_only_when_asked() -> erris::Result<()> {
     let remap = HashMap::new();
     let blocks = HashMap::from([(page, fresh_block_ids(&source)?.ids)]);
     for keep_lock in [true, false] {
-        let spec = CopySpec { title: None, remap: &remap, top: page, page, blocks: &blocks, keep_lock };
+        let spec = CopySpec { title: None, remap: &remap, top: page, page, blocks: &blocks, keep_lock, row: None };
         let copied = copy_update(&source, &spec)?;
         let update = be::some!(copied.update, "the copy writes an update")?;
         let read = after(&state("", &[], &[]), &update)?;
         be::eq!(read.fields.contains_key("locked"), keep_lock, "the lock as asked")?;
         be::eq!(read.fields.get("font"), Some(&Any::from("serif")), "the look is carried either way")?;
     }
+    Ok(())
+}
+
+/// A whole state holding `title` and the row's `values` by property id.
+fn row_state(title: &str, values: &[(&str, &str)]) -> Vec<u8> {
+    let doc = Doc::new();
+    let title_text = doc.get_or_insert_text("title");
+    let map = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    if !title.is_empty() {
+        title_text.push(&mut txn, title);
+    }
+    for (key, text) in values {
+        let value: HashMap<String, Any> = HashMap::from([("text".to_owned(), Any::from(*text))]);
+        map.insert(&mut txn, *key, Any::from(value));
+    }
+    drop(txn);
+    doc.transact().encode_state_as_update_v1(&StateVector::default())
+}
+
+/// A row template's values fill a row's (D-060) only under the properties the row holds no value of.
+/// Mutation this catches: the template's values left out of the fill; a value the row holds written over.
+#[test]
+fn a_row_templates_values_fill_only_what_the_row_has_not() -> erris::Result<()> {
+    let current = row_state("Mine", &[("p1", "mine")]);
+    let template = row_state("", &[("p1", "theirs"), ("p2", "added")]);
+    let edit = edit_of(template_update(&current, &template)?)?;
+    let doc = Doc::new();
+    for update in [current.as_slice(), edit.as_slice()] {
+        let decoded = Update::decode_v1(update).wrap_report("an update decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("an update applies")?;
+    }
+    let txn = doc.transact();
+    let values = be::some!(txn.get_map("values"), "the row's values")?;
+    let text = |key: &str| -> Option<String> {
+        match values.get(&txn, key) {
+            Some(Out::Any(Any::Map(fields))) => {
+                match fields.get("text") {
+                    Some(Any::String(text)) => Some(text.to_string()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    be::eq!(text("p1"), Some("mine".to_owned()), "the row's own value stays")?;
+    be::eq!(text("p2"), Some("added".to_owned()), "the template's fills what the row has not")?;
+    Ok(())
+}
+
+/// The lock a page holds is read as it is written (D-039).
+/// Mutation this catches: `locked` answering false for a locked page, or true for one without the field.
+#[test]
+fn the_lock_is_read_from_the_page() -> erris::Result<()> {
+    be::eq!(crate::template::locked(&state("", &[("locked", Any::Bool(true))], &[]))?, true, "a locked page")?;
+    be::eq!(crate::template::locked(&state("", &[], &[]))?, false, "an unlocked one")?;
     Ok(())
 }

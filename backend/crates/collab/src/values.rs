@@ -69,7 +69,7 @@ pub fn values_of(state: &[u8]) -> erris::Result<Option<Json>> {
 
 /// A value as the web editor writes it under its property's id: one plain object of its kind's fields. A whole number
 /// is written as JavaScript writes one, an integer, so the document reads the same whoever wrote it.
-fn any_of(value: &Value) -> Any {
+pub(crate) fn any_of(value: &Value) -> Any {
     let mut fields: HashMap<String, Any> = HashMap::with_capacity(2);
     match value {
         Value::Text(text) => {
