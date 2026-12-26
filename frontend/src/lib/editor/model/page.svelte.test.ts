@@ -1322,10 +1322,10 @@ describe('a diagram\'s view', () => {
 });
 
 describe('a database block\'s place', () => {
-	it('reads an id\'s shape and nothing else, rides insert, duplicate and blockData, and goes with a type change', () => {
+	it('reads an id\'s shape and nothing else, rides insert, duplicate and blockData, and no type change touches it', () => {
 		// Mutations caught: `set` not read (a block showing its own views shows the database\'s after a reload); a peer\'s
 		// value of no id\'s shape read; `createBlock`, `COPY_KEYS` or `dataOf` leaving it out (a duplicated, pasted or moved
-		// block shows the database\'s own views); `CONVERTED_FIELDS` leaving it on a paragraph.
+		// block shows the database\'s own views); a database block turned into a paragraph, or a paragraph into one (D-056).
 		const { doc, model } = freshPage();
 		const [a, b] = model.insert({}, [
 			{ type: 'database', indent: 0, page: 'db-1', set: 'Ab3_-xYz09Qw' },
@@ -1342,7 +1342,10 @@ describe('a database block\'s place', () => {
 		expect(model.block(copy)).toMatchObject({ type: 'database', page: 'db-1', set: 'Ab3_-xYz09Qw' });
 		expect(model.blockData([a])[0]).toMatchObject({ type: 'database', page: 'db-1', set: 'Ab3_-xYz09Qw' });
 		model.convert(a, 'p');
-		expect(model.block(a)?.set).toBeUndefined();
+		expect(model.block(a)).toMatchObject({ type: 'database', page: 'db-1', set: 'Ab3_-xYz09Qw' });
+		const [line] = model.insert({}, [{ type: 'p', indent: 0, html: 'x' }]);
+		model.convert(line, 'database');
+		expect(model.block(line)?.type).toBe('p');
 	});
 });
 

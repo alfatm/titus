@@ -30,7 +30,6 @@ import {
 import type { Page } from '#lib/api/generated';
 import * as m from '#lib/paraglide/messages.js';
 import { pathOf } from '#lib/search/search';
-import type { StatusNames } from '../edit';
 import { opKind } from '../filter';
 import type { Calc, Field, PropertyType, ReadWords, StatusGroup, ViewKind } from '../types';
 import type { RelatedTarget } from './cell-ask';
@@ -194,11 +193,6 @@ const GROUP_WORDS: Readonly<Record<StatusGroup, () => string>> = {
 /** The name of a status's group. */
 export function statusGroupLabel(group: StatusGroup): string {
 	return GROUP_WORDS[group]();
-}
-
-/** The names a new status's three options get, in the member's language (offidia's `statusDefault`). */
-export function statusNames(): StatusNames {
-	return { todo: m.db_status_todo(), doing: m.db_status_doing(), done: m.db_status_done() };
 }
 
 /** What a field is called: its name; the title's word, or the type's, when it has none. */

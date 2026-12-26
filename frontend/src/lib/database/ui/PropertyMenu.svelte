@@ -39,7 +39,8 @@
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { fieldName, statusGroupLabel, statusNames, typeIcon, typeLabel } from './labels';
+	import { fieldName, statusGroupLabel, typeIcon, typeLabel } from './labels';
+	import { statusNames } from './status-names';
 	import OptionEdit from './OptionEdit.svelte';
 	import PrefixField from './PrefixField.svelte';
 	import OptionPill from './OptionPill.svelte';

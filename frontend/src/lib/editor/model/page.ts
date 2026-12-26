@@ -187,7 +187,6 @@ const CONVERTED_FIELDS: readonly string[] = [
 	'width',
 	'align',
 	'page',
-	'set',
 	'wrap',
 	'mview',
 	'toggle',

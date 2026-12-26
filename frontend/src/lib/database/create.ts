@@ -12,7 +12,7 @@ import { STATUS_COLORS } from './edit';
 import type { StatusNames } from './edit';
 import { faultOf } from './rows-api';
 import { STATUS_GROUPS, newId } from './types';
-import { statusNames } from './ui/labels';
+import { statusNames } from './ui/status-names';
 import { faultText } from './ui/fault-text';
 
 /** The kinds a database is made as. */
