@@ -11,6 +11,11 @@
 	folds a heading, makes a row on *New*; the menu key or Shift+F10 opens the row's menu; Alt+↑ ↓ moves the row, said
 	in a live region. A value's links are Tab stops on the focused line alone. Where rows are ticked, a line's checkbox
 	ticks its row (with Shift, the rows between) and so does Shift+Space; the owner keeps the ticks.
+
+	Nested (`sub`, D-064), each row stands under its parent, indented after a toggle (Alt+→ opens, Alt+← folds); a parent
+	the filter hides is drawn dimmed, opened but neither ticked, held nor dragged; *+ New sub-item* stands under an open
+	parent's children. A line dragged onto another's middle goes under it, near its edges beside it; Alt+Shift+→ moves a
+	row under the row above, Alt+Shift+← out to its parent's level.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
@@ -33,6 +38,9 @@
 	import { locateRow } from './row-drop';
 	import type { RowTarget } from './row-drop';
 	import { faultsOf, refusal, rowFields, rowMove, rowStep } from './view-rows';
+	import { mayParent } from '../sub-items';
+	import { keyParent, parentValue } from './sub-rows';
+	import type { SubView } from './sub-rows';
 	import type { MoveScope } from './view-rows';
 
 	interface Props {
@@ -72,6 +80,8 @@
 		ticked?: ReadonlySet<string>;
 		/** A line's tick pressed or Shift+Space; `run`: with Shift, the rows between. */
 		ontick?(row: string, run: boolean): void;
+		/** The rows nested under their parents (D-064); null or absent: flat. */
+		sub?: SubView | null;
 	}
 
 	let {
@@ -95,7 +105,8 @@
 		ongiveup,
 		onhold,
 		ticked = new Set<string>(),
-		ontick
+		ontick,
+		sub = null
 	}: Props = $props();
 
 	let root = $state<HTMLElement | undefined>(undefined);
@@ -107,7 +118,8 @@
 	const titleField = $derived(fieldOf(database, TITLE) as Field);
 	const groupField = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
 	const cache: LineCache = new Map();
-	const lines = $derived(viewLines(rows, groups, folded, { add: !readonly, groupFoot: false, foot: false }, cache));
+	const lines = $derived(viewLines(rows, groups, folded, { add: !readonly, groupFoot: false, foot: false }, cache, sub?.lines));
+	const byId = $derived(new Map(rows.map((row) => [row.id, row])));
 	const keyIndex = $derived(new Map(lines.map((line, i) => [line.key, i])));
 
 	// ---- The one Tab stop ------------------------------------------------------------------------------------------
@@ -151,7 +163,7 @@
 
 	/** Focus the line of `row`, drawing it and scrolling to it; false when it is not in this list. */
 	export function focusRow(row: string): boolean {
-		const index = lines.findIndex((l) => l.kind === 'row' && l.row.id === row);
+		const index = lines.findIndex((l) => l.kind === 'row' && l.row.id === row && l.sub?.dimmed !== true);
 		if (index < 0) return false;
 		focusLine(index);
 		lineEl(lines[index].key)?.scrollIntoView({ block: 'nearest' });
@@ -162,7 +174,8 @@
 
 	const holdRow = $derived.by(() => {
 		const line = inside ? lines[at] : undefined;
-		return line?.kind === 'row' ? line.row.id : null;
+		// a parent drawn dimmed for its sub-item is not held: the filter would keep it shown
+		return line?.kind === 'row' && line.sub?.dimmed !== true ? line.row.id : null;
 	});
 	let held: string | null = null;
 	$effect(() => {
@@ -190,7 +203,7 @@
 		if (p === null) return;
 		let found: number | undefined;
 		if (p.group === undefined) {
-			const i = lines.findIndex((l) => l.kind === 'row' && l.row.id === p.row);
+			const i = lines.findIndex((l) => l.kind === 'row' && l.row.id === p.row && l.sub?.dimmed !== true);
 			found = i < 0 ? undefined : i;
 		} else {
 			const key = p.group === null ? `r:${p.row}` : `g:${p.group}:r:${p.row}`;
@@ -202,9 +215,9 @@
 		void tick().then(() => focusLine(index));
 	});
 
-	function add(group: Group | null): void {
+	function add(group: Group | null, parent?: string): void {
 		if (readonly) return;
-		const id = onadd(group);
+		const id = parent !== undefined && sub !== null ? sub.add(parent, group) : onadd(group);
 		if (id !== null) pending = { row: id };
 	}
 
@@ -218,7 +231,7 @@
 
 	const moveScope = $derived<MoveScope>({ rows, groups, field: groupField, sorted });
 	/** Lines are dragged: not in the trash, nor where a sort stands and nothing is grouped. */
-	const movable = $derived(!readonly && (groups.length > 0 || !sorted));
+	const movable = $derived(!readonly && (groups.length > 0 || !sorted || sub !== null));
 	/** The row being dragged and its group, once the drag has begun. */
 	let dragging = $state<{ row: Row; from: string | null } | null>(null);
 	/** What ends the drag under way. */
@@ -230,12 +243,22 @@
 		return groupField !== undefined && (to === from || movedValue(groupField, row, from ?? '', to) !== undefined);
 	}
 
-	/** Hand the owner what moving `row` from `from` to `to` at `index` writes; answers what came of it. */
-	function moveRow(row: Row, from: string | null, to: string | null, index: number | null): 'moved' | 'refused' | null {
+	/** Hand the owner what moving `row` from `from` to `to` at `index` writes, nested under `parent` (null: the top level;
+	 * absent: as it is) with the group's value in one step; answers what came of it. */
+	function moveRow(row: Row, from: string | null, to: string | null, index: number | null, parent?: string | null): 'moved' | 'refused' | null {
 		const move = rowMove(moveScope, row, from, to, index);
-		if (move === null || move === 'refused') return move;
-		if (move.value !== undefined && groupField !== undefined) onset([{ row: row.id, field: groupField, value: move.value }]);
-		if (move.after !== undefined) onplace(row.id, move.after);
+		if (move === 'refused') return move;
+		const cells: Array<{ row: string; field: Field; value: Value | null }> = [];
+		if (move !== null && move.value !== undefined && groupField !== undefined) cells.push({ row: row.id, field: groupField, value: move.value });
+		const reparent = sub !== null && parent !== undefined && (sub.tree.parent.get(row.id) ?? null) !== parent;
+		if (reparent && sub !== null && parent !== undefined) {
+			if (parent !== null && !mayParent(sub.tree, row.id, parent)) return 'refused';
+			cells.push({ row: row.id, field: sub.field, value: parentValue(parent) });
+		}
+		if (cells.length === 0 && move?.after === undefined) return null;
+		if (cells.length > 0) onset(cells);
+		if (move?.after !== undefined) onplace(row.id, move.after);
+		if (reparent && parent !== null && parent !== undefined) sub?.toggle(parent, true);
 		return 'moved';
 	}
 
@@ -244,7 +267,7 @@
 		const el = root;
 		const b = body;
 		if (event.target instanceof Element && event.target.closest('input') !== null) return;
-		if (!movable || el === undefined || b === undefined) return;
+		if (!movable || line.sub?.dimmed === true || el === undefined || b === undefined) return;
 		endDrag?.();
 		const item = event.currentTarget as HTMLElement;
 		const { row, group: from } = line;
@@ -253,10 +276,10 @@
 			scroller: win.scroller,
 			locate: (_x, y) => {
 				if (dragging === null) dragging = { row, from };
-				return locateRow({ body: b, clip: el, inset: 0, lines, keyIndex, rows, groups, sorted, takes: (to) => takes(row, from, to) }, row, y);
+				return locateRow({ body: b, clip: el, inset: 0, lines, keyIndex, rows, groups, sorted, takes: (to) => takes(row, from, to), tree: sub?.tree }, row, y);
 			},
 			drop: (target) => {
-				if (target !== null) moveRow(row, from, target.group, target.index);
+				if (target !== null) moveRow(row, from, target.group, target.index, target.parent);
 			},
 			click: () => onopen(row.id)
 		});
@@ -273,7 +296,8 @@
 	/** A click on row line `line`: it opens where nothing drags it (a drag's own press opens it otherwise), and by a
 	 * screen reader's own click, which no pointer made (`detail` 0); a value's link and a button answer their own. */
 	function lineClick(event: MouseEvent, line: Line & { kind: 'row' }): void {
-		if ((movable && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button, input') !== null)) return;
+		const drags = movable && line.sub?.dimmed !== true;
+		if ((drags && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button, input') !== null)) return;
 		onopen(line.row.id);
 	}
 
@@ -289,6 +313,31 @@
 		if (group === undefined) say(m.db_row_moved_place({ n: (step.index ?? 0) + 1, count: rows.length }));
 		else if (step.to !== line.group) say(m.db_board_moved({ group: groupLabel(group, groupField, words) }));
 		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField, words) }));
+	}
+
+	/** Alt+→ or Alt+← (`right`) on a nested row's line: opens or folds it; with `shift`, moves it under the row above at its
+	 * level or out to its parent's level, the focus with it. */
+	function subKey(line: Line & { kind: 'row' }, index: number, right: boolean, shift: boolean): void {
+		const place = line.sub;
+		if (sub === null || place === undefined || place.dimmed) return;
+		if (!shift) {
+			if (place.children > 0 && place.open !== right) sub.toggle(line.row.id, right);
+			return;
+		}
+		if (readonly) return;
+		const to = keyParent(sub.tree, line.row.id, right ? 'in' : 'out', lines, index);
+		if (to === null) return;
+		onset([{ row: line.row.id, field: sub.field, value: parentValue(to.parent) }]);
+		if (to.parent !== null) sub.toggle(to.parent, true);
+		if (to.after !== undefined && !sorted) onplace(line.row.id, to.after);
+		const parent = to.parent;
+		if (parent === null) say(m.db_sub_moved_top());
+		else {
+			const drawn = lines.find((one): one is Line & { kind: 'row' } => one.kind === 'row' && one.row.id === parent);
+			const name = (byId.get(parent) ?? drawn?.row)?.title ?? '';
+			say(m.db_sub_moved_in({ name: name === '' ? words.untitled : name }));
+		}
+		pending = { row: line.row.id, group: line.group };
 	}
 
 	function openRowMenu(row: string, anchor: HTMLElement | { x: number; y: number }): void {
@@ -308,11 +357,16 @@
 		const altGraph = event.getModifierState('AltGraph');
 		if (event.altKey && !altGraph && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
 			event.preventDefault();
-			if (line.kind === 'row' && movable) keyMove(line, event.key === 'ArrowUp' ? -1 : 1);
+			if (line.kind === 'row' && movable && line.sub?.dimmed !== true) keyMove(line, event.key === 'ArrowUp' ? -1 : 1);
+			return;
+		}
+		if (event.altKey && !altGraph && !event.ctrlKey && !event.metaKey && sub !== null && line.kind === 'row' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+			event.preventDefault();
+			subKey(line, index, event.key === 'ArrowRight', event.shiftKey);
 			return;
 		}
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
-		if (line.kind === 'row' && ontick !== undefined && event.shiftKey && event.key === ' ') {
+		if (line.kind === 'row' && line.sub?.dimmed !== true && ontick !== undefined && event.shiftKey && event.key === ' ') {
 			event.preventDefault();
 			ontick(line.row.id, false);
 			return;
@@ -348,7 +402,7 @@
 			case ' ':
 				if (line.kind === 'row' && event.key === 'Enter') onopen(line.row.id);
 				else if (line.kind === 'head') onfold(line.group.key, !line.folded);
-				else if (line.kind === 'add') add(line.group);
+				else if (line.kind === 'add') add(line.group, line.parent);
 				else return;
 				event.preventDefault();
 				return;
@@ -385,7 +439,7 @@
 	<div
 		bind:this={body}
 		class="body"
-		role="grid"
+		role={sub === null ? 'grid' : 'treegrid'}
 		aria-label={label}
 		aria-rowcount={lines.length}
 		aria-colcount={1}
@@ -406,13 +460,14 @@
 				{@const line = item.line}
 				{@const mine = item.key === activeKey}
 				{@const refuses = dragging !== null && line.kind === 'head' && groupField !== undefined && !takes(dragging.row, dragging.from, line.group.key)}
+				{@const subRefuses = dragging !== null && sub !== null && line.kind === 'row' && !mayParent(sub.tree, dragging.row.id, line.row.id)}
 				<div
 					class="ln"
 					role="none"
 					data-chunk={item.chunk}
 					data-key={item.key}
-					data-refuses={refuses ? '' : undefined}
-					title={refuses && groupField !== undefined ? refusal(groupField, 'row') : undefined}
+					data-refuses={refuses || subRefuses ? '' : undefined}
+					title={refuses && groupField !== undefined ? refusal(groupField, 'row') : subRefuses ? m.db_sub_refused() : undefined}
 				>
 					{#if line.kind === 'row'}
 						<ListLine
@@ -428,8 +483,9 @@
 							onmenu={(anchor) => openRowMenu(line.row.id, anchor)}
 							onretry={(prop) => onretry(line.row.id, prop)}
 							ongiveup={(prop) => ongiveup(line.row.id, prop)}
-							ticked={ontick === undefined ? null : ticked.has(line.row.id)}
+							ticked={ontick === undefined || line.sub?.dimmed === true ? null : ticked.has(line.row.id)}
 							ontick={(run) => ontick?.(line.row.id, run)}
+							ontoggle={sub === null ? undefined : (open) => sub?.toggle(line.row.id, open)}
 						/>
 					{:else if line.kind === 'head'}
 						<GroupHead {line} field={groupField} {words} index={item.index + 1} span={1} active={mine} {onfold} gutter={false} />
@@ -438,6 +494,18 @@
 							<div role="gridcell" class="nc" class:empty={line.kind === 'empty'} tabindex={mine ? 0 : -1} data-line={line.key}>
 								{#if line.kind === 'empty'}
 									{total > 0 ? m.db_rows_no_match() : m.db_rows_none()}
+								{:else if line.parent !== undefined}
+									{@const parent = line.parent}
+									{@const named = byId.get(parent)?.title ?? ''}
+									<button
+										type="button"
+										class="add sub-add"
+										tabindex="-1"
+										style:--sd={line.depth ?? 1}
+										aria-label={m.db_sub_new_in({ name: named === '' ? words.untitled : named })}
+										onclick={() => add(line.group, parent)}
+										data-sub-add>+ {m.db_sub_new()}</button
+									>
 								{:else}
 									{@const group = line.group}
 									<button
@@ -561,6 +629,24 @@
 	.add:hover {
 		background: var(--hover);
 		color: var(--muted);
+	}
+
+	/* offidia's `.db-sub-add`: under the children it adds to, at their depth. */
+	.add.sub-add {
+		padding-left: calc(6px + var(--sd, 1) * 18px + 22px);
+		font-size: 13px;
+	}
+
+	/* A line dragged onto another's middle goes under it: that line is marked; one it may not go under, dashed. */
+	.ln:global([data-drop-on]) :global(.li) {
+		background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+	}
+
+	.ln[data-refuses]:global([data-drop-on]) :global(.li) {
+		background: none;
+		outline: 2px dashed var(--line);
+		outline-offset: -2px;
+		cursor: not-allowed;
 	}
 
 	@media print {

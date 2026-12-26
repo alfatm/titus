@@ -3,12 +3,14 @@
 	(dragged, it moves the row; pressed, it opens the row's menu), then a cell a column, the value as `CellValue` reads
 	it, *Open* over the title, a number to the right. A cell whose edit was not stored wears a mark, its words tied to the
 	cell for a screen reader. The cells of a range of cells are marked, its edge drawn round it, and said selected. Where
-	rows are ticked, a checkbox stands before the handle, no cell of the grid: the row itself is said selected.
+	rows are ticked, a checkbox stands before the handle, no cell of the grid: the row itself is said selected. Nested
+	(D-064), the title stands at its depth after a toggle that opens and folds the row's sub-items, the row said at its
+	level and open or not; a parent drawn only for its sub-item is dimmed and says why.
 	Presses and keys are the table's: it listens on the grid, so a row holds no handler of its
 	own but those of its buttons.
 -->
 <script lang="ts">
-	import { TriangleAlert } from '@lucide/svelte';
+	import { ChevronRight, TriangleAlert } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { isComputed } from '../../types';
@@ -34,7 +36,8 @@
 		onopen,
 		onfault,
 		ticked = null,
-		ontick
+		ontick,
+		ontoggle
 	}: {
 		line: Line & { kind: 'row' };
 		columns: readonly TableColumn[];
@@ -62,12 +65,27 @@
 		ticked?: boolean | null;
 		/** Its checkbox pressed; `run`: with Shift. */
 		ontick?: (run: boolean) => void;
+		/** Its sub-items opened or folded, nested. */
+		ontoggle?: (open: boolean) => void;
 	} = $props();
 
 	const row = $derived(line.row);
+	const sub = $derived(line.sub);
 </script>
 
-<div role="row" class="tr row" class:ticked={ticked === true} aria-rowindex={index} aria-selected={ticked === null ? undefined : ticked ? 'true' : 'false'} data-row={row.id}>
+<div
+	role="row"
+	class="tr row"
+	class:ticked={ticked === true}
+	class:ghost={sub?.dimmed === true}
+	aria-rowindex={index}
+	aria-selected={ticked === null ? undefined : ticked ? 'true' : 'false'}
+	aria-level={sub === undefined ? undefined : sub.depth + 1}
+	aria-expanded={sub === undefined || sub.children === 0 ? undefined : sub.open}
+	title={sub?.dimmed === true ? m.db_sub_dimmed() : undefined}
+	data-row={row.id}
+	data-dimmed={sub?.dimmed === true ? '' : undefined}
+>
 	<div class="gut" role="none">
 		{#if ticked !== null}
 			<input
@@ -119,6 +137,23 @@
 			data-prop={c.field.id}
 			style:width={`var(--cw${i})`}
 		>
+			{#if sub !== undefined && c.field.type === 'title'}
+				<span class="ind" style:width={`${sub.depth * 18}px`} aria-hidden="true"></span>
+				{#if sub.children > 0 && !sub.dimmed}
+					<button
+						type="button"
+						class="tg"
+						class:open={sub.open}
+						tabindex="-1"
+						aria-hidden="true"
+						title={sub.open ? m.db_sub_collapse() : m.db_sub_expand({ n: sub.children })}
+						onclick={() => ontoggle?.(!sub.open)}
+						data-sub-toggle><ChevronRight size={14} aria-hidden="true" /></button
+					>
+				{:else}
+					<span class="tg none" aria-hidden="true"></span>
+				{/if}
+			{/if}
 			<CellValue field={c.field} {row} {words} wrap={c.wrap} />
 			{#if c.field.type === 'title'}
 				<button
@@ -145,3 +180,54 @@
 		</div>
 	{/each}
 </div>
+
+<style>
+	/* offidia's `.db-sub-ind`, `.db-sub-tg`, `.sub-ghost`. */
+	.ind {
+		flex: none;
+		height: 1px;
+		margin-right: -6px;
+	}
+
+	.tg {
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		margin-right: -4px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--faint);
+		cursor: pointer;
+	}
+
+	.tg :global(svg) {
+		transition: transform 0.12s;
+	}
+
+	.tg.open :global(svg) {
+		transform: rotate(90deg);
+	}
+
+	.tg:hover {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	.tg.none {
+		cursor: default;
+	}
+
+	.ghost > :global(.td) {
+		opacity: 0.5;
+	}
+
+	@media print {
+		.tg.none {
+			display: none;
+		}
+	}
+</style>

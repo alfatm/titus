@@ -6,6 +6,7 @@ import { localDay } from '#lib/editor/date-words';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { TITLE_MAX_CHARS } from '#lib/import/fit';
 import type { DatabaseEdit } from '../edit';
+import type { PickRule } from '../sub-items';
 import { parseValue } from '../values';
 import { PEOPLE_MAX, ROWS_MAX, STATUS_GROUPS, VALUE_OPTIONS_MAX } from '../types';
 import type { Database, Field, Option, Property, ReadWords, RelatedState, Row, Value } from '../types';
@@ -22,6 +23,7 @@ export interface CellAsk {
 	related?: RelatedPick | null; // a relation's rows to pick from; absent or null: none is read here
 	unseen?: number; // the rows the value holds that do not show (in the trash, moved out): kept, and counted
 	row?: string; // the row edited, where files may be uploaded into it; absent for many rows at once
+	rule?: PickRule; // a relation saying the parent or its other side (D-064): rows never offered, one row at most
 }
 
 /** What the picker of a relation is given by the owner, who reads the related databases (D-055). */
@@ -33,6 +35,8 @@ export interface RelatedPick {
 	create(target: string, title: string): string | null;
 	/** The most rows any of `rows` keeps unseen in `field` (in the trash, moved out): what `CellAsk.unseen` says. */
 	unseen(field: Field, rows: readonly string[]): number;
+	/** The rule `field` keeps when it says the parent of `rows` or its other side (D-064): what `CellAsk.rule` says. */
+	rule?(field: Field, rows: readonly string[]): PickRule | undefined;
 }
 
 /** A database a relation may name: its page, title, icon, and the titles of the pages above it. */
