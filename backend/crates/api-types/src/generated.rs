@@ -1625,6 +1625,9 @@ pub enum ViewKind {
     /// Each row a bar over a scale of time, from its date to its end (D-063).
     #[serde(rename = "timeline")]
     Timeline,
+    /// The rows counted or added up by one property, as bars, a line or a ring (D-066); its settings live in the database's document alone.
+    #[serde(rename = "chart")]
+    Chart,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits

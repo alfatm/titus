@@ -17,6 +17,7 @@ import * as Y from 'yjs';
 import { byPos } from '#lib/editor/model/order';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
+import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
@@ -283,6 +284,9 @@ export function readDatabase(doc: Y.Doc): Database {
 			const scale = TIMELINE_SCALES.find((one) => one === map.get('scale'));
 			if (scale !== undefined) view.scale = scale;
 			if (map.get('noSide') === true) view.noSide = true;
+			// a chart's settings (D-066): each key that fits kept, read against the properties by `chartOf`
+			const chart = map.get('chart');
+			if (chart instanceof Y.Map) view.chart = readChart(chart.toJSON());
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
 			const sub = subOf(map.get('sub'));
@@ -313,11 +317,11 @@ export function viewsOf(database: Database, set?: string): Database {
 	return { ...database, views: [defaultView(defaultViewId(database.viewIds ?? new Set<string>(), set), database.properties, set)] };
 }
 
-/** Call `cb` once after each transaction that changed the database's properties or views, whoever made it. Returns
- * the unsubscribe. */
+/** Call `cb` once after each transaction that changed the database's properties, views or automations (D-069),
+ * whoever made it. Returns the unsubscribe. */
 export function observeDatabase(doc: Y.Doc, cb: () => void): () => void {
 	// a change deep inside a root lists the root among the transaction's changed parents
-	const roots = new Set<unknown>([doc.getMap('props'), doc.getMap('views')]);
+	const roots = new Set<unknown>([doc.getMap('props'), doc.getMap('views'), doc.getMap('automations')]);
 	const onAfter = (tr: Y.Transaction): void => {
 		const touched = [...tr.changedParentTypes.keys()].some((t) => roots.has(t));
 		if (touched) cb();

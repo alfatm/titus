@@ -130,6 +130,30 @@
 	--b-red: #522e2a;
 }
 
+/* The chart's own palette (offidia db-view-chart.css `--ch-*`), in a fixed order checked apart for colour blindness:
+   blue, orange, teal, yellow, pink, green, purple, red; the dark theme's are the same hues a step for a dark ground. */
+:root {
+	--ch-1: #257de0;
+	--ch-2: #f47230;
+	--ch-3: #00b894;
+	--ch-4: #f2a600;
+	--ch-5: #ee7fac;
+	--ch-6: #008a17;
+	--ch-7: #6a4ce2;
+	--ch-8: #ec4647;
+}
+
+:root[data-theme='dark'] {
+	--ch-1: #338ced;
+	--ch-2: #e76624;
+	--ch-3: #00a888;
+	--ch-4: #d28e05;
+	--ch-5: #e24d8b;
+	--ch-6: #0aac23;
+	--ch-7: #9887ef;
+	--ch-8: #eb6263;
+}
+
 /* The materials and motion (offidia motion.css): the easing curves — the springs written as `linear()`
    strings, copied whole — and the glass everything floats on. The dark block holds only what offidia's
    `prefers-color-scheme: dark` block restates; the curves are the same in both appearances. */

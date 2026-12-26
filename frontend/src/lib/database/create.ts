@@ -1,6 +1,6 @@
 // A new database's first shape (D-053), the same wherever one is made: the sidebar's *New database* and the slash
-// menu's rows. As offidia starts one: a table, a list or a gallery with three empty rows, a board with a *Status* to group by and
-// a calendar or a timeline with a *Date* to lay its days by, none with a row: a row with no date shows on no day. A table writes no view: the table shown while no view stands is that table, and a database whose first view
+// menu's rows. As offidia starts one: a table, a list or a gallery with three empty rows, a board with a *Status* to group by, a
+// chart with a *Status* to count its rows by (D-066) and a calendar or a timeline with a *Date* to lay its days by, none with a row: a row with no date shows on no day. A table writes no view: the table shown while no view stands is that table, and a database whose first view
 // was written by its maker would differ from one made in the sidebar for nothing.
 
 import { api } from '#lib/api';
@@ -47,7 +47,7 @@ export function firstShape(kind: NewDatabaseKind, names: StatusNames): FirstShap
 	});
 	return {
 		properties: [{ id: status, name: m.db_type_status(), type: 'status', options }],
-		views: [{ id: newId(), name: '', kind, group: status }],
+		views: [kind === 'chart' ? { id: newId(), name: '', kind } : { id: newId(), name: '', kind, group: status }],
 		rows: 0
 	};
 }

@@ -45,7 +45,17 @@ fn workspace() -> erris::Result<Demo> {
               "timeline": { "unit": "quarter", "end": "until", "table": false, "cols": ["cost", "btn", "title"] } },
             { "id": "v4", "name": "", "type": "timeline", "date": "when",
               "timeline": { "unit": "month", "end": "when" } },
-            { "id": "v5", "name": "", "type": "chart" }
+            { "id": "v5", "name": "", "type": "chart" },
+            { "id": "v6", "name": "", "type": "chart",
+              "chart": { "kind": "donut", "x": "st", "xUnit": "month", "byGroup": true, "y": "cost", "agg": "avg",
+                         "group": "tags", "sort": "value_desc", "omitEmpty": true, "legend": false, "values": true,
+                         "grid": false, "palette": "chart", "height": "large" } },
+            { "id": "v7", "name": "", "type": "chart",
+              "chart": { "kind": "bar", "x": "when", "xUnit": "week", "y": "count", "agg": "sum", "group": "when",
+                         "sort": "default", "palette": "auto", "height": "medium", "legend": true } },
+            { "id": "v8", "name": "", "type": "chart",
+              "chart": { "kind": "pie", "x": "btn", "y": "gone", "group": "tags" } },
+            { "id": "v9", "name": "", "type": "form" }
         ],
         "automations": [{}],
         "subitems": { "parent": "up" }
@@ -188,19 +198,18 @@ fn every_property_is_written_under_titus_names() -> erris::Result<()> {
 
 /// A view's settings as the web client reads them, its columns with what is set on them; a view kept by a page's block
 /// after the database's own, under its place; a timeline with its scale, its end, its table at the left and the columns
-/// there; a kind Titus does not draw not written, and counted with the rest.
+/// there; a chart with its map of settings; a kind Titus does not draw not written, and counted with the rest.
 ///
 /// Mutations this catches: a condition's operator left under `op`; a group read as `and`; an ascending sort written
 /// with `desc`; a column of a property not written; a placed view without its `set`; a timeline left out, its month
 /// written as a key, its end kept when it is its date or no date property, its table at the left kept when dropped, a
-/// column put there for the title or a property Titus has none for; the chart written, which would read as a table; a
-/// kind left out uncounted.
+/// column put there for the title or a property Titus has none for; a chart left out; a kind left out uncounted.
 #[test]
 fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let views: Vec<&str> = tasks.views.iter().map(|view| view.id.as_str()).collect();
-    be::eq!(views.as_slice(), ["v1", "v2", "v4", "v3"], "the table, the timelines, and the block's board")?;
+    be::eq!(views.as_slice(), ["v1", "v2", "v4", "v5", "v6", "v7", "v8", "v3"], "the timelines and charts, the board")?;
     let filter = json!({ "op": "and", "items": [
         { "prop": "st", "is": "is_not", "value": "o1" },
         { "op": "or", "items": [{ "prop": "tags", "is": "has", "value": "t1" }] }
@@ -243,8 +252,49 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
 
     let left = database::left_out(page(&demo, "tasks")?, &Book::read(&demo)?);
     let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
-    let counted = [("automation", 1), ("button property", 1), ("chart view", 1), ("sub-items", 1)];
+    let counted = [("automation", 1), ("button property", 1), ("form view", 1), ("sub-items", 1)];
     be::eq!(left.as_slice(), counted, "what is left out is counted")?;
+    Ok(())
+}
+
+/// A chart's settings in a map of their own, as the web client makes it with the view: offidia's words under ours, each
+/// only when it is not the default, a property only when it stands, the series neither the axis nor on a donut.
+///
+/// Mutations this catches: the settings written as the view's own fields or as one JSON value (the client reads a map,
+/// and two members' settings would not merge); no map for a chart without settings; a default written
+/// (`month`, `count`, `sum`, `default`, `auto`, `medium`, a shown legend); `legend: false` not turned into
+/// `noLegend`; `group` not written as `series`, or kept on a donut or when it is the axis; a kind no chart draws, a
+/// button or a property gone written.
+#[test]
+fn a_chart_is_written_with_its_settings() -> erris::Result<()> {
+    let demo = workspace()?;
+    let tasks = database(&demo, "tasks", &made(&demo))?;
+    let chart = |id: &str| -> erris::Result<BTreeMap<&'static str, Any>> {
+        let view = be::some!(tasks.views.iter().find(|view| view.id == id), "the chart `{id}` stands")?;
+        be::eq!(view.under.len(), 0, "no columns")?;
+        be::eq!(view.maps.len(), 1, "one map of settings")?;
+        let (key, fields) = be::some!(view.maps.first(), "the settings")?;
+        be::eq!(*key, "chart", "under `chart`")?;
+        Ok(fields.iter().map(|(key, value)| (*key, value.clone())).collect())
+    };
+    be::eq!(fields(&tasks.views, "v5")?, wanted(&[("name", json!("")), ("kind", json!("chart"))]), "a chart")?;
+    be::eq!(chart("v5")?, wanted(&[]), "with an empty map")?;
+    let donut = [
+        ("kind", json!("donut")),
+        ("x", json!("st")),
+        ("byGroup", json!(true)),
+        ("y", json!("cost")),
+        ("agg", json!("avg")),
+        ("sort", json!("value_desc")),
+        ("omitEmpty", json!(true)),
+        ("noLegend", json!(true)),
+        ("noGrid", json!(true)),
+        ("palette", json!("chart")),
+        ("height", json!("large")),
+    ];
+    be::eq!(chart("v6")?, wanted(&donut), "a donut's settings, split by nothing")?;
+    be::eq!(chart("v7")?, wanted(&[("x", json!("when")), ("unit", json!("week"))]), "defaults left out")?;
+    be::eq!(chart("v8")?, wanted(&[("series", json!("tags"))]), "a kind, a button and a property gone left out")?;
     Ok(())
 }
 

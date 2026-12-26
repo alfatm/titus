@@ -8,6 +8,7 @@ import {
 	AtSign,
 	Calendar,
 	CalendarDays,
+	ChartColumn,
 	ChartGantt,
 	CircleChevronDown,
 	CircleDotDashed,
@@ -111,7 +112,8 @@ const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	list: m.db_kind_list,
 	calendar: m.db_kind_calendar,
 	gallery: m.db_kind_gallery,
-	timeline: m.db_kind_timeline
+	timeline: m.db_kind_timeline,
+	chart: m.db_kind_chart
 };
 
 /** offidia's icons of the views (`VIEW_TYPES`). */
@@ -121,7 +123,8 @@ const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = {
 	list: List,
 	calendar: CalendarDays,
 	gallery: LayoutGrid,
-	timeline: ChartGantt
+	timeline: ChartGantt,
+	chart: ChartColumn
 };
 
 /** The name of a kind of view: what a view with no name of its own shows. */

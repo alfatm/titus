@@ -168,6 +168,33 @@ pub struct ViewIn {
     /// A timeline's own settings; offidia writes `null` for none.
     #[serde(default)]
     pub timeline: Option<TimelineIn>,
+    /// A chart's own settings.
+    #[serde(default)]
+    pub chart: Option<ChartIn>,
+}
+
+/// A chart's settings, each absent for offidia's default: its kind (bar), the property it counts by (`x`) and a date's
+/// unit (`xUnit`, month), whether a status counts by its group (`byGroup`), the number it works out (`y`, `count`) and
+/// how (`agg`, sum), the property splitting it (`group`), the order (`sort`, `default`), whether rows without a value
+/// count (`omitEmpty`), whether the legend, the values and the grid show (each absent: shown), the palette (`auto`) and
+/// the height (medium).
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChartIn {
+    pub kind: Option<String>,
+    pub x: Option<String>,
+    pub x_unit: Option<String>,
+    pub by_group: Option<bool>,
+    pub y: Option<String>,
+    pub agg: Option<String>,
+    pub group: Option<String>,
+    pub sort: Option<String>,
+    pub omit_empty: Option<bool>,
+    pub legend: Option<bool>,
+    pub values: Option<bool>,
+    pub grid: Option<bool>,
+    pub palette: Option<String>,
+    pub height: Option<String>,
 }
 
 /// A timeline's settings: its scale (`unit`, absent: month), a second date property its bars end on (`end`), whether

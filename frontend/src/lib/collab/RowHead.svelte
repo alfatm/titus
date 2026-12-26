@@ -11,6 +11,10 @@
 	no value. In the trash (`readonly`) nothing is written, and a database that does not answer draws nothing and says
 	nothing. On a row template (`template`, D-060) the same values are kept and edited, save what no template holds: the
 	other side of a relation, which holds nothing, and the *ID*, which a row gets as it comes to stand.
+
+	A value written here sets the database's automations off (D-069): what they write goes into the row's document in the
+	same transaction, one step of the page's Ctrl+Z with the value; a sub-item added here is made with what they set. A
+	template, which is no row, sets none off.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '#lib/database/file-uploads.svelte';
@@ -71,8 +75,12 @@
 
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
+	import { addedValues, readAutomations, withAutomations } from '#lib/database/automations';
+	import type { Acting } from '#lib/database/automations';
+	import { todayOf } from '#lib/database/calendar';
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
+	import { useMember } from '#lib/session/session.svelte';
 	import { FormulaClock, clockOf } from '#lib/database/formula/clock.svelte';
 	import { formulasOf } from '#lib/database/formula/columns';
 	import type { MirrorFault } from '#lib/database/related';
@@ -201,16 +209,34 @@
 		!readonly && rowDb.live.ready && rowDb.live.look.locked !== true && rowDb.live.status.kind !== 'gone' && rowDb.live.status.kind !== 'refused'
 	);
 
-	/** A value written into the row's document, one step of the page's undo; a refused or unchanged one makes none. The
-	 * other side of a relation writes into the rows that hold it instead, nothing of this page: no step of its undo, a
-	 * toast says what changed, with *Undo*. */
+	// ---- Automations (D-069) ----
+
+	/** The database's automations, read against its properties as its document holds them. */
+	const automations = $derived(readAutomations(rowDb.live.doc, rowDb.database));
+	const member = useMember();
+	/** Who acts here and on which day: what *Whoever acted* and *Today* write. */
+	function acted(): Acting {
+		return { actor: member.member?.id ?? '', today: todayOf(new Date()) };
+	}
+
+	/** A value written into the row's document, one step of the page's undo, with what the automations write after it
+	 * (none on a template); a refused or unchanged one makes none. The other side of a relation writes into the rows that
+	 * hold it instead, nothing of this page: no step of its undo, a toast says what changed, with *Undo*. */
 	function onset(field: Field, value: Value | null): boolean {
 		if (field.type === 'relation' && field.mirror !== undefined) return readonly ? false : setMirror(field, value);
 		const undo = live.undo;
 		if (readonly || locked || undo === null) return false;
+		const held = readRowValues(doc);
+		const cell = { row: live.id, field, value };
+		const step = template ? [cell] : withAutomations(automations, rowDb.database, [cell], (_row, prop) => held.get(prop), acted());
+		const known = (target: string, id: string): ReturnType<typeof related.row> => related.row(target, id);
 		let written = false;
 		undo.structural(null, () => {
-			written = writeRowValue(doc, field, value, LOCAL, (target, id) => related.row(target, id));
+			// the member's own value first: refused, nothing of the step is written
+			const [first, ...after] = step;
+			written = writeRowValue(doc, first.field, first.value, LOCAL, known);
+			if (!written) return;
+			for (const one of after) writeRowValue(doc, one.field, one.value, LOCAL, known);
 		});
 		return written;
 	}
@@ -293,7 +319,8 @@
 		const store = related.store(rowDb.id);
 		if (parentField === undefined || store === null || !store.loaded) return;
 		const after = tree.children.get(live.id)?.at(-1) ?? live.id;
-		const made = store.create(after, [{ title: '', icon: null, values: new Map([[parentField.id, { rows: [live.id] }]]) }])[0];
+		const values = addedValues(automations, rowDb.database, new Map([[parentField.id, { rows: [live.id] }]]), acted());
+		const made = store.create(after, [{ title: '', icon: null, values }])[0];
 		if (made !== undefined) opening = made;
 	}
 

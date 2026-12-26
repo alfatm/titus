@@ -266,6 +266,27 @@ describe("a row's page", () => {
 		expect(text(valueEl(v, notes))).toBe(m.db_value_empty());
 	});
 
+	it('writes what an automation sets in the same transaction as the value, one step of Ctrl+Z (D-069)', async () => {
+		// Mutation caught: the automations left out of a value written on a row's page, or their write a transaction (and an
+		// undo step) of its own.
+		const { room: db, notes, edit } = databaseRoom();
+		const done = edit.addProperty({ type: 'checkbox', name: 'Done' }) as string;
+		const auto = edit.addAutomation('Noted', done, { value: { check: true } }) as string;
+		edit.setTrigger(auto, { prop: notes });
+		const row = rowRoom();
+		const v = mountRow();
+		await joinBoth(v, row, db);
+		const rowSocket = socketOf(v, v.id) as FakeSocket;
+		await userEvent.click(valueEl(v, notes) as HTMLElement);
+		await expect.poll(() => field()).not.toBeNull();
+		await userEvent.keyboard('Hi{Enter}');
+		await expect.poll(() => storeAll(rowSocket, row)).toEqual({ [notes]: { text: 'Hi' }, [done]: { check: true } });
+		expect(rowSocket.sent.filter((message) => clientFrame(message).tag === 0x01)).toHaveLength(1);
+
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => storeAll(rowSocket, row)).toEqual({});
+	});
+
 	it("shows a value a peer writes into the row", async () => {
 		// Mutation caught: the values read once as the page opens, deaf to the row's document after.
 		const { room: db, notes } = databaseRoom();
