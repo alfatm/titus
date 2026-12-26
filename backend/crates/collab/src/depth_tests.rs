@@ -3,7 +3,7 @@
 //! hand, byte for byte, where it cannot (a subdocument's options, the legacy JSON content, bytes nested past what yrs
 //! itself can encode without overflowing).
 
-use crate::depth::{NESTING_MAX, Nesting, nesting, too_deep};
+use crate::depth::{NESTING_MAX, Nesting, SHARED_MAX, holds_shared_type, live, nesting, too_deep};
 use crate::room::{Limits, Refusal, Rooms};
 use crate::test_journal::TestJournal;
 use erris::be;
@@ -18,15 +18,18 @@ use yrs::{
     Any,
     Array,
     ArrayPrelim,
+    ArrayRef,
     Doc,
     GetString,
     Map,
     MapPrelim,
+    MapRef,
     ReadTxn,
     StateVector,
     Text,
     TextPrelim,
     Transact,
+    TransactionMut,
     Update,
     WriteTxn,
     Xml,
@@ -404,16 +407,24 @@ fn what_yrs_cannot_read_is_unreadable() -> erris::Result<()> {
         be::eq!(nesting(&update), Nesting::Unreadable, "{what} is unreadable")?;
         be::sure!(!yrs_decodes(&update), "{what} is refused by yrs too")?;
     }
-    // A signed varint past 70 bits: yrs refuses it in a release build, and panics on the shift in a debug one, so only
-    // this side is asked.
-    let mut over_long = vec![1, 125];
-    over_long.extend_from_slice(&[0x80; 11]);
-    over_long.push(0);
-    be::eq!(nesting(&item(8, &over_long)), Nesting::Unreadable, "a signed varint past 70 bits is unreadable")?;
-    let mut longest = vec![1, 125];
-    longest.extend_from_slice(&[0x80; 10]);
-    longest.push(0);
-    be::eq!(nesting(&item(8, &longest)), Nesting::Within, "eleven bytes of signed varint are still read")?;
+    Ok(())
+}
+
+/// A signed varint of eleven bytes is unreadable and one of ten is read: lib0 writes any `i64` in ten, and yrs reads an
+/// eleventh by shifting it 69 bits, a panic in a debug build. Catches the walk taking an eleventh byte (yrs would panic
+/// in `check_update`), and a cap one byte short (a legal integer refused).
+#[test]
+fn a_signed_varint_of_eleven_bytes_is_unreadable_and_one_of_ten_is_read() -> erris::Result<()> {
+    let mut eleven = vec![1, 125];
+    eleven.extend_from_slice(&[0x80; 10]);
+    eleven.push(0);
+    be::eq!(nesting(&item(8, &eleven)), Nesting::Unreadable, "eleven bytes of signed varint are unreadable")?;
+    let mut ten = vec![1, 125];
+    ten.extend_from_slice(&[0x80; 9]);
+    ten.push(0x3f);
+    let longest = item(8, &ten);
+    be::eq!(nesting(&longest), Nesting::Within, "ten bytes of signed varint are read")?;
+    be::sure!(yrs_decodes(&longest), "yrs reads ten bytes too")?;
     Ok(())
 }
 
@@ -476,5 +487,412 @@ async fn room_refuses_deep_update() -> erris::Result<()> {
     be::ok!(applied, "the page's state applies")?;
     let text = reader.get_or_insert_text("t");
     be::eq!(text.get_string(&reader.transact()), "kept, more".to_owned(), "the page holds what was stored")?;
+    Ok(())
+}
+
+/// How each level of a chain of shared types is built.
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Maps,
+    Arrays,
+    /// A map at odd levels, an array at even ones.
+    Mixed,
+}
+
+/// A shared type already in the chain, which the next level goes into.
+enum Holder {
+    Map(MapRef),
+    Array(ArrayRef),
+}
+
+impl Holder {
+    /// Puts a map (or an array, `array`) into this type: under the key `k` of a map, first in an array.
+    fn nest(&self, txn: &mut TransactionMut<'_>, array: bool) -> Holder {
+        match (self, array) {
+            (Holder::Map(map), false) => Holder::Map(map.insert(txn, "k", MapPrelim::default())),
+            (Holder::Map(map), true) => Holder::Array(map.insert(txn, "k", ArrayPrelim::default())),
+            (Holder::Array(list), false) => Holder::Map(list.insert(txn, 0, MapPrelim::default())),
+            (Holder::Array(list), true) => Holder::Array(list.insert(txn, 0, ArrayPrelim::default())),
+        }
+    }
+}
+
+/// Whether level `level` (1 the first under the root) of a chain of `kind` is an array.
+fn is_array(kind: Kind, level: usize) -> bool {
+    match kind {
+        Kind::Maps => false,
+        Kind::Arrays => true,
+        Kind::Mixed => level % 2 == 0,
+    }
+}
+
+/// An update yrs writes, in one transaction, for a chain of `levels` shared types of `kind`, each in the one before,
+/// the first in the root map `root`.
+fn chain_update(levels: usize, kind: Kind) -> Vec<u8> {
+    let doc = Doc::with_client_id(1);
+    let root = doc.get_or_insert_map("root");
+    let mut txn = doc.transact_mut();
+    let mut holder = Holder::Map(root);
+    for level in 1..=levels {
+        holder = holder.nest(&mut txn, is_array(kind, level));
+    }
+    txn.encode_update_v1()
+}
+
+/// A varint as lib0 writes it, onto `bytes`.
+fn varint(bytes: &mut Vec<u8>, mut value: u64) {
+    while value > 0x7f {
+        bytes.push(u8::try_from(value & 0x7f).unwrap_or_default() | 0x80);
+        value >>= 7;
+    }
+    bytes.push(u8::try_from(value).unwrap_or_default());
+}
+
+/// How a hand-built item hangs.
+#[derive(Clone, Copy)]
+enum Hang {
+    /// Under the key `k` of the root map `r`.
+    Root,
+    /// In the sequence of the root text `t`.
+    Text,
+    /// Under the key `k` of the type at this id (client, clock).
+    In(u64, u32),
+    /// Beside the item at this id, its left origin.
+    Left(u64, u32),
+    /// Beside the item at this id, its right origin and no left one.
+    Right(u64, u32),
+}
+
+/// A hand-built item hanging as `hang`, its content `kind` followed by `body`.
+fn hand_item(hang: Hang, kind: u8, body: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    match hang {
+        Hang::Root => bytes.extend_from_slice(&[0b0010_0000 | kind, 1, 1, b'r', 1, b'k']),
+        Hang::Text => bytes.extend_from_slice(&[kind, 1, 1, b't']),
+        Hang::In(client, clock) => {
+            bytes.extend_from_slice(&[0b0010_0000 | kind, 0]);
+            varint(&mut bytes, client);
+            varint(&mut bytes, u64::from(clock));
+            bytes.extend_from_slice(&[1, b'k']);
+        }
+        Hang::Left(client, clock) | Hang::Right(client, clock) => {
+            let flag = if matches!(hang, Hang::Left(..)) { 0b1000_0000 } else { 0b0100_0000 };
+            bytes.push(flag | kind);
+            varint(&mut bytes, client);
+            varint(&mut bytes, u64::from(clock));
+        }
+    }
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+/// A hand-built map hanging as `hang`.
+fn hand_map(hang: Hang) -> Vec<u8> {
+    hand_item(hang, 7, &[1])
+}
+
+/// The blocks of one client, the first at `clock`.
+fn listing(client: u64, clock: u32, blocks: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    varint(&mut bytes, u64::try_from(blocks.len()).unwrap_or_default());
+    varint(&mut bytes, client);
+    varint(&mut bytes, u64::from(clock));
+    for block in blocks {
+        bytes.extend_from_slice(block);
+    }
+    bytes
+}
+
+/// An update of `listings`, in this order, and an empty delete set.
+fn hand_update(listings: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    varint(&mut bytes, u64::try_from(listings.len()).unwrap_or_default());
+    for listing in listings {
+        bytes.extend_from_slice(listing);
+    }
+    bytes.push(0);
+    bytes
+}
+
+/// `levels` maps by `client` from clock `from`, the first hanging as `first`, each next in the one before.
+fn hand_chain(client: u64, from: u32, first: Hang, levels: u32) -> Vec<Vec<u8>> {
+    (0..levels)
+        .map(|level| {
+            match level.checked_sub(1) {
+                None => hand_map(first),
+                Some(before) => hand_map(Hang::In(client, from.saturating_add(before))),
+            }
+        })
+        .collect()
+}
+
+/// Whether yrs takes the update into an empty document whole, nothing left pending.
+fn yrs_applies(update: &[u8]) -> bool {
+    let doc = Doc::new();
+    let decoded = Update::decode_v1(update);
+    let std::result::Result::Ok(decoded) = decoded else {
+        return false;
+    };
+    let mut txn = doc.transact_mut();
+    let applied = txn.apply_update(decoded);
+    applied.is_ok() && !txn.has_missing_updates()
+}
+
+/// 64 shared types in one another in one update are taken and 65 refused, for maps, for arrays and for both mixed,
+/// as yrs writes them. Catches the shared types not counted, the limit off by one either way, and a level counted
+/// per kind of type.
+#[test]
+fn shared_types_nest_sixty_four_levels_in_one_update_and_no_more() -> erris::Result<()> {
+    for kind in [Kind::Maps, Kind::Arrays, Kind::Mixed] {
+        let within = chain_update(SHARED_MAX, kind);
+        let past = chain_update(SHARED_MAX + 1, kind);
+        be::sure!(yrs_applies(&within) && yrs_applies(&past), "yrs takes both chains of {kind:?}")?;
+        be::eq!(nesting(&within), Nesting::Within, "64 levels of {kind:?} are taken")?;
+        be::eq!(nesting(&past), Nesting::TooDeep, "65 levels of {kind:?} are refused")?;
+        be::sure!(holds_shared_type(&within), "a chain holds a shared type")?;
+    }
+    Ok(())
+}
+
+/// A chain whose deeper half is listed first, by another client, so that children come before their parents in the
+/// bytes: 64 levels taken, 65 refused. Catches a count that follows the order of the bytes, or reads a parent not yet
+/// seen as outside the update.
+#[test]
+fn children_listed_before_their_parents_are_counted() -> erris::Result<()> {
+    for levels in [64_u32, 65] {
+        let upper = hand_chain(2, 0, Hang::Root, 32);
+        let lower = hand_chain(1, 0, Hang::In(2, 31), levels - 32);
+        let update = hand_update(&[listing(1, 0, &lower), listing(2, 0, &upper)]);
+        be::sure!(yrs_applies(&update), "yrs takes the chain of {levels}")?;
+        let expected = if levels == 64 { Nesting::Within } else { Nesting::TooDeep };
+        be::eq!(nesting(&update), expected, "a chain of {levels} listed children first")?;
+    }
+    Ok(())
+}
+
+/// A level placed by its left origin alone, and one placed by its right origin alone, stands where that origin stands:
+/// a chain of 65 through either is refused, of 64 taken. Catches an item with an origin read as outside the update
+/// (the chain would count from it again), and the right origin ignored.
+#[test]
+fn an_item_stands_where_its_origin_stands() -> erris::Result<()> {
+    for levels in [64_u32, 65] {
+        for left in [true, false] {
+            // Levels 1–10 by parent (clocks 0–9), a plain value under the key of level 10 (clock 10), level 11 beside
+            // it by an origin (clock 11), then the rest by parent from it.
+            let mut blocks = hand_chain(1, 0, Hang::Root, 10);
+            blocks.push(hand_item(Hang::In(1, 9), 8, &[1, 126]));
+            blocks.push(hand_map(if left { Hang::Left(1, 10) } else { Hang::Right(1, 10) }));
+            blocks.extend(hand_chain(1, 12, Hang::In(1, 11), levels - 11));
+            let update = hand_update(&[listing(1, 0, &blocks)]);
+            be::sure!(yrs_decodes(&update), "yrs decodes the chain")?;
+            let expected = if levels == 64 { Nesting::Within } else { Nesting::TooDeep };
+            be::eq!(
+                nesting(&update),
+                expected,
+                "{levels} levels through a {} origin",
+                if left { "left" } else { "right" }
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// A text of 100 000 one-character items, each beside the one before, a map embedded after the last and 63 maps in it:
+/// 64 levels, taken. Catches a depth counted over items or origins instead of shared types, and a count that recurses
+/// along the origins.
+#[test]
+fn a_long_text_chained_by_origins_is_one_level() -> erris::Result<()> {
+    let mut blocks: Vec<Vec<u8>> = Vec::with_capacity(100_064);
+    blocks.push(hand_item(Hang::Text, 4, &[1, b'a']));
+    for clock in 0..99_999_u32 {
+        blocks.push(hand_item(Hang::Left(1, clock), 4, &[1, b'a']));
+    }
+    blocks.push(hand_map(Hang::Left(1, 99_999)));
+    blocks.extend(hand_chain(1, 100_001, Hang::In(1, 100_000), 63));
+    let update = hand_update(&[listing(1, 0, &blocks)]);
+    be::sure!(yrs_decodes(&update), "yrs decodes the text")?;
+    be::eq!(nesting(&update), Nesting::Within, "the text and its 64 maps are taken")?;
+    Ok(())
+}
+
+/// A string of two-, three- and four-byte characters (`é€😀`: 9 bytes, 3 characters, 4 UTF-16 units) covers four ids,
+/// so the 65 maps after it are found where their references say: refused. Catches a string's length counted in bytes
+/// or in characters (every reference would land beside the maps, and the chain read shallow).
+#[test]
+fn a_string_covers_as_many_ids_as_its_utf16_units() -> erris::Result<()> {
+    let string = "é€😀";
+    let mut body = vec![u8::try_from(string.len()).unwrap_or_default()];
+    body.extend_from_slice(string.as_bytes());
+    let mut blocks = vec![hand_item(Hang::Text, 4, &body)];
+    blocks.extend(hand_chain(1, 4, Hang::Root, 65));
+    let update = hand_update(&[listing(1, 0, &blocks)]);
+    be::sure!(yrs_applies(&update), "yrs takes the string and the chain")?;
+    be::eq!(nesting(&update), Nesting::TooDeep, "the chain after the string is counted whole")?;
+    Ok(())
+}
+
+/// A chain of 64 under a parent the update does not hold is taken, and of 65 refused: the parent counts as level 0.
+/// Catches a parent outside the update counted as a level, or a chain under it not counted at all.
+#[test]
+fn a_parent_outside_the_update_counts_as_level_zero() -> erris::Result<()> {
+    let within = hand_update(&[listing(1, 0, &hand_chain(1, 0, Hang::In(9, 0), 64))]);
+    let past = hand_update(&[listing(1, 0, &hand_chain(1, 0, Hang::In(9, 0), 65))]);
+    be::sure!(yrs_decodes(&within) && yrs_decodes(&past), "yrs decodes both")?;
+    be::eq!(nesting(&within), Nesting::Within, "64 under an outside parent are taken")?;
+    be::eq!(nesting(&past), Nesting::TooDeep, "65 under an outside parent are refused")?;
+    Ok(())
+}
+
+/// One client listed twice: a chain split across the two listings is counted whole, and an id two items answer (an
+/// overlap) answers with the deeper. Catches a second listing replacing the first, and the shallower of two items
+/// taken for an id.
+#[test]
+fn a_client_listed_twice_is_counted_whole_and_the_deeper_answers() -> erris::Result<()> {
+    let first = hand_chain(1, 0, Hang::Root, 32);
+    let second = hand_chain(1, 32, Hang::In(1, 31), 33);
+    let split = hand_update(&[listing(1, 0, &first), listing(1, 32, &second)]);
+    be::sure!(yrs_decodes(&split), "yrs decodes the split chain")?;
+    be::eq!(nesting(&split), Nesting::TooDeep, "65 levels over two listings are refused")?;
+
+    // Clock 63 is a map at level 64 in the first listing and a map in the root in the second; a map in it is at 65.
+    let deep = hand_chain(1, 0, Hang::Root, 64);
+    let shallow = vec![hand_map(Hang::Root)];
+    let child = vec![hand_map(Hang::In(1, 63))];
+    let overlap = hand_update(&[listing(1, 0, &deep), listing(1, 63, &shallow), listing(2, 0, &child)]);
+    be::sure!(yrs_decodes(&overlap), "yrs decodes the overlap")?;
+    be::eq!(nesting(&overlap), Nesting::TooDeep, "the deeper of the two items answers")?;
+    let reversed = hand_update(&[listing(1, 63, &shallow), listing(1, 0, &deep), listing(2, 0, &child)]);
+    be::eq!(nesting(&reversed), Nesting::TooDeep, "whichever is listed first")?;
+    Ok(())
+}
+
+/// Parents in a cycle, and an item beside itself, are unreadable, at once. Catches a count that loops on a cycle or
+/// overflows the stack on it, or takes it.
+#[test]
+fn a_cycle_of_parents_or_origins_is_unreadable() -> erris::Result<()> {
+    let parents = hand_update(&[listing(1, 0, &[hand_map(Hang::In(1, 1)), hand_map(Hang::In(1, 0))])]);
+    be::eq!(nesting(&parents), Nesting::Unreadable, "two maps each in the other")?;
+    let beside_itself = hand_update(&[listing(1, 0, &[hand_map(Hang::Left(1, 0))])]);
+    be::eq!(nesting(&beside_itself), Nesting::Unreadable, "a map beside itself")?;
+    let across =
+        hand_update(&[listing(1, 0, &[hand_map(Hang::In(2, 0))]), listing(2, 0, &[hand_map(Hang::Right(1, 0))])]);
+    be::eq!(nesting(&across), Nesting::Unreadable, "a cycle across two clients")?;
+    Ok(())
+}
+
+/// A keystroke holds no shared type, a new block does, and bytes that cannot be read count as holding one. Catches
+/// the room walking its document for every edit, or for none.
+#[test]
+fn whether_an_update_holds_a_shared_type() -> erris::Result<()> {
+    let doc = Doc::with_client_id(1);
+    let text = doc.get_or_insert_text("title");
+    let blocks = doc.get_or_insert_map("blocks");
+    let keystroke = {
+        let mut txn = doc.transact_mut();
+        text.push(&mut txn, "a");
+        txn.encode_update_v1()
+    };
+    let block = {
+        let mut txn = doc.transact_mut();
+        blocks.insert(&mut txn, "b1", MapPrelim::default());
+        txn.encode_update_v1()
+    };
+    be::sure!(!holds_shared_type(&keystroke), "a keystroke holds none")?;
+    be::sure!(holds_shared_type(&block), "a new block holds one")?;
+    be::sure!(holds_shared_type(&[1, 1]), "unreadable bytes count as holding one")?;
+    Ok(())
+}
+
+/// Where a room's chain of shared types grows, a level an edit.
+#[derive(Clone, Copy, Debug)]
+enum Grown {
+    Maps,
+    Arrays,
+    /// A map embedded in a text, and maps in it.
+    Embedded,
+    /// Maps under a root no code of the server names.
+    Unnamed,
+}
+
+/// A writer's edit putting the next level of the chain into `holder` (the root when `None`), and that level.
+fn grow(writer: &Doc, grown: Grown, holder: Option<&Holder>) -> (Vec<u8>, Holder) {
+    let root_text = writer.get_or_insert_text("body");
+    let root_map = writer.get_or_insert_map(if matches!(grown, Grown::Unnamed) { "elsewhere" } else { "blocks" });
+    let root_array = writer.get_or_insert_array("list");
+    let mut txn = writer.transact_mut();
+    let next = match (holder, grown) {
+        (Some(holder), Grown::Arrays) => holder.nest(&mut txn, true),
+        (Some(holder), _) => holder.nest(&mut txn, false),
+        (None, Grown::Arrays) => Holder::Array(root_array.insert(&mut txn, 0, ArrayPrelim::default())),
+        (None, Grown::Embedded) => {
+            root_text.push(&mut txn, "before");
+            Holder::Map(root_text.insert_embed(&mut txn, 3, MapPrelim::default()))
+        }
+        (None, Grown::Maps | Grown::Unnamed) => Holder::Map(root_map.insert(&mut txn, "k", MapPrelim::default())),
+    };
+    (txn.encode_update_v1(), next)
+}
+
+/// A chain grown a level an edit is taken to 64; the 65th edit is refused `Malformed`, closes the room, is journalled
+/// nowhere, and the page opens again with the 64 levels; plain typing on that page is still taken. Under maps, arrays,
+/// a text's embed and a root the server never names. Catches the room not walking its document after the apply, a walk
+/// that misses a kind of type or a root, the limit off by one, and a refused edit stored.
+#[tokio::test(start_paused = true)]
+async fn a_room_takes_a_chain_to_sixty_four_levels_and_refuses_the_next() -> erris::Result<()> {
+    for grown in [Grown::Maps, Grown::Arrays, Grown::Embedded, Grown::Unnamed] {
+        let journal = Arc::new(TestJournal::new());
+        let rooms = Rooms::new(Arc::clone(&journal), Limits::default());
+        let page = PageId::generate();
+        let a = rooms.join(page, UserId::generate()).await?;
+        let writer = Doc::with_client_id(21);
+        let mut holder: Option<Holder> = None;
+        for level in 1..=SHARED_MAX {
+            let (edit, next) = grow(&writer, grown, holder.as_ref());
+            let took = a.edit(edit).await;
+            be::sure!(took.is_ok(), "level {level} of {grown:?} is taken")?;
+            holder = Some(next);
+        }
+        let stood = writer.transact().state_vector();
+        let (edit, _) = grow(&writer, grown, holder.as_ref());
+        let refused = a.edit(edit).await.err();
+        be::sure!(matches!(refused, Some(Refusal::Malformed)), "level 65 of {grown:?} is refused Malformed")?;
+        be::eq!(journal.appends(page).len(), SHARED_MAX, "the refused level of {grown:?} is journalled nowhere")?;
+        let closed = a.edit(Vec::new()).await.err();
+        be::sure!(matches!(closed, Some(Refusal::Closed)), "the refusal closed the room")?;
+        drop(a);
+
+        let b = rooms.join(page, UserId::generate()).await?;
+        let synced = b.sync(&StateVector::default().encode_v1()).await;
+        let reply = be::ok!(synced, "the reopened page of {grown:?} syncs")?;
+        be::eq!(reply.state, stood.encode_v1(), "the page of {grown:?} opens with its 64 levels")?;
+
+        let typist = Doc::with_client_id(22);
+        let title = typist.get_or_insert_text("title");
+        let typed = {
+            let mut txn = typist.transact_mut();
+            title.push(&mut txn, "typing");
+            txn.encode_update_v1()
+        };
+        let took = b.edit(typed).await;
+        be::sure!(took.is_ok(), "plain typing on the page of {grown:?} is taken")?;
+    }
+    Ok(())
+}
+
+/// The walk of a document reads 64 levels as within and 65 as too deep, whatever the kind of the types. Catches the
+/// live walk's limit off by one.
+#[test]
+fn the_live_walk_reads_sixty_four_levels_as_within() -> erris::Result<()> {
+    for kind in [Kind::Maps, Kind::Arrays, Kind::Mixed] {
+        for (levels, deep) in [(SHARED_MAX, false), (SHARED_MAX + 1, true)] {
+            let doc = Doc::new();
+            let decoded = Update::decode_v1(&chain_update(levels, kind));
+            let decoded = be::ok!(decoded, "the chain decodes")?;
+            let mut txn = doc.transact_mut();
+            let applied = txn.apply_update(decoded);
+            be::ok!(applied, "the chain applies")?;
+            be::eq!(live::too_deep(&txn), deep, "{levels} levels of {kind:?} in a document")?;
+        }
+    }
     Ok(())
 }
