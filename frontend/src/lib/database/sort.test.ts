@@ -103,3 +103,21 @@ describe('10 000 rows', () => {
 		expect(took).toBeLessThan(1000);
 	});
 });
+
+describe('a relation', () => {
+	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+	const [r1, r2, r3] = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+	const titles = new Map([
+		[r1, 'Beta'],
+		[r2, 'Alpha']
+	]);
+	const w = { ...words(), row: (_t: string, id: string) => (titles.has(id) ? { title: titles.get(id) ?? '', icon: null } : null) };
+	const rdb = database([prop('rl', 'relation', { target: TARGET })]);
+
+	// Mutation: a relation sorted by its ids, by its last title, or by a row in the trash it names first.
+	it('sorts by the first title it shows, no title last', () => {
+		const rows = [row('b', { rl: { rows: [r3, r1, r2] } }), row('a', { rl: { rows: [r2] } }), row('none', { rl: { rows: [r3] } })];
+		expect(ids(applySorts(rows, [{ prop: 'rl' }], rdb, w))).toEqual(['a', 'b', 'none']);
+		expect(ids(applySorts(rows, [{ prop: 'rl', desc: true }], rdb, w))).toEqual(['b', 'a', 'none']);
+	});
+});

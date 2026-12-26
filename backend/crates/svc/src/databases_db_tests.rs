@@ -101,6 +101,10 @@ fn every_kind(member: UserId) -> Vec<Value> {
         json!({ "property_id": "e-options", "options": ["o1", "o-2"] }),
         json!({ "property_id": "f-date", "date": "2026-12-25", "date_end": "2026-12-31T18:00" }),
         json!({ "property_id": "g-people", "people": [member.0] }),
+        json!({
+            "property_id": "h-rows",
+            "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"],
+        }),
     ]
 }
 
@@ -110,8 +114,8 @@ fn every_kind(member: UserId) -> Vec<Value> {
 /// Mutations: the mark not set, a request sent twice making two pages or two first edits, the properties written
 /// outside `props`, the title column's name not taken from the wire or written elsewhere than the client's rename puts
 /// it (a map under `title` in `props`), a value written in a shape the copy cannot read (the row answers without it),
-/// a whole number written as another, a date's end or a member dropped, rows sent twice made twice, values answered
-/// out of their order, the copy of a row made by `createRows` not filed with its first edit.
+/// a whole number written as another, a date's end, a member or a related row dropped, rows sent twice made twice,
+/// values answered out of their order, the copy of a row made by `createRows` not filed with its first edit.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> erris::Result<()> {
@@ -297,7 +301,7 @@ async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::R
 ///
 /// Mutations: an unchanged value written again, an empty text written instead of cleared, any check of a value left
 /// out (two kinds, a control character, an option twice, a day that does not exist, an end with no date, the title's
-/// id, a property twice), a page that is no row written into, the lock unread.
+/// id, a property twice, a related row twice, 501 related rows), a page that is no row written into, the lock unread.
 #[tokio::test]
 #[ignore = "database"]
 async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<()> {
@@ -320,6 +324,7 @@ async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<(
     be::eq!(nothing.get("values"), Some(&json!([])), "a value with no field clears too")?;
     be::eq!(edit_count(pool, row).await?, 2, "and clearing what is not there writes nothing")?;
 
+    let past_rows: Vec<uuid::Uuid> = (0..=model::values::ROWS_MAX).map(|_| uuid::Uuid::new_v4()).collect();
     let bad = [
         (json!([{ "property_id": "p", "text": "a", "number": 1.0 }]), "fields of two kinds"),
         (json!([{ "property_id": "p", "text": "a\u{7}" }]), "a control character"),
@@ -329,6 +334,8 @@ async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<(
         (json!([{ "property_id": "p", "date_end": "2026-02-28" }]), "an end with no date"),
         (json!([{ "property_id": "title", "text": "a" }]), "the title's id"),
         (json!([{ "property_id": "p", "text": "a" }, { "property_id": "p", "text": "b" }]), "a property twice"),
+        (json!([{ "property_id": "p", "rows": [row.0, row.0] }]), "a related row twice"),
+        (json!([{ "property_id": "p", "rows": past_rows }]), "501 related rows"),
     ];
     for (values, what) in bad {
         let code = ann.refused(SET_VALUES, json!({ "id": row.0, "values": values })).await?;
@@ -529,5 +536,119 @@ async fn a_database_hears_of_the_rows_that_come_go_and_move() -> erris::Result<(
 
     ann.ok("/v1/api/pages/page/create", json!({})).await?;
     be::eq!(next_rows(&mut one).await, None, "a page made elsewhere tells it nothing")?;
+    Ok(())
+}
+
+/// The ids of the pages right under `parent`, in their order.
+async fn ids_under(pool: &PgPool, parent: PageId) -> erris::Result<Vec<PageId>> {
+    let held: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM pages WHERE parent_id = $1 ORDER BY position, id")
+        .bind(parent.0)
+        .fetch_all(pool)
+        .await?;
+    erris::Result::Ok(held.into_iter().map(PageId).collect())
+}
+
+/// The string the property `prop` of database `id` holds under `key`, read from its document.
+async fn property_key(ann: &Signed, id: PageId, prop: &str, key: &str) -> erris::Result<Option<String>> {
+    let updates = ann.state.rooms.journal().load(id).await?;
+    let state = collab::state_at(id, &updates)?;
+    let doc = Doc::new();
+    {
+        let decoded = <yrs::Update as yrs::updates::decoder::Decode>::decode_v1(&state).wrap_report("decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("applies")?;
+    }
+    let props = doc.get_or_insert_map("props");
+    let txn = doc.transact();
+    let Some(Out::YMap(property)) = props.get(&txn, prop) else {
+        return Err(erris::report!("database {id} holds no property {prop:?}"));
+    };
+    let held = match property.get(&txn, key) {
+        Some(Out::Any(yrs::Any::String(text))) => Some(text.to_string()),
+        _ => None,
+    };
+    erris::Result::Ok(held)
+}
+
+/// A copy of a page holding two related databases (D-055): a relation to itself, or to the database copied along,
+/// names the copies, in the property's `target` and in the rows' values; a relation to a database left out, and a row
+/// in the trash, which no copy is made of, stay named as they were; the other side keeps the relation it reads.
+///
+/// Mutations: `target` or a value's rows copied as they stood (the copy reads the original's rows), every id
+/// re-pointed though no copy is made of it (a row in the trash, a database outside), `mirror` taken for a page's id.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_copy_names_the_copies_of_the_related_pages_copied_with_it() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-relation-copy").await?;
+    let folder = be::ok!(pages::create(pool, ann.user, None, None).await, "a page holding both")?.id;
+    let tasks = ann.database(Some(folder)).await?;
+    let projects = ann.database(Some(folder)).await?;
+    let outside = ann.database(None).await?;
+    let task_rows = ann.rows(tasks, 2).await?;
+    let (Some(&first), Some(&second)) = (task_rows.first(), task_rows.get(1)) else {
+        return Err(erris::report!("two rows of tasks"));
+    };
+    let trashed = be::some!(ann.rows(tasks, 1).await?.first().copied(), "a row to trash")?;
+    let project = be::some!(ann.rows(projects, 1).await?.first().copied(), "a project")?;
+    let far = be::some!(ann.rows(outside, 1).await?.first().copied(), "a row outside")?;
+
+    // The relations, as the client writes them into the database's document.
+    let doc = Doc::new();
+    let props = doc.get_or_insert_map("props");
+    {
+        let mut txn = doc.transact_mut();
+        let relations =
+            [("self", tasks, None), ("proj", projects, None), ("far", outside, None), ("back", projects, Some("m1"))];
+        for (id, target, mirror) in relations {
+            let property = props.insert(&mut txn, id, yrs::MapPrelim::default());
+            property.insert(&mut txn, "name", id);
+            property.insert(&mut txn, "type", "relation");
+            property.insert(&mut txn, "pos", "a0");
+            property.insert(&mut txn, "target", target.0.to_string());
+            if let Some(mirror) = mirror {
+                property.insert(&mut txn, "mirror", mirror);
+            }
+        }
+    }
+    let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    ann.state.rooms.journal().append(tasks, ann.user, &update, EditMeta::default()).await?;
+    let values = json!([
+        { "property_id": "self", "rows": [second.0, trashed.0] },
+        { "property_id": "proj", "rows": [project.0] },
+        { "property_id": "far", "rows": [far.0] },
+    ]);
+    ann.ok(SET_VALUES, json!({ "id": first.0, "values": values })).await?;
+    be::ok!(pages::trash(pool, trashed, ann.user).await, "a related row goes to the trash")?;
+
+    let copy = ann.ok("/v1/api/pages/page/copy/create", json!({ "id": folder.0 })).await?;
+    let copy = PageId(be::some!(copy.get("id").and_then(Value::as_str).and_then(|id| id.parse().ok()), "its id")?);
+    let originals = ids_under(pool, folder).await?;
+    let copies = ids_under(pool, copy).await?;
+    let copy_of =
+        |original: PageId| originals.iter().position(|id| *id == original).and_then(|at| copies.get(at)).copied();
+    let tasks_copy = be::some!(copy_of(tasks), "tasks copied")?;
+    let projects_copy = be::some!(copy_of(projects), "projects copied")?;
+    let target = |prop: &'static str| property_key(&ann, tasks_copy, prop, "target");
+    be::eq!(target("self").await?, Some(tasks_copy.0.to_string()), "a relation to itself names the copy")?;
+    be::eq!(target("proj").await?, Some(projects_copy.0.to_string()), "one to a database copied along, its copy")?;
+    be::eq!(target("far").await?, Some(outside.0.to_string()), "one to a database left out, that database")?;
+    be::eq!(target("back").await?, Some(projects_copy.0.to_string()), "the other side reads the copy's")?;
+    let mirror = property_key(&ann, tasks_copy, "back", "mirror").await?;
+    be::eq!(mirror, Some("m1".to_owned()), "and keeps the relation it reads")?;
+
+    let rows = ann.ok(ROWS, json!({ "database_id": tasks_copy.0 })).await?;
+    let rows = be::some!(rows.as_array(), "the copy's rows")?;
+    be::eq!(rows.len(), 2, "the row in the trash is not copied")?;
+    let second_copy = be::some!(rows.get(1).and_then(|row| row.get("id")).cloned(), "the second row's copy")?;
+    let project_rows = ann.ok(ROWS, json!({ "database_id": projects_copy.0 })).await?;
+    let project_copy = be::some!(project_rows.get(0).and_then(|row| row.get("id")).cloned(), "the project's copy")?;
+    let want = json!([
+        { "property_id": "far", "rows": [far.0] },
+        { "property_id": "proj", "rows": [project_copy] },
+        { "property_id": "self", "rows": [second_copy, trashed.0] },
+    ]);
+    let first_copy = be::some!(rows.first(), "the first row's copy")?;
+    be::eq!(first_copy.get("values"), Some(&want), "its values name the copies of what was copied: {first_copy}")?;
     Ok(())
 }

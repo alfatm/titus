@@ -1237,7 +1237,8 @@ pub struct PropertyOptionInput {
     pub group: Option<StatusGroup>,
 }
 
-/// The type of a property.
+/// The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
+/// which the browser that makes it has open, and is made there, in the database's document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
 pub enum PropertyType {
     /// A text.
@@ -1330,6 +1331,9 @@ pub struct RowValue {
     /// The members named, by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<Vec<uuid::Uuid>>,
+    /// The rows a relation names, by page id (D-055); whether each still stands is not said here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Vec<uuid::Uuid>>,
 }
 
 /// One value to set: the fields of one kind; none set clears it.
@@ -1358,6 +1362,9 @@ pub struct RowValueInput {
     /// The members named, at most 100, each once; none clears.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<Vec<uuid::Uuid>>,
+    /// The rows a relation names, by page id, at most 500, each once; none clears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<Vec<uuid::Uuid>>,
 }
 
 /// What to set of a row's values.

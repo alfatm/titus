@@ -4,6 +4,7 @@
 
 import type { LucideIcon } from '@lucide/svelte';
 import {
+	ArrowUpRight,
 	AtSign,
 	Calendar,
 	CalendarDays,
@@ -46,7 +47,8 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	created_at: m.db_type_created_at,
 	created_by: m.db_type_created_by,
 	edited_at: m.db_type_edited_at,
-	edited_by: m.db_type_edited_by
+	edited_by: m.db_type_edited_by,
+	relation: m.db_type_relation
 };
 
 /** offidia's icons of the types (`DB_TYPES`). */
@@ -66,7 +68,8 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	created_at: Clock,
 	created_by: User,
 	edited_at: ClockArrowUp,
-	edited_by: UserPen
+	edited_by: UserPen,
+	relation: ArrowUpRight
 };
 
 /** The name of a type, the title's included. */
@@ -212,6 +215,8 @@ export function wordsOf(members: readonly { id: string; name: string }[], now: D
 			return name === undefined || name.trim() === '' ? m.db_member_unknown() : name;
 		},
 		memberNamed: (name) => byName.get(name.trim().toLocaleLowerCase(locale)) ?? undefined,
+		// no related database is read yet: every related row is unknown, so none is shown and none is dropped (D-055)
+		row: () => undefined,
 		now,
 		locale,
 		untitled: m.editor_ph_title()

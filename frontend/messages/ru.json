@@ -1044,6 +1044,7 @@
 	"db_type_created_by": "Создатель",
 	"db_type_edited_at": "Время изменения",
 	"db_type_edited_by": "Кто изменил",
+	"db_type_relation": "Связь",
 	"db_kind_table": "Таблица",
 	"db_kind_board": "Доска",
 	"db_kind_list": "Список",

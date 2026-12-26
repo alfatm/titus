@@ -1,11 +1,12 @@
 // Filters (D-053, D-054): offidia's operators (db-filter-sort.js) for the types of the first wave, conditions joined
 // by `and` or `or` in groups at most three deep, worked out in the browser over the rows it was sent. A condition
 // still waiting for its value counts as none, so an `or` group being written does not let every row through. Dates
-// are wall clocks compared as text; a row's created and edited moments are compared by the reader's day.
+// are wall clocks compared as text; a row's created and edited moments are compared by the reader's day. A relation
+// compares as a multi-select does, by the related row's id (D-055).
 
 import { localDay } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
-import { momentDay, momentOf, rowValue, shown } from './values';
+import { momentDay, momentOf, rowValue, shown, validPageId } from './values';
 import {
 	FILTER_CONDITIONS_MAX,
 	FILTER_DEPTH,
@@ -34,6 +35,7 @@ export function opKind(type: PropertyType | 'title'): OpKind {
 		case 'person':
 		case 'created_by':
 		case 'edited_by':
+		case 'relation':
 			return 'multi';
 		case 'date':
 		case 'created_at':
@@ -99,7 +101,8 @@ export function conditionActive(c: Condition): boolean {
 	return NO_VALUE.has(c.is) || (c.value !== undefined && c.value !== '');
 }
 
-/** Whether `value` may stand in a condition on `field` with `is`: an option of its, a status group, a member. */
+/** Whether `value` may stand in a condition on `field` with `is`: an option of its, a status group, a member, a
+ * page's id for a relation. */
 function valueFits(field: Field, c: Condition): boolean {
 	if (NO_VALUE.has(c.is) || c.value === undefined || c.value === '') return true;
 	const kind = opKind(field.type);
@@ -107,6 +110,7 @@ function valueFits(field: Field, c: Condition): boolean {
 	if (typeof c.value !== 'string') return false;
 	if (field.type === 'status' && STATUS_GROUPS.some((g) => c.value === `g:${g}`)) return true;
 	if (field.type === 'person' || field.type === 'created_by' || field.type === 'edited_by') return true;
+	if (field.type === 'relation') return validPageId(c.value);
 	return field.options.some((o) => o.id === c.value);
 }
 
@@ -257,7 +261,7 @@ function conditionTest(c: Condition, fields: ReadonlyMap<string, Field>, words: 
 			const want = String(c.value);
 			return (row) => {
 				const v = rowValue(field, row);
-				const ids = v === undefined ? [] : 'options' in v ? v.options : 'people' in v ? v.people : [];
+				const ids = v === undefined ? [] : 'options' in v ? v.options : 'people' in v ? v.people : 'rows' in v ? v.rows : [];
 				const has = ids.includes(want);
 				return c.is === 'has_not' ? !has : has;
 			};

@@ -182,3 +182,36 @@ describe('CellChanges', () => {
 		expect(changes.canRedo()).toBe(false);
 	});
 });
+
+describe('a relation', () => {
+	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+	const [r1, r2, r3] = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+	const rdb = database([prop('rl', 'relation', { target: TARGET }), prop('back', 'relation', { target: TARGET, mirror: 'x' })]);
+	const view: View = {
+		id: 'v',
+		name: '',
+		kind: 'table',
+		columns: ['title', 'rl'].map((p) => ({ prop: p, hidden: false, wrap: false })),
+		hideEmpty: false,
+		filter: null,
+		sorts: []
+	};
+
+	// Mutation: a relation written as its ids, or with a row in the trash, or an untitled one as nothing.
+	it('is written by the titles of the rows that stand', () => {
+		const w = { ...words(), row: (_t: string, id: string) => (id === r1 ? { title: 'Alpha', icon: null } : id === r2 ? { title: '', icon: null } : null) };
+		const csv = toCsv([row('a', { rl: { rows: [r1, r3, r2] } }, { title: 'One' })], view, rdb, w);
+		expect(csv.split('\r\n')[1]).toBe('One,"Alpha, Untitled"');
+	});
+
+	// Mutation: a column of the other side of a relation written into (it holds nothing), or a relation's titles read
+	// as some other value; either dropped unsaid.
+	it('is not read back in yet, and its other side never', () => {
+		const out = fromCsv([['Name', 'rl', 'back'], ['One', 'Alpha', 'Beta']], rdb, words());
+		expect(out.rows[0].values.size).toBe(0);
+		expect(out.left).toEqual([
+			{ row: 1, column: 1, text: 'Alpha', why: 'unreadable' },
+			{ row: 1, column: 2, text: 'Beta', why: 'computed' }
+		]);
+	});
+});

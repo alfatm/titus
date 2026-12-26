@@ -42,7 +42,10 @@ export const PageDateFieldSchema = z.enum(['edited', 'created'])
 /** How a search orders the pages it found. */
 export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 'title'])
 
-/** The type of a property. */
+/**
+ * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
+ * which the browser that makes it has open, and is made there, in the database's document.
+ */
 export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by'])
 
 /** The group of a status's option. */
@@ -563,6 +566,8 @@ export const RowValueInputSchema = z.object({
   date_end: z.string().nullish(),
   /** The members named, at most 100, each once; none clears. */
   people: z.array(UUIDSchema).nullish(),
+  /** The rows a relation names, by page id, at most 500, each once; none clears. */
+  rows: z.array(UUIDSchema).nullish(),
 })
 
 /** What to set of a row's values. */

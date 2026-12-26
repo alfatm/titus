@@ -140,3 +140,39 @@ describe('cleanFilter', () => {
 		expect(cleanSorts(raw, null)).toHaveLength(10);
 	});
 });
+
+describe('a relation', () => {
+	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+	const [r1, r2] = ['1', '2'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+	const rel = prop('rl', 'relation', { target: TARGET });
+	const rdb = database([rel]);
+	const one = row('one', { rl: { rows: [r1, r2] } });
+	const two = row('two', { rl: { rows: [r2] } });
+	const none = row('none');
+	const rows = [one, two, none];
+	const only = (c: Condition): string[] => ids(applyFilter(rows, { op: 'and', items: [c] }, rdb, words()));
+
+	// Mutation: a relation compared by its text (titles) instead of the related row's id, `has_not` letting a holder
+	// through, an empty relation not empty.
+	it('filters by the related row, and by being empty', () => {
+		expect(only({ prop: 'rl', is: 'has', value: r1 })).toEqual(['one']);
+		expect(only({ prop: 'rl', is: 'has', value: r2 })).toEqual(['one', 'two']);
+		expect(only({ prop: 'rl', is: 'has_not', value: r1 })).toEqual(['two', 'none']);
+		expect(only({ prop: 'rl', is: 'empty' })).toEqual(['none']);
+		expect(only({ prop: 'rl', is: 'not_empty' })).toEqual(['one', 'two']);
+	});
+
+	// Mutation: a text operator kept on a relation, or a value that is no page's id kept, so a stored filter matches
+	// nothing for a reason the member cannot see.
+	it('keeps only conditions a relation takes', () => {
+		const stored = {
+			op: 'and',
+			items: [
+				{ prop: 'rl', is: 'has', value: r1 },
+				{ prop: 'rl', is: 'contains', value: 'Alpha' },
+				{ prop: 'rl', is: 'has', value: 'Alpha' }
+			]
+		};
+		expect(cleanFilter(stored, fieldMap(rdb))).toEqual({ op: 'and', items: [{ prop: 'rl', is: 'has', value: r1 }] });
+	});
+});

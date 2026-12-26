@@ -248,6 +248,7 @@ fn every_kind() -> erris::Result<Vec<(String, Value)>> {
         Value::Options(vec!["o1".to_owned(), "o-2".to_owned()]),
         Value::Date { date: "2026-12-25".to_owned(), end: Some("2026-12-31T18:00".to_owned()) },
         Value::People(vec![member]),
+        Value::Rows(vec![PageId(uuid::Uuid::parse_str("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")?), PageId::generate()]),
     ];
     Ok(values.into_iter().enumerate().map(|(at, value)| (format!("k{at}"), value)).collect())
 }
@@ -275,6 +276,10 @@ fn as_client_writes(value: &Value) -> Vec<(&'static str, Any)> {
         Value::People(people) => {
             let ids: Vec<String> = people.iter().map(|member| member.0.to_string()).collect();
             vec![("people", strings(&ids))]
+        }
+        Value::Rows(rows) => {
+            let ids: Vec<String> = rows.iter().map(|row| row.0.to_string()).collect();
+            vec![("rows", strings(&ids))]
         }
     }
 }

@@ -16,7 +16,7 @@ import type {
 } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import { rowCalls, valueInput } from '#lib/database/rows-api';
-import type { Property, Value } from '#lib/database/types';
+import type { Property, PropertyType, Value } from '#lib/database/types';
 import type { UploadedAsset } from '#lib/editor/media/upload';
 import * as Y from 'yjs';
 import { pasteTooLarge } from '#lib/editor/paste-blocks';
@@ -241,8 +241,16 @@ const STOPS: Readonly<Record<Fault, NonNullable<ImportOutcome['stop']>>> = {
 	refused: 'refused'
 };
 
+/** A property a database is made with: any but a relation, which names another database and is made in the browser
+ * that has it open (D-055); an import makes none, turning one into text (D-053). */
+type MadeWith = Property & { type: Exclude<PropertyType, 'relation'> };
+
+function madeWith(property: Property): property is MadeWith {
+	return property.type !== 'relation';
+}
+
 /** A property as the server takes it with a new database: its format and options only when it has them. */
-function propertyInput(property: Property): DatabasePropertyInput {
+function propertyInput(property: MadeWith): DatabasePropertyInput {
 	const input: DatabasePropertyInput = { id: property.id, name: property.name, type: property.type };
 	if (property.format !== undefined) input.format = property.format;
 	if (property.options.length > 0) {
@@ -480,7 +488,7 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 			const input = { id, parent_id: parentId, after_id: afterId, title: resolved.title, icon: resolved.icon };
 			const database = page.database;
 			if (database === undefined) await makePage(deps, { ...input, tags: resolved.tags, blocks: first });
-			else await tried(deps, () => deps.createDatabase({ ...input, title_name: database.titleName, properties: database.properties.map(propertyInput), views: [] }));
+			else await tried(deps, () => deps.createDatabase({ ...input, title_name: database.titleName, properties: database.properties.filter(madeWith).map(propertyInput), views: [] }));
 		} catch (error) {
 			const fault = lastFaultOf(error);
 			if (fault === 'network' || fault === 'signed_out' || (fault === 'gone' && atTop)) {

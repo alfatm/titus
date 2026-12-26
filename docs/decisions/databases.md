@@ -174,7 +174,7 @@ and is worked out from them.
 | A related row in the trash, or moved out | not shown, and kept in the value: it shows again when it is back |
 | The relation deleted | its other side says there is nothing to read; *Undo* brings both back as they were |
 | The other side deleted | the relation stands, one-way |
-| A copy of the database | names the same related rows; a relation to itself, or between two databases copied together, names the copies |
+| A copy of the database, or of a row | names the same related rows; a relation to itself, or between two databases copied together, names the copies; a row copied alone stays related to all it was, itself included |
 | Restoring a version of a row | brings back what that row held; the other side follows of itself |
 | Names, the picker, filters, sorts and rollups over a relation | worked out in the browser from the related database's rows, read whole as that database is |
 
