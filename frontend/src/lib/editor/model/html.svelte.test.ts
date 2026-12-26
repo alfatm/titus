@@ -226,6 +226,13 @@ describe('the page as HTML', () => {
 		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe('<p><a href="#p/sub-1">Untitled</a></p>');
 	});
 
+	it('links a database shown in the page to its page under its title, for now', () => {
+		// Catches: a database block exported as the empty `<p></p>` a block of no known type writes, so the export loses
+		// it; the title unescaped.
+		const blocks: BlockView[] = [{ id: 'd', type: 'database', pos: 'a', indent: 0, page: 'db-1', set: 'SETaaaaaaaaa' }];
+		expect(blocksToHtml(blocks, 'Untitled', (id) => (id === 'db-1' ? 'Tasks <b>' : null))).toBe('<p><a href="#p/db-1">Tasks &lt;b&gt;</a></p>');
+	});
+
 	it('writes a table of contents as one `<p>` per heading, four `&nbsp;` in per level, the text escaped', () => {
 		// Catches: the indent read from the depth instead of the level, or missing; the heading's text written raw
 		// (`<b>` typed as text would become markup); an empty `<p>` for a toc with no heading.

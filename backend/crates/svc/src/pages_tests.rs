@@ -197,6 +197,7 @@ fn table_block(grid: PageTableInput) -> PageBlockInput {
         toggle: None,
         wrap: None,
         mview: None,
+        set: None,
         lang: None,
         icon: None,
         color: None,
@@ -519,5 +520,32 @@ fn a_database_block_converts_with_its_database_and_needs_one() -> erris::Result<
     let refusal = be::some!(refused.err(), "a database block naming no database is refused")?;
     be::contains!(&refusal, "block 2", "naming its place")?;
     be::ok!(one_block(plain_block("page")), "a sub-page block is admitted as before")?;
+    Ok(())
+}
+
+/// A database block's place among its database's views (D-056) reaches the room under the editor's name as sent; one
+/// that is no id's shape, or on another type, is refused with the block's place; absent, no field is written.
+///
+/// Mutation this catches: `set` not passed on (a block moved to another page shows the database's own views instead of
+/// its own); the shape left unchecked (a peer's `a b` stored); a `set` admitted on a paragraph; an absent one written.
+#[test]
+fn a_database_blocks_place_is_kept_and_a_wrong_one_refused() -> erris::Result<()> {
+    let database = Some(uuid::Uuid::from_u128(0xdb));
+    let set = "Ab3_-xYz09Qw";
+    let block = one_block(PageBlockInput { page: database, set: Some(set.to_owned()), ..plain_block("database") })?;
+    let field = block.fields.iter().find(|(key, _)| key == "set").map(|(_, value)| value.clone());
+    be::eq!(field, Some(collab::Field::Text(set.to_owned())), "the place is kept")?;
+    let plain = one_block(PageBlockInput { page: database, ..plain_block("database") })?;
+    be::sure!(!plain.fields.iter().any(|(key, _)| key == "set"), "an absent place writes no field")?;
+    be::ok!(one_block(PageBlockInput { page: database, set: Some("a".repeat(64)), ..plain_block("database") }), "64")?;
+    for wrong in [String::new(), "a b".to_owned(), "a".repeat(65), "é".to_owned()] {
+        let refused = blocks_of(&[
+            plain_block("p"),
+            PageBlockInput { page: database, set: Some(wrong.clone()), ..plain_block("database") },
+        ]);
+        be::contains!(&be::err!(refused, "`{wrong}` is refused")?, "block 2", "the refusal names the block's place")?;
+    }
+    let on_text = blocks_of(&[PageBlockInput { set: Some(set.to_owned()), ..plain_block("p") }]);
+    be::contains!(&be::err!(on_text, "a place on a paragraph is refused")?, "block 1", "naming it")?;
     Ok(())
 }

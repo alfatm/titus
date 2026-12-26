@@ -6,7 +6,7 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055).
+database. The second wave is being built (D-053, D-055, D-056, D-057).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -203,3 +203,94 @@ stays in the task's history (D-052).
 - Both rows written, as offidia and Notion have it: needs a transaction over documents of any number of open pages, and
   every restore, copy and lock has to know of the pair.
 - A table of pairs in PostgreSQL alone: no history and no restore, a second truth beside the documents (D-052).
+
+## D-056. A database shown in another page keeps every view in the database's document (2026-12-26)
+
+**Problem:** a database shown inside a page (D-052) is read there as a team reads it on its own page, but often with a
+view of its own: *Tasks* on a project's page as a board of this project's tasks, while the database's page keeps its
+table. offidia keeps a linked block's views in the block. In Titus the block and the database are two documents (D-008),
+each with its own undo, history and lock (D-039).
+
+**Decision:** the block names the database and, when it has views of its own, a place among them; the views themselves
+stay in the database's document.
+
+| What | The contract |
+|---|---|
+| The block | `type: "database"`, `page`: the database, which stands under the page as a sub-page does; with `set`, a key of 12 characters drawn with it, it shows the views kept under that key; without, the database's own |
+| The database's page and a block without `set` | show the views that carry no `set`; a block's views never show there |
+| Limits | 50 views a place (the database's own, or one block's), 500 in all; the last view of a place is not deleted |
+| A block copied, duplicated or moved to another page | shows the same views as the first, not copies |
+| A block removed | its views stay unseen in the database; *Undo* brings the block back with them |
+| A view of a block changed | one edit of the database, in its history, under its lock; a locked database changes no view of any block |
+| A filter or a sort of one's own (D-054) | as on the database's page, kept by view |
+| The database restored to a version | brings back every place's views as they stood |
+
+**Why:** one document, one undo and one lock hold everything of a view, wherever it is shown; a view's settings have no
+second home in the block's page to fall out of step with the database's properties, and a property deleted or renamed
+reaches every block at once. The cost: a copied block shows the same views as its original instead of copies, so a change
+of one shows in both; the views of a removed block stay in the database's document, unseen, for good.
+
+**Rejected:**
+- The views in the block, as offidia keeps them: a copy of a block carries its views, but every view then lives in two
+  documents' histories, a property deleted in the database leaves views pointing at nothing in pages nobody opens, and
+  a view's change and the database's lock no longer agree.
+- A block always showing the database's own views: simplest, but a page could not show its own slice of a shared
+  database without changing the database's page under the team.
+
+## D-057. A formula is worked out in each reader's browser and stored nowhere (2026-12-26)
+
+*Its language, its types and its working out are built; the property that holds a formula, its column and its help
+are not yet.*
+
+**Problem:** a team wants columns made from the others: a price with its tax, the days left to a due date, a word for
+a status. offidia works formulas out in its one browser over its one document, takes a column's type from the first
+row that holds something, keeps names in the text and rewrites them on a rename, and lets `replace` and `test` take
+regular expressions. In Titus many members read one database at once, its rows are documents of their own (D-052),
+and a formula one member writes runs in every reader's browser.
+
+**Decision:** a formula is a text kept in its property. Each reader's browser works it out over the rows it was sent,
+as it does filters (D-052), and puts the result among the row's values, so filters, sorts, groups, search in the view
+and a CSV read it as any value. No result is stored.
+
+| What | The contract |
+|---|---|
+| Stored | the formula's text, each property in it as `prop("#<id>")` |
+| Typed and shown | `prop("Name")` or a bare name; a name that two live properties bear, or that begins with `#`, is shown by its id; a typed name that no property bears, or that two bear, is refused |
+| A property renamed | changes no formula |
+| The language | offidia's: numbers; texts in `"…"`, `'…'`, `“…”` or `«…»`; `true`, `false`; `+ - * / % ^`; `== != < > <= >=`; `&& \|\| !` and `and or not`; `a ? b : c`; `x.f(y)` as `f(x, y)`; functions' names in any case; a bare name that is a function's is the function |
+| Limits | a formula 5 000 characters and 100 deep; a text it makes 20 000 characters, a list 1 000 items, cut as they are made |
+| Types | number, text, check, date, list, and the empty value `""`, which joins any type; known from the formula alone, never from the rows; two branches of different types make a text |
+| Strict | arithmetic takes numbers, and a fault names `toNumber` for a text, `dateAdd` for a date; `and`, `or`, `not`, `if` take a check; a comparison takes two of one type |
+| A property read | title, text, URL, e-mail, phone, select, status: a text; number: a number; checkbox: a check; multi-select, person, relation, created by, edited by: a list of names; date: a date; created and edited: a date with its time in the reader's zone; a formula: its own type |
+| An empty value | 0 in arithmetic; a comparison with an empty side is false; two empties are equal, an empty and 0 are not |
+| Dates | wall clocks, worked out on their own fields; `now()` and `today()` are the reader's; a month added to the 31st lands on the month's last day; a year past 2199 or before 1900 is empty; `day` is 1 (Monday) to 7 |
+| Texts | `replace`, `replaceAll` and `contains` take plain text; no `test`; lengths and slices count characters; ordered as the reader's language orders them |
+| Formulas naming formulas | worked out in the order they lean on one another; each on a ring, and each leaning on one, shows *cycle*; one leaning on a broken formula shows *broken*, naming it |
+| The result in a row | under the formula's id: a number, a text, a ticked check, a date, a list as its names joined by `, `; false and empty are no value; what a row holds there itself is never read |
+| Not in the language | regular expressions, a moment's milliseconds (`timestamp`, `fromTimestamp`), a row's id |
+
+**Why:**
+- A result stored would be a second truth to keep in step: every row rewritten whenever a value, a formula or a related
+  row changes, and stale the day after for anything that reads `today()`.
+- Ids in the text: a rename writes nothing, and a formula never slides to another property of the same name.
+- A type known without rows: a column's operators, calculations and format stay put as rows come, go or are filtered,
+  and a mistake is said while it is typed, not met in some row later.
+- Plain texts: one pattern that backtracks without end, run over 10 000 rows in every reader's browser, hangs the tab of
+  everyone who opens the database.
+- Wall clocks: a date value is one (D-044); arithmetic through the reader's zone would move an hour across a summer time
+  and give two members two answers.
+- The cost: every reader works every formula out on every opening (about 80 ms for 10 000 rows and 20 formulas on a
+  laptop of 2026); the server's search does not find a row by a formula's result; `now()` answers each reader's own
+  clock; formulas offidia and Notion take (`"3" * 2`, `if(1, …)`) are refused until written with `toNumber` or a
+  comparison; the stored text is unreadable without its properties' names.
+
+**Rejected:**
+- Worked out on the server and kept beside the values: one answer for everyone and found by search, but a write into
+  every row of a database at each change, the whole language written a second time in Rust, and results stale whenever
+  a related database or the day moves on.
+- JavaScript run in a sandbox: the whole language for nothing, but a member's code running in every reader's tab, where
+  no sandbox stops a loop, and a way out of it would act as the reader.
+- Types taken from the rows, as offidia does: a column's type moves with its rows, and a filter or a calculation set on
+  it breaks when the first row with a value changes.
+- Names kept in the text and rewritten on a rename, as offidia does: a rename writes into every formula, a rename while
+  another member edits a formula is lost, and two properties of one name are mixed.

@@ -195,6 +195,9 @@ export interface View {
 	sorts: Sort[];
 	/** The date property a calendar lays its days by: its own when it stands and is a date, else the first date. */
 	date?: string;
+	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
+	 * database's own, shown on its page and by a block without a `set`. */
+	set?: string;
 }
 
 /** A row as the server answers it, its values by property id. */
@@ -214,7 +217,11 @@ export interface Database {
 	/** The title column's name; empty: the caller's word. */
 	titleName: string;
 	properties: Property[];
+	/** The views of every place, each saying its `set`; `viewsOf` chooses one place's. */
 	views: View[];
+	/** Every id the views are kept under, deleted ones too: a place showing no view of its own reads its table under
+	 * the id its first change writes. */
+	viewIds?: ReadonlySet<string>;
 }
 
 /** Where a related database stands: being read, read, refused (cannot be read now), deleted, in the trash. */
@@ -252,7 +259,10 @@ export const PEOPLE_MAX = 100;
 export const ROWS_MAX = 500;
 export const VALUES_MAX = 200;
 export const PROPERTIES_MAX = 100;
+/** The views of one place: the database's own, or one block's (D-056). */
 export const VIEWS_MAX = 50;
+/** The views of a database, every place's together. */
+export const VIEWS_ALL_MAX = 500;
 export const OPTIONS_MAX = 500;
 export const NAME_MAX = 200;
 export const FILTER_DEPTH = 3;

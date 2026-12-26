@@ -127,6 +127,8 @@
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
+	import { insideView } from './inner-view';
+	import type { PageDatabases } from '#lib/collab/page-databases.svelte';
 	import { revealBlock, showRow } from './reveal';
 	import { colAt, stacked } from './gutter';
 	import type { ColBox } from './gutter';
@@ -156,7 +158,8 @@
 		headEnd,
 		blockRefs,
 		comments,
-		body
+		body,
+		databases
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -188,6 +191,9 @@
 		 * blocks works — no slash, no paste of blocks, no click under the last block making one, no file drop, no block
 		 * selection. The head stays as on any page. */
 		body?: Snippet;
+		/** The databases the page's blocks show, kept by the live page (D-056); absent, a database block shows its title and
+		 * a line with its link. */
+		databases?: PageDatabases;
 	} =
 		$props();
 
@@ -316,6 +322,7 @@
 	/** A composition starts in a block of this page: the drawing will not move that block until it ends. */
 	function onCompositionStart(event: CompositionEvent): void {
 		const target = event.target;
+		if (insideView(target)) return;
 		composingIn = target instanceof Element ? (target.closest<HTMLElement>('.blk[data-id]')?.dataset.id ?? null) : null;
 	}
 
@@ -559,7 +566,9 @@
 		reveal: (id: string): boolean => reveal(id),
 		get comments() {
 			return comments === undefined ? undefined : commentsNav;
-		}
+		},
+		// svelte-ignore state_referenced_locally
+		databases
 	};
 	setEditorNav(nav);
 
@@ -952,6 +961,8 @@
 		// in, and one pressed on nothing in particular the panel's, never both.
 		const mine = root?.closest('[data-row-panel]') == null ? 'page' : 'panel';
 		if (keyOwner(target) !== mine) return;
+		// a key pressed in a view of its own (a database in a block, D-056) is that view's, its Ctrl+Z among them
+		if (insideView(target)) return;
 		if (target instanceof Element) {
 			const name = target.tagName;
 			const textInput = target instanceof HTMLInputElement && !NOT_TEXT_INPUTS.has(target.type);
@@ -1125,9 +1136,9 @@
 				selection.clear();
 				if (at !== null) {
 					// offidia :118-127 — a selected page row opens its page instead of taking the caret
-					// into it (offidia clicks the row's `.plink`).
+					// into it (offidia clicks the row's `.plink`); a database shown in the page opens its own.
 					const v = model.block(at);
-					if (v !== undefined && v.type === 'page' && v.page !== undefined && v.page !== '') {
+					if (v !== undefined && (v.type === 'page' || v.type === 'database') && v.page !== undefined && v.page !== '') {
 						openHref('#p/' + v.page);
 						return true;
 					}
@@ -1199,7 +1210,7 @@
 	/** The native contenteditable undo of the same keys: prevented, and routed to the model instead, as
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
-		if (still) return;
+		if (still || insideView(event.target)) return;
 		// A field of its own (the search and the cells of a database's view, a tag being typed) keeps its own undo.
 		const field = event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target !== sinkEl);
 		if (field) return;
@@ -1238,8 +1249,13 @@
 	 * A plain click needs no answer of its own: the sink's blur clears the selection and the click does
 	 * what it does today. */
 	function onPageMousedown(event: MouseEvent): void {
-		if (blocksOff || event.button !== 0) return;
 		const target = event.target;
+		// a press in a view of its own takes the page's selection away and is the view's
+		if (insideView(target)) {
+			selection.clear();
+			return;
+		}
+		if (blocksOff || event.button !== 0) return;
 		if (!(target instanceof Element)) return;
 		if (target.closest('.gutter')) return; // `+` starts the band past a 5px move; `⋮⋮` drags the block
 		const row = target.closest<HTMLElement>('.blk[data-id]');
@@ -1415,7 +1431,7 @@
 	 * :437-440), and a readonly page answers no click. */
 	function onPageClick(event: MouseEvent): void {
 		const target = event.target;
-		if (!(target instanceof Element)) return;
+		if (!(target instanceof Element) || insideView(target)) return;
 		cardLink = null;
 		// A plain click on an equation in a text that can change opens its editor (D-040), on a date its popover (D-044),
 		// a link around it or not.
@@ -1497,7 +1513,7 @@
 	 * (`rememberCut`): a paste may keep them before the page's comments are read. */
 	function onPageCopy(event: ClipboardEvent): void {
 		const page = root;
-		if (page === null) return;
+		if (page === null || insideView(event.target)) return;
 		const written = (!still || event.type === 'copy') && !event.defaultPrevented && writeMarked(event);
 		if (event.type === 'cut' && !still) {
 			const dt = event.clipboardData;
@@ -1636,7 +1652,7 @@
 	 * (`#p/…`) is no route: left to the browser it would open the current page. Every other link and button is the
 	 * browser's. */
 	function onPageAuxClick(event: MouseEvent): void {
-		if (event.button !== 1) return;
+		if (event.button !== 1 || insideView(event.target)) return;
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		const a = target.closest<HTMLAnchorElement>('a[data-page]');

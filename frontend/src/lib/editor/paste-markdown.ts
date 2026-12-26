@@ -335,6 +335,7 @@ export function pasteFields(nb: NewBlock): Partial<NewBlock> {
 		'src',
 		'name',
 		'page',
+		'set',
 		'size',
 		'width',
 		'align'

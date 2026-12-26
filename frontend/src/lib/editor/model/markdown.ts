@@ -291,7 +291,9 @@ export function blocksToMarkdown(
 				// a video, an audio and a PDF as a file is (D-041); a bookmark and an embed as a link (D-043)
 				line = mediaMarkdown(b, pad, links);
 				break;
-			case 'page': {
+			case 'page':
+			case 'database': {
+				// a database shown in the page as a link to its page, for now (D-056)
 				const title = titleOf(b.page ?? '');
 				const name = mdEsc(title === null || title === '' ? untitled : title);
 				const href = links === undefined ? `/p/${b.page ?? ''}` : links.page(b.page ?? '');

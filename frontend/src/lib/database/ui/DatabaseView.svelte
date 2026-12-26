@@ -18,6 +18,10 @@
 	database shown in the panel itself opens its row beside it in place of the page behind. In the trash (`readonly`) nothing
 	is written: rows open as pages and the view exports as a CSV, and that is all.
 
+	Shown in a block of another page (`host`, D-056), it shows the views of the block's place (`set`, the database's own
+	without one) and changes only those; the view last opened is kept for that place, never taken from the address nor
+	written there, and a row opens in the side panel beside that page, whose previous and next walk this view.
+
 	Rows ticked in a table or a list are this tab's, kept here by id until another view is shown or Escape clears them:
 	`RowsBar` stands over the view and acts on the ticked rows shown alone, one the filter hides counted apart. A value
 	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
@@ -216,7 +220,7 @@
 	import { groupRows, presetValues } from '../group';
 	import type { Group } from '../group';
 	import { OwnView } from '../own-view.svelte';
-	import { observeDatabase, readDatabase } from '../read';
+	import { observeDatabase, readDatabase, viewsOf } from '../read';
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
@@ -250,7 +254,9 @@
 		locked = false,
 		readonly = false,
 		today,
-		panel = false
+		panel = false,
+		host,
+		set: blockSet
 	}: {
 		/** The database page's document: the live one, or the trash's version read-only. */
 		doc: Y.Doc;
@@ -267,20 +273,35 @@
 		today: Date;
 		/** Shown in the side panel: the rows of the page behind are not this view's to keep. */
 		panel?: boolean;
+		/** Shown in a block of this page (D-056); absent on the database's own page. */
+		host?: string;
+		/** The block's place among the database's views; absent, the database's own. */
+		set?: string;
 	} = $props();
 
 	// Bound to the initial document: the page remakes this view for another one.
 	// svelte-ignore state_referenced_locally
 	const source = doc;
+	// Bound to the initial place: the block remakes this view for another one.
 	// svelte-ignore state_referenced_locally
-	const edit = readonly || locked ? null : new DatabaseEdit(source);
+	const place = blockSet;
+	// svelte-ignore state_referenced_locally
+	const inBlock = host !== undefined;
+	/** The page the side panel stands beside: the database's own, or the page holding the block. */
+	// svelte-ignore state_referenced_locally
+	const besideOf = host ?? id;
+	/** Under which this browser keeps the view last opened: the database's, or one block's place in it. */
+	// svelte-ignore state_referenced_locally
+	const seenKey = place === undefined ? id : `${id}:${place}`;
+	// svelte-ignore state_referenced_locally
+	const edit = readonly || locked ? null : new DatabaseEdit(source, place);
 	// svelte-ignore state_referenced_locally
 	const undo = readonly ? null : new DatabaseUndo(source, cellsRouter(rows.store, related));
 	const store = $derived(rows.store);
 
-	let database = $state.raw(readDatabase(source));
+	let database = $state.raw(viewsOf(readDatabase(source), place));
 	const stopDatabase = observeDatabase(source, () => {
-		database = readDatabase(source);
+		database = viewsOf(readDatabase(source), place);
 	});
 
 	const member = useMember();
@@ -295,9 +316,9 @@
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
 	/** The view asked for: the address's, else the one last opened here; one that no longer stands gives way to the first.
-	 * The address names the view of the page's database, never of one shown in the panel. */
+	 * The address names the view of the page's database, never of one shown in the panel or in a block. */
 	// svelte-ignore state_referenced_locally
-	let chosen = $state<string | null>((panel ? null : new URL(location.href).searchParams.get('v')) ?? seenView(memberId, id));
+	let chosen = $state<string | null>((panel || inBlock ? null : new URL(location.href).searchParams.get('v')) ?? seenView(memberId, seenKey));
 	const view = $derived(database.views.find((one) => one.id === chosen) ?? database.views[0]);
 	const shown = $derived(own.effective(view, database));
 
@@ -309,8 +330,8 @@
 		opening = null;
 		if (viewId !== view.id) clearTicks();
 		chosen = viewId;
-		keepSeenView(memberId, id, viewId);
-		if (panel) return;
+		keepSeenView(memberId, seenKey, viewId);
+		if (panel || inBlock) return;
 		const url = new URL(location.href);
 		url.searchParams.set('v', viewId);
 		try {
@@ -552,8 +573,16 @@
 			return;
 		}
 		// The leave guards settle an open editor and ask when something would be lost.
-		if (where === 'page' || readonly) void goto(path);
-		else void openInPanel(id, row, { title });
+		if (where === 'page' || readonly) {
+			void goto(path);
+			return;
+		}
+		// a block in a page shown in the panel opens its row in the panel's place, beside the page behind
+		const beside = inBlock && panel ? (panelShown.database ?? besideOf) : besideOf;
+		// from now on the panel walks this view's rows, whichever block of the page kept them; from a block in the panel the
+		// rows stay those of the page behind
+		if (inBlock && besidePanel) panelRows.claim(besideOf, drawnOrder, backTo, owner);
+		void openInPanel(beside, row, { title });
 	}
 
 	function onopen(row: string): void {
@@ -950,17 +979,20 @@
 		return [...ids];
 	});
 
-	/** The live view of the page's own database: the one the panel stands beside. */
+	/** The live view the panel stands beside: the page's own database, or a block of the page. */
 	// svelte-ignore state_referenced_locally
 	const besidePanel = !readonly && !panel;
+	/** This view, as it claims the panel's rows when a row is opened from it. */
+	const owner = {};
+	const backTo = (row: string): boolean => focusRow(row) || focusFirst();
 	// The focus the panel gives back as it closes: to its row, or the view when the row is not shown.
 	$effect(() => {
-		if (besidePanel) panelRows.keep(id, drawnOrder, (row) => focusRow(row) || focusFirst());
+		if (besidePanel) panelRows.keep(besideOf, drawnOrder, backTo, inBlock ? owner : null);
 	});
 
 	let rootEl = $state<HTMLDivElement | undefined>();
 	/** The row standing in the panel beside this database. */
-	const current = $derived(besidePanel && panelShown.database === id ? panelShown.row : null);
+	const current = $derived(besidePanel && panelShown.database === besideOf ? panelShown.row : null);
 	// The row in the panel is marked wherever the view draws it, a row drawn later as the view scrolls too, and scrolled
 	// to as it comes. The table, the board and the list each wear `data-row` on the element of a row.
 	$effect(() => {
@@ -983,7 +1015,7 @@
 	});
 
 	onDestroy(() => {
-		if (besidePanel) panelRows.drop(id);
+		if (besidePanel) panelRows.drop(besideOf, inBlock ? owner : null);
 	});
 
 	onDestroy(() => {

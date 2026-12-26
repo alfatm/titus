@@ -64,6 +64,9 @@
 	as a link that opens it — *Loading…* while the tree has not answered, struck *missing* when the tree no
 	longer holds the page.
 
+	A `database` block is `DatabaseBlock.svelte` (D-056): the database it names, its name and its view, which keeps its
+	keys and its undo to itself.
+
 	A `table` block is `TableBlock.svelte` (D-031), its cells this component's `.txt` snippet `cellText`. Each
 	cell has its own typing path over the cell's text (`table-cell.ts`).
 
@@ -123,6 +126,7 @@
 	import MermaidView from './MermaidView.svelte';
 	import { isMermaid, shownView } from './mermaid';
 	import PageLinkBlock from './PageLinkBlock.svelte';
+	import DatabaseBlock from '#lib/database/ui/DatabaseBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import TocBlock from './TocBlock.svelte';
 	import { cellKey, tableCell } from './table-cell';
@@ -1074,6 +1078,8 @@
 		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} diff={tableDiff} cell={cellText} /></div>
 	{:else if view.type === 'page'}
 		<div class="body"><PageLinkBlock pageId={view.page} page={linked} /></div>
+	{:else if view.type === 'database'}
+		<div class="body"><DatabaseBlock page={view.page} set={view.set} /></div>
 	{:else if view.type === 'toc'}
 		<div class="body"><TocBlock {model} {undo} {readonly} /></div>
 	{:else if view.type === 'breadcrumb'}
@@ -1645,6 +1651,12 @@
 		flex: 1;
 		padding: 12px 0;
 		cursor: default;
+	}
+
+	/* A database shown in the page stands as wide as the text and scrolls its table inside (D-056). */
+	.blk[data-type='database'] > .body {
+		flex: 1;
+		min-width: 0;
 	}
 
 	.blk[data-type='divider'] hr {

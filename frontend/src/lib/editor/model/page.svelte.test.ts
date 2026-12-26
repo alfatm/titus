@@ -1321,6 +1321,31 @@ describe('a diagram\'s view', () => {
 	});
 });
 
+describe('a database block\'s place', () => {
+	it('reads an id\'s shape and nothing else, rides insert, duplicate and blockData, and goes with a type change', () => {
+		// Mutations caught: `set` not read (a block showing its own views shows the database\'s after a reload); a peer\'s
+		// value of no id\'s shape read; `createBlock`, `COPY_KEYS` or `dataOf` leaving it out (a duplicated, pasted or moved
+		// block shows the database\'s own views); `CONVERTED_FIELDS` leaving it on a paragraph.
+		const { doc, model } = freshPage();
+		const [a, b] = model.insert({}, [
+			{ type: 'database', indent: 0, page: 'db-1', set: 'Ab3_-xYz09Qw' },
+			{ type: 'database', indent: 0, page: 'db-1' }
+		]);
+		expect(model.block(a)).toMatchObject({ type: 'database', page: 'db-1', set: 'Ab3_-xYz09Qw' });
+		expect(model.block(b)?.set).toBeUndefined();
+		const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+		for (const odd of ['a b', '', 'x'.repeat(65), 3, true]) {
+			doc.transact(() => blocks.get(b)?.set('set', odd), REMOTE);
+			expect(model.block(b)?.set, String(odd)).toBeUndefined();
+		}
+		const copy = model.duplicate(a);
+		expect(model.block(copy)).toMatchObject({ type: 'database', page: 'db-1', set: 'Ab3_-xYz09Qw' });
+		expect(model.blockData([a])[0]).toMatchObject({ type: 'database', page: 'db-1', set: 'Ab3_-xYz09Qw' });
+		model.convert(a, 'p');
+		expect(model.block(a)?.set).toBeUndefined();
+	});
+});
+
 describe('attachAsset', () => {
 	it('writes an upload into the empty block it names and leaves every other block alone', () => {
 		// the mutation: the `taken` check dropped — the write would overwrite a peer's picture
