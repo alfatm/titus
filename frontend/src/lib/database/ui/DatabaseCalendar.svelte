@@ -54,7 +54,7 @@
 	interface Props {
 		database: Database;
 		view: View;
-		/** The rows searched, filtered and sorted: single days keep this order within a day. */
+		/** The rows searched, filtered and sorted: this order stands within a day among rows without a time, or of one time. */
 		rows: readonly Row[];
 		/** Rows of the database: *No rows match* apart from an empty month. */
 		total: number;

@@ -134,8 +134,9 @@ export interface Week {
 
 /**
  * The rows of `dated` laid in the week `days`: one bar a row, cut at the week's edges; the ranges first, those begun
- * earlier before those begun later and the longer before the shorter, then the single days in the order given. Each
- * bar takes the first line free along all its days, so a range keeps one line through its week.
+ * earlier before those begun later and the longer before the shorter, then the single days: those without a time in
+ * the order given, then the timed by their hour. Each bar takes the first line free along all its days, so a range
+ * keeps one line through its week.
  */
 export function layWeek(days: readonly string[], dated: readonly Dated[]): Week {
 	const first = days[0];
@@ -148,6 +149,7 @@ export function layWeek(days: readonly string[], dated: readonly Dated[]): Week 
 		else ranges.push(one);
 	}
 	ranges.sort((a, b) => (a.start !== b.start ? (a.start < b.start ? -1 : 1) : a.end === b.end ? 0 : a.end > b.end ? -1 : 1));
+	singles.sort((a, b) => ((a.time ?? '') === (b.time ?? '') ? 0 : (a.time ?? '') < (b.time ?? '') ? -1 : 1));
 	const taken: boolean[][] = days.map(() => []);
 	/** The lowest line that may still be free on each day: lines below it are taken. */
 	const low = days.map(() => 0);

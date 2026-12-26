@@ -123,6 +123,14 @@ describe('the rows laid in a week', () => {
 		expect(barsOn(week, 3).map((b) => b.row.id)).toEqual(['r3', 'r2', 's2']);
 	});
 
+	// Mutation: the order given kept among timed events, or a day without a time laid after the timed.
+	it('lays a day by its hours, those without a time first in the order given', () => {
+		const days = monthWeeks('2026-12-01', 0)[1];
+		const at = (id: string, time?: string): Dated => dated(id, '2026-12-08', '2026-12-08', time);
+		const week = layWeek(days, [at('late', '18:00'), at('b'), at('early', '09:30'), at('a')]);
+		expect(barsOn(week, 2).map((b) => b.row.id)).toEqual(['b', 'a', 'early', 'late']);
+	});
+
 	// Mutation: *+N more* counting the lines shown, or a bar past the limit not counted on each of its days.
 	it('counts what stands past the lines shown, day by day', () => {
 		const days = monthWeeks('2026-12-01', 0)[1];
