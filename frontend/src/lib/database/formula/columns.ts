@@ -19,6 +19,7 @@ import type { FormulaFault, Node } from './parse';
 import { run } from './run';
 import { asText, isDate, isList, joinCut, list, text } from './value';
 import type { FormulaType, FormulaValue } from './value';
+import type { RollupColumn } from '../rollup';
 
 /** A formula property: its id and its text as stored (`prop("#<id>")`). */
 export interface Formula {
@@ -58,8 +59,9 @@ function typeOfField(field: Field): FormulaType {
 		case 'phone':
 		case 'select':
 		case 'status':
-		// a formula is answered by its own type before this is asked
+		// a formula is answered by its own type before this is asked, a rollup read under its result's (`seenAs`)
 		case 'formula':
+		case 'rollup':
 			return 'text';
 	}
 }
@@ -270,7 +272,9 @@ export function withFormulas(
 			if (r.bare || !r.ref.startsWith('#')) return false;
 			if (formulaIds.has(to)) return waiting.has(to);
 			const field = byId.get(to);
-			return field !== undefined && field.type === 'relation' && words.related?.(field) === 'reading';
+			// a rollup waits on its relation as the relation does (D-061)
+			const relation = field?.rollup !== undefined ? byId.get(field.relation ?? '') : field;
+			return relation !== undefined && relation.type === 'relation' && words.related?.(relation) === 'reading';
 		});
 		if (waits) waiting.add(id);
 	}
@@ -361,17 +365,26 @@ function fitted(view: View, database: Database, fields: ReadonlyMap<string, Fiel
 	return out;
 }
 
-/** `database` as its readers see it: each formula property bears its result's type, and `computed`. */
-export function withResults(database: Database, columns: ReadonlyMap<string, FormulaColumn>): Database {
-	if (!database.properties.some((p) => p.type === 'formula')) return database;
-	const properties = database.properties.map((p): Property => {
-		if (p.type !== 'formula') return p;
-		const column = columns.get(p.id);
-		// a blank formula, or one that cannot be worked out, shows nothing: a text column
-		const type = column !== undefined && 'type' in column ? column.type : 'text';
-		return { ...p, type, computed: true };
-	});
-	const seen: Database = { ...database, properties };
+/** What a worked-out column shows: a formula's (D-057) or a rollup's (D-061). */
+export type ResultColumn = FormulaColumn | RollupColumn;
+
+/** `p` as its readers see it when it is worked out: a formula or a rollup bearing its column's type (a blank one, or one
+ * that cannot be worked out, a text) and `computed`; a rollup also its related options, and a share's format. Any other
+ * property as it stands. */
+export function seenAs(p: Property, column: ResultColumn | undefined): Property {
+	if (p.type !== 'formula' && p.type !== 'rollup') return p;
+	if (column === undefined || 'fault' in column) return { ...p, type: 'text', computed: true };
+	const seen: Property = { ...p, type: column.type, computed: true };
+	if ('options' in column && column.options !== undefined) seen.options = column.options;
+	if ('format' in column && column.format !== undefined) seen.format = column.format;
+	return seen;
+}
+
+/** `database` as its readers see it: each formula and rollup property bears its result's type, and `computed`
+ * (`seenAs`), and what a view sets on one of a type it no longer fits is left out of what acts. */
+export function withResults(database: Database, columns: ReadonlyMap<string, ResultColumn>): Database {
+	if (!database.properties.some((p) => p.type === 'formula' || p.type === 'rollup')) return database;
+	const seen: Database = { ...database, properties: database.properties.map((p) => seenAs(p, columns.get(p.id))) };
 	const fields = fieldMap(seen);
 	return { ...seen, views: database.views.map((view) => fitted(view, seen, fields)) };
 }

@@ -287,6 +287,11 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/archive.svelte.ts (`runExport`): an upload into a row's files still running or refused in this tab is not named as a block's is; the export goes on without it.
 - frontend/src/lib/database/ui/DatabaseBoard.svelte, DatabaseCalendar.svelte: a card or a calendar's bar takes no drop of files; only a table's and a list's cells and a row's page do.
 - frontend/src/lib/database/formula/functions.ts (`parseDate`) reads a text as a date is typed, words included, so `parseDate("tomorrow")` moves with the reader's day and language.
-- frontend/src/lib/collab/RowHead.svelte: the row's page works its formulas out (`withFormulas`, `withResults`, the clock) with no browser test of its own; the row's properties are tested over a database worked out the same way by the test.
+- frontend/src/lib/collab/RowHead.svelte: the row's page works its values out (`DatabaseWork`, the clock) with no browser test of its own; the row's properties are tested over the same chain run by the test.
 - frontend/src/lib/database/ui/RowProperties.svelte: a locked database's formula is not shown on a row's page, since the property's menu opens only while shaping; the table's header shows it read only.
 - frontend/src/lib/database/formula/memo.ts: the memory of worked rows is dropped whenever any property changes, even one no formula reads (an option added, a rename), so every row's formulas are worked out again at each such change.
+- frontend/src/lib/database/ui/RowProperties.svelte: a locked database's rollup, as its formula, shows no menu on a row's page, so its choices are not shown there read only; the table's header shows them.
+- frontend/src/lib/database/rollup.ts (`Related.index`): a rollup over a formula of the related database that reads `now()` or `today()` is not worked out again as the clock moves: the clock follows this database's own formulas only.
+- frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of a related database's rows, even one no rollup reads, so every row's rollups are worked out again then.
+- frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
+- frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.

@@ -96,7 +96,12 @@
 			<span class="pi"><Icon size={14} aria-hidden="true" /></span>
 			<span class="pn">{fieldName(c.field)}</span>
 			{#if faulty !== undefined}
-				<span class="fx-fault" role="img" aria-label={m.db_fx_fault_mark({ fault: faulty })} title={faulty} data-formula-fault
+				<span
+					class="fx-fault"
+					role="img"
+					aria-label={madeAs(c.field) === 'rollup' ? m.db_rollup_fault_mark({ fault: faulty }) : m.db_fx_fault_mark({ fault: faulty })}
+					title={faulty}
+					data-formula-fault
 					><TriangleAlert size={13} aria-hidden="true" /></span
 				>
 			{/if}

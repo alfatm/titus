@@ -7,8 +7,8 @@
 // no view that stands reads one table over every property, under the id a first change of it writes (`defaultViewId`).
 // A relation names the database it points at by its page's id, and its other side names the relation it reads (D-055);
 // one naming neither as the shape writes them is skipped, as a malformed entry is, so nothing writes into what it cannot
-// point at. A formula's result type is not known here (D-057): what a view sets on a formula is kept when it fits any
-// result type, and cleaned by the result's own once the formulas are worked out (`withResults`).
+// point at. A formula's or a rollup's result type is not known here (D-057, D-061): what a view sets on one is kept when
+// it fits any result type, and cleaned by the result's own once they are worked out (`withResults`).
 
 import * as Y from 'yjs';
 
@@ -26,6 +26,7 @@ import {
 	OPTION_TYPES,
 	PROPERTIES_MAX,
 	PROPERTY_TYPES,
+	ROLLUP_CALCS,
 	STATUS_GROUPS,
 	TITLE,
 	VIEWS_ALL_MAX,
@@ -37,7 +38,7 @@ import {
 	fieldMap,
 	validId
 } from './types';
-import type { Calc, Column, Database, NumberFormat, Option, Property, PropertyType, StatusGroup, View, ViewKind } from './types';
+import type { Calc, Column, Database, NumberFormat, Option, Property, PropertyType, RollupCalc, StatusGroup, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -90,10 +91,19 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 		};
 		const format = map.get('format');
 		// a formula keeps a number's format whatever its result, acting while the result is a number
-		if ((t === 'number' || t === 'formula') && NUMBER_FORMATS.includes(format as NumberFormat)) property.format = format as NumberFormat;
+		if ((t === 'number' || t === 'formula' || t === 'rollup') && NUMBER_FORMATS.includes(format as NumberFormat)) property.format = format as NumberFormat;
 		if (t === 'formula') {
 			const expr = map.get('expr');
 			property.expr = typeof expr === 'string' && expr.length <= FORMULA_MAX ? expr : '';
+		}
+		if (t === 'rollup') {
+			// a setting missing or in no shape is none: the column says what to choose
+			const relation = map.get('relation');
+			const of = map.get('of');
+			const calc = map.get('calc');
+			if (validId(relation)) property.relation = relation;
+			if (validId(of)) property.of = of;
+			property.rollup = ROLLUP_CALCS.includes(calc as RollupCalc) ? (calc as RollupCalc) : 'show';
 		}
 		const prefix = t === 'row_number' ? readPrefix(map.get('prefix')) : undefined;
 		if (prefix !== undefined) property.prefix = prefix;

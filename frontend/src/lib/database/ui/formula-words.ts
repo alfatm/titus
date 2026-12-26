@@ -4,13 +4,14 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import { fieldsOf } from '../formula/columns';
-import type { FormulaColumn } from '../formula/columns';
+import type { ResultColumn } from '../formula/columns';
 import { FUNCTIONS } from '../formula/functions';
 import type { Arg, FormulaFunction } from '../formula/functions';
 import type { FormulaFault } from '../formula/parse';
 import type { FormulaType } from '../formula/value';
 import type { Database, Field, Words } from '../types';
 import { fieldName } from './labels';
+import { rollupFaultText } from './rollup-words';
 
 /** The language a word is said in: the reader's own when absent. */
 export type Said = { locale?: 'en' | 'ru' };
@@ -102,16 +103,18 @@ export function faultText(fault: FormulaFault, fields: readonly Field[], said: S
 	}
 }
 
-/** `words` saying why each formula of `columns` that cannot be worked out shows nothing (`Words.fault`); the very
- * `words` when none is faulty. */
-export function withFaults<W extends Words>(words: W, columns: ReadonlyMap<string, FormulaColumn>, database: Database): W {
+/** `words` saying why each formula or rollup of `columns` that cannot be worked out shows nothing (`Words.fault`);
+ * the very `words` when none is faulty. */
+export function withFaults<W extends Words>(words: W, columns: ReadonlyMap<string, ResultColumn>, database: Database): W {
 	if (![...columns.values()].some((c) => 'fault' in c)) return words;
 	const fields = fieldsOf(database);
 	return {
 		...words,
 		fault: (field: Field) => {
 			const column = columns.get(field.id);
-			return column !== undefined && 'fault' in column ? faultText(column.fault, fields) : undefined;
+			if (column === undefined || !('fault' in column)) return undefined;
+			// a rollup's fault is a word of its own, a formula's says where it stands
+			return typeof column.fault === 'string' ? rollupFaultText(column.fault) : faultText(column.fault, fields);
 		}
 	};
 }

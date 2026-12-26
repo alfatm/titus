@@ -5,8 +5,8 @@
 	words; the row's created and edited moments and its number faint; the title after the row's icon, the untitled word faint when it has
 	none; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
 	owner's to open as it opens a row, Ctrl or a middle press a new tab), a quiet mark while its database is read and a
-	fault in words when it cannot be (D-055). A worked-out column that cannot be worked out (a formula's fault, D-057)
-	shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. A row's files (D-059) show as links: a picture as its thumbnail of the line's
+	fault in words when it cannot be (D-055). A worked-out column that cannot be worked out (a formula's or a rollup's
+	fault, D-057, D-061) shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. A row's files (D-059) show as links: a picture as its thumbnail of the line's
 	height, its name where it fails to load, any other file as its mark and name. A press on a picture opens the viewer over
 	the value's pictures here; another file is the browser's, a download or a new tab. It reads only through the model
 	(`rowValue`, `momentOf`, `shown`) and holds no button but those of the uploads into the cell (`rowFiles`): what a press
@@ -26,7 +26,7 @@
 	import { filesShown } from '../files';
 	import FileUploadMarks from './FileUploadMarks.svelte';
 	import { rowFiles } from './files-context';
-	import { fieldName } from './labels';
+	import { fieldName, madeAs } from './labels';
 	import OptionPill from './OptionPill.svelte';
 
 	let { field, row, words, wrap = false }: { field: Field; row: Row; words: Words; wrap?: boolean } = $props();
@@ -115,7 +115,12 @@
 
 <span class="cv" class:wrap data-cell-value={field.type}>
 	{#if fault !== undefined}
-		<span class="faint fx-fault" role="img" aria-label={m.db_fx_fault_mark({ fault })} title={fault} data-formula-fault
+		<span
+			class="faint fx-fault"
+			role="img"
+			aria-label={madeAs(field) === 'rollup' ? m.db_rollup_fault_mark({ fault }) : m.db_fx_fault_mark({ fault })}
+			title={fault}
+			data-formula-fault
 			><TriangleAlert size={13} aria-hidden="true" /></span
 		>
 	{:else if field.type === 'title'}

@@ -18,6 +18,7 @@ import {
 	List,
 	Paperclip,
 	Phone,
+	Search,
 	Sigma,
 	SquareCheck,
 	SquareKanban,
@@ -56,7 +57,8 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	row_number: m.db_type_row_number,
 	relation: m.db_type_relation,
 	files: m.db_type_files,
-	formula: m.db_type_formula
+	formula: m.db_type_formula,
+	rollup: m.db_type_rollup
 };
 
 /** offidia's icons of the types (`DB_TYPES`). */
@@ -80,7 +82,8 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	row_number: FingerprintPattern,
 	relation: ArrowUpRight,
 	files: Paperclip,
-	formula: Sigma
+	formula: Sigma,
+	rollup: Search
 };
 
 /** The name of a type, the title's included. */
@@ -93,10 +96,11 @@ export function typeIcon(type: PropertyType | 'title'): LucideIcon {
 	return TYPE_ICONS[type];
 }
 
-/** The type `field` was made as: a formula's own, though its readers see it under its result's (`withResults`). What
- * shows or changes the property itself (its mark, its menu, the list of types) says this one. */
+/** The type `field` was made as: a formula's or a rollup's own, though its readers see it under its result's
+ * (`withResults`). What shows or changes the property itself (its mark, its menu, the list of types) says this one. */
 export function madeAs(field: Field): PropertyType | 'title' {
-	return field.expr !== undefined ? 'formula' : field.type;
+	if (field.expr !== undefined) return 'formula';
+	return field.rollup !== undefined ? 'rollup' : field.type;
 }
 
 const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {

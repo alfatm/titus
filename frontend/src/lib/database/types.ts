@@ -3,7 +3,8 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
-/** The types of a property: the first wave's, a relation to another database (D-055) and files (D-059). */
+/** The types of a property: the first wave's, a relation to another database (D-055), files (D-059), a formula (D-057)
+ * and a rollup over a relation (D-061). */
 export type PropertyType =
 	| 'text'
 	| 'number'
@@ -23,7 +24,8 @@ export type PropertyType =
 	| 'row_number'
 	| 'relation'
 	| 'files'
-	| 'formula';
+	| 'formula'
+	| 'rollup';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'text',
@@ -44,7 +46,8 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'row_number',
 	'relation',
 	'files',
-	'formula'
+	'formula',
+	'rollup'
 ];
 
 /** The types a menu offers to make or change a property into: every one but a relation, which needs the database it
@@ -55,20 +58,26 @@ export const MENU_TYPES: readonly PropertyType[] = PROPERTY_TYPES.filter((type) 
  * last edited, and its number in the database, which the server gives it (D-058). */
 const OWN_FACTS: ReadonlySet<PropertyType | 'title'> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by', 'row_number']);
 
-/** Whether `field`'s values are worked out rather than written: the row page's own facts, and a formula (D-057), which
- * its readers see under its result's type with `computed`. Whatever asks whether a value may be written asks this. */
+/** Whether `field`'s values are worked out rather than written: the row page's own facts, a formula (D-057) and a
+ * rollup (D-061), which their readers see under their result's type with `computed`. Whatever asks whether a value may
+ * be written asks this. */
 export function isComputed(field: Pick<Field, 'type' | 'computed'>): boolean {
-	return field.computed === true || field.type === 'formula' || OWN_FACTS.has(field.type);
+	return field.computed === true || field.type === 'formula' || field.type === 'rollup' || OWN_FACTS.has(field.type);
 }
 
 /** The types a worked-out column's readers may see it under: a formula's results (D-057). */
 export const RESULT_TYPES: readonly PropertyType[] = ['number', 'text', 'checkbox', 'date'];
 
-/** `field` as each type its readers may see it under: a formula, whose result's type is known only once it is worked
- * out, as each of `RESULT_TYPES`; anything else as itself. What cleans a stored view before the results are known keeps
- * what fits any of them, so nothing of a formula's is dropped for its word `formula`. */
+/** The types a rollup's readers may see it under (D-061): a count or a figure, a date, the related options as a
+ * multi-select's, people, files, a text. */
+export const ROLLUP_TYPES: readonly PropertyType[] = ['number', 'date', 'text', 'multi_select', 'person', 'files'];
+
+/** `field` as each type its readers may see it under: a formula or a rollup, whose result's type is known only once it
+ * is worked out, as each of its result types; anything else as itself. What cleans a stored view before the results
+ * are known keeps what fits any of them, so nothing of theirs is dropped for the word `formula` or `rollup`. */
 export function asSeen(field: Field): Field[] {
-	return field.type === 'formula' ? RESULT_TYPES.map((type) => ({ ...field, type })) : [field];
+	if (field.type === 'formula') return RESULT_TYPES.map((type) => ({ ...field, type }));
+	return field.type === 'rollup' ? ROLLUP_TYPES.map((type) => ({ ...field, type })) : [field];
 }
 
 /** The types that keep options. */
@@ -131,6 +140,13 @@ export const CALCS: readonly Calc[] = [
 	'percent_unchecked'
 ];
 
+/** What a rollup works out over the related rows (D-061): their values shown (`show`), shown once each
+ * (`show_unique`), a column's calculation, or the share of them done (`percent_done`: a status in its *done* group, a
+ * ticked checkbox). */
+export type RollupCalc = 'show' | 'show_unique' | Calc | 'percent_done';
+
+export const ROLLUP_CALCS: readonly RollupCalc[] = ['show', 'show_unique', ...CALCS, 'percent_done'];
+
 /** One condition of a filter: the property (or `title`), the operator, the value it compares with. A status may be
  * compared with its group as `g:todo`, `g:doing`, `g:done`; a date with a relative word (`DATE_RELATIVE`). */
 export interface Condition {
@@ -184,7 +200,9 @@ export interface Option {
  * with `mirror` it is the other side of that database's relation `mirror`, read backwards from its rows, and holds no
  * value of its own (D-055). A row number may have a `prefix` it is shown after (D-058). A formula keeps its text
  * (`expr`, as stored: `prop("#<id>")`, empty for none), and its readers see it under its result's type with `computed`
- * (D-057). */
+ * (D-057). A rollup names a relation of this database (`relation`), a property of the related database or its title
+ * (`of`), and what it works out (`rollup`, `show` when none is stored); its readers see it as a formula is seen
+ * (D-061). */
 export interface Property {
 	id: string;
 	name: string;
@@ -195,6 +213,9 @@ export interface Property {
 	target?: string;
 	mirror?: string;
 	expr?: string;
+	relation?: string;
+	of?: string;
+	rollup?: RollupCalc;
 	computed?: true;
 }
 
@@ -212,6 +233,9 @@ export interface Field {
 	target?: string;
 	mirror?: string;
 	expr?: string;
+	relation?: string;
+	of?: string;
+	rollup?: RollupCalc;
 	computed?: true;
 }
 

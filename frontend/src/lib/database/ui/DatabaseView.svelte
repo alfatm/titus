@@ -206,15 +206,15 @@
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
 	import { fieldMap, fieldOf, isComputed, TITLE } from '../types';
-	import type { Database, Field, FileRef, Row, Sort, Value } from '../types';
+	import type { Database, Field, FileRef, ReadWords, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
-	import { withRelated } from '../related';
+	import type { MirrorFault } from '../related';
 	import { FormulaClock, clockOf } from '../formula/clock.svelte';
 	import { formulasOf } from '../formula/columns';
-	import { FormulaMemo } from '../formula/memo';
+	import { DatabaseWork } from '../worked';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
@@ -303,27 +303,31 @@
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
 
-	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
-	const seen = $derived(withRelated(store.rows, id, raw, (target) => related.source(target), (target, row) => related.row(target, row)));
-	// the same faults keep the same words, so a cell typed does not drop what the formulas keep worked out
-	const faultsSaid = $derived(JSON.stringify([...seen.faults]));
-	const relatedFaults = $derived.by(() => {
-		void faultsSaid;
-		return untrack(() => seen.faults);
-	});
-	/** The words of the world; they change, and the formulas are worked out again, when a related database does. */
+	/** What its readers see, worked out in one order (the relations, the rollups, the formulas) and kept between changes. */
+	const work = new DatabaseWork<ReadWords>();
+	/** The words of the world, given which other sides cannot be read; made anew, and everything worked out again, when a
+	 * related database changes. */
 	const worldWords = $derived.by(() => {
 		for (const p of raw.properties) if (p.type === 'relation' && p.target !== undefined) void related.source(p.target)?.rows;
-		return withRows(wordsOf(members, today, getLocale()), related, relatedFaults);
+		const base = wordsOf(members, today, getLocale());
+		return (faults: ReadonlyMap<string, MirrorFault>) => withRows(base, related, faults);
 	});
 	/** A formula naming `now` or `today` is worked out again as the clock moves (D-057). */
 	const clockNeed = $derived(clockOf(formulasOf(raw)));
 	const clock = new FormulaClock(() => clockNeed);
-	const formulaWords = $derived(clockNeed === null ? worldWords : { ...worldWords, now: clock.now });
-	const formulas = new FormulaMemo();
-	const worked = $derived(formulas.work(raw, seen.rows, formulaWords));
+	const worked = $derived(
+		work.work({
+			id,
+			database: raw,
+			rows: store.rows,
+			source: (target) => related.source(target),
+			row: (target, row) => related.row(target, row),
+			words: worldWords,
+			now: clockNeed === null ? undefined : clock.now
+		})
+	);
 	const database = $derived(worked.database);
-	const words = $derived(withFaults(worldWords, worked.columns, raw));
+	const words = $derived(withFaults(worked.words, worked.columns, raw));
 	const all = $derived(worked.rows);
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------

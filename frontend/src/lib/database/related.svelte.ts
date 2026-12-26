@@ -577,6 +577,7 @@ export function relationsOf(
 		...relatedPick(related, held),
 		self,
 		databases,
+		database: (target) => related.database(target),
 		otherSide,
 		sideOf: (field) => {
 			if (field.type !== 'relation' || field.mirror === undefined) return undefined;

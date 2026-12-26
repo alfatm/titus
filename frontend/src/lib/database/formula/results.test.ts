@@ -216,7 +216,6 @@ describe('FormulaMemo', () => {
 		const second = memo.work(db, next, w);
 		expect(second.rows[7].values.get('f')).toEqual({ number: 101 });
 		expect(second.rows[3]).toBe(first.rows[3]);
-		expect(second.database).toBe(first.database);
 		expect(second.columns).toBe(first.columns);
 	});
 

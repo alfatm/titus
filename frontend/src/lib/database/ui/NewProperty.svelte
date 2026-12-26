@@ -10,7 +10,8 @@
 	is made first; its other side is made once that database's document is here, and when it is refused or locked the
 	relation stands alone and a toast says so (D-055). Escape on the panel goes back to the databases.
 
-	*Formula* is made at once, with no text; the owner opens its editor, told by `onmade` what was made (D-057).
+	*Formula* is made at once, with no text; the owner opens its editor, told by `onmade` what was made (D-057). So is
+	*Rollup*, with nothing chosen; the owner opens its menu on its three choices (D-061).
 -->
 <script lang="ts">
 	import { ArrowUpRight } from '@lucide/svelte';
