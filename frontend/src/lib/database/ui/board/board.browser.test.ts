@@ -33,7 +33,8 @@ const STAGE: Property = {
 const NOTE: Property = { id: 'note', name: 'Note', type: 'text', options: [] };
 const DUE: Property = { id: 'due', name: 'Due', type: 'date', options: [] };
 const SITE: Property = { id: 'site', name: 'Site', type: 'url', options: [] };
-const DB: Database = { titleName: 'Name', properties: [STAGE, NOTE, DUE, SITE], views: [] };
+const SIZE: Property = { id: 'size', name: 'Size', type: 'number', options: [] };
+const DB: Database = { titleName: 'Name', properties: [STAGE, NOTE, DUE, SITE, SIZE], views: [] };
 
 function boardView(over: Partial<View> = {}): View {
 	return {
@@ -302,21 +303,33 @@ describe('the board', () => {
 		expect(calls.open).toEqual(['a']);
 	});
 
-	// Mutation: a date's month column taking a drop (a value made up), its title not saying why, or the column of no
-	// value refusing what it can say (a cleared date).
+	// Mutation: a range's column taking a drop (a value made up), its title not saying why, or the column of no value
+	// refusing what it can say (a cleared number).
 	it('refuses a column whose value cannot be said, and says why', () => {
-		const rows = [row('x', { due: { date: '2026-12-25' } }), row('y', { due: { date: '2027-01-03' } })];
-		const { root, calls } = makeBoard({ rows, view: boardView({ group: 'due' }) });
-		const up = dragTo(card(root, '2026-12', 'x'), ...spot(root, '2027-01', 'y', 'bottom'));
-		const refused = column(root, '2027-01');
+		const rows = [row('x', { size: { number: 5 } }), row('y', { size: { number: 12 } })];
+		const { root, calls } = makeBoard({ rows, view: boardView({ group: 'size', grouping: { step: 10 } }) });
+		const up = dragTo(card(root, '0', 'x'), ...spot(root, '10', 'y', 'bottom'));
+		const refused = column(root, '10');
 		expect(refused.hasAttribute('data-drop-on')).toBe(true);
 		expect(refused.hasAttribute('data-refuses')).toBe(true);
-		expect(refused.title).toBe('Cards do not move between months: change the date on the card');
+		expect(refused.title).toBe('Cards do not move between ranges: change the number on the card');
 		up();
 		expect(calls.set).toEqual([]);
 		expect(refused.title).toBe('');
-		dragTo(card(root, '2026-12', 'x'), ...spot(root, '', null, 'top'))();
-		expect(calls.set).toEqual([{ row: 'x', prop: 'due', value: null }]);
+		dragTo(card(root, '0', 'x'), ...spot(root, '', null, 'top'))();
+		expect(calls.set).toEqual([{ row: 'x', prop: 'size', value: null }]);
+	});
+
+	// Mutation: a card dropped into another week landing on the week's first day, losing its time, or the weeks counted
+	// from Monday for an English reader.
+	it('drags a card between weeks, its weekday and its time kept', () => {
+		const rows = [row('x', { due: { date: '2026-12-23T18:00' } }), row('y', { due: { date: '2027-01-04' } })];
+		const { root, calls } = makeBoard({ rows, view: boardView({ group: 'due', grouping: { by: 'week' } }) });
+		expect(Array.from(root.querySelectorAll<HTMLElement>('[data-col]')).map((c) => c.dataset.col)).toEqual(['', '2026-12-20', '2027-01-03']);
+		expect(column(root, '2027-01-03').querySelector('.ch')?.textContent).toContain('Week of Jan 3, 2027');
+		dragTo(card(root, '2026-12-20', 'x'), ...spot(root, '2027-01-03', 'y', 'bottom'))();
+		expect(calls.set).toEqual([{ row: 'x', prop: 'due', value: { date: '2027-01-06T18:00' } }]);
+		expect(cardIds(root, '2027-01-03')).toEqual(['y', 'x']);
 	});
 });
 

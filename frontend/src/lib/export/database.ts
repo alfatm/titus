@@ -10,7 +10,7 @@
 
 import { groupedOnce, toCsv } from '#lib/database/csv';
 import { applyFilter } from '#lib/database/filter';
-import { groupRows } from '#lib/database/group';
+import { groupRows, leavesOf } from '#lib/database/group';
 import { viewsOf } from '#lib/database/read';
 import { applySorts } from '#lib/database/sort';
 import { fieldName } from '#lib/database/ui/labels';
@@ -158,7 +158,7 @@ export function shownTable(database: Database, rows: readonly Row[], set: string
 	const sorted = applySorts(passed, view.sorts, database, words);
 	// as the view groups them: a calendar and a chart lay rows by their own settings, and group nothing here
 	const grouped = view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined);
-	const list = grouped ? groupedOnce(groupRows(sorted, view, database, words)) : sorted;
+	const list = grouped ? groupedOnce(leavesOf(groupRows(sorted, view, database, words))) : sorted;
 	return { fields, rows: list.slice(0, SHOWN_ROWS_MAX), more: Math.max(0, list.length - SHOWN_ROWS_MAX) };
 }
 

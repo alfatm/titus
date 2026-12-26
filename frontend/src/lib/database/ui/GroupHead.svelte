@@ -1,7 +1,8 @@
 <!--
 	A group's heading (offidia's `groupHead`): the button that folds it, telling whether it is open, then what the group
-	stands for (an option's pill, ticked or not in words, a month, a member, or no value of the property) and how many
-	rows it holds. It spans the columns as one cell of the grid; Enter or Space on it folds, as the button does.
+	stands for (an option's pill, else its words, or no value of the property) and how many rows it holds. It spans the
+	columns as one cell of the grid; Enter or Space on it folds, as the button does. A group within a group (D-072)
+	stands indented under its group's heading.
 -->
 <script lang="ts">
 	import { ChevronDown, ChevronRight } from '@lucide/svelte';
@@ -23,7 +24,7 @@
 		gutter = true
 	}: {
 		line: Line & { kind: 'head' };
-		/** The property grouped by. */
+		/** The property grouped by at the heading's level. */
 		field: Field | undefined;
 		words: Words;
 		index: number;
@@ -37,7 +38,7 @@
 
 	const group = $derived(line.group);
 	/** What the group stands for, in words: a screen reader's name of the fold button too. */
-	const label = $derived(groupLabel(group, field, words));
+	const label = $derived(groupLabel(group, field));
 	const count = $derived(new Intl.NumberFormat(words.locale).format(group.rows.length));
 </script>
 
@@ -50,6 +51,8 @@
 		aria-colspan={span}
 		aria-colindex={1}
 		aria-expanded={!line.folded}
+		style:padding-inline-start={line.depth === 1 ? '28px' : undefined}
+		data-depth={line.depth ?? 0}
 		data-cell
 		data-line={line.key}
 		data-col={0}

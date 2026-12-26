@@ -21,9 +21,9 @@ describe('the lines of a table', () => {
 		const a = row('a');
 		const b = row('b');
 		const groups: Group[] = [
-			{ key: 'x', of: { kind: 'none' }, rows: [a, b] },
-			{ key: 'y', of: { kind: 'none' }, rows: [a] },
-			{ key: 'z', of: { kind: 'none' }, rows: [] }
+			{ key: 'x', of: { kind: 'none' }, label: '', path: ['x'], rows: [a, b] },
+			{ key: 'y', of: { kind: 'none' }, label: '', path: ['y'], rows: [a] },
+			{ key: 'z', of: { kind: 'none' }, label: '', path: ['z'], rows: [] }
 		];
 		const keys = viewLines([a, b], groups, new Set(['y']), all, new Map()).map((l) => l.key);
 		expect(keys).toEqual(['h:x', 'g:x:r:a', 'g:x:r:b', 'f:x', 'a:x', 'h:y', 'h:z', 'a:z', 'foot']);
