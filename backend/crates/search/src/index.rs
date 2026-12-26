@@ -13,7 +13,8 @@
 //! compares against what the one before it left, so a name that came or went is told by exactly one of them.
 //!
 //! A row's values (D-052) give one more entry, first in the page, under `text::VALUES_ID`: found by search, and no
-//! block for links, people, tasks or reminders, none of which read it.
+//! block for people, tasks or reminders, none of which read it. The uploaded files its files values name (D-059) are
+//! links of that entry, as a picture's are of its block.
 //!
 //! The page's tags (D-047) are read from the same document and replace the old ones in the same transaction.
 //!

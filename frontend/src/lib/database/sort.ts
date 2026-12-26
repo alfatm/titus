@@ -1,6 +1,7 @@
 // Sorts (D-053), offidia's keys (db-filter-sort.js): a number and a row's number (D-058) by its value, a select by its options' order, a status by
 // its group then its order, a checkbox unticked first, a date by its text (a wall clock), a moment by its time, a
-// relation by the first title it shows, the rest by the text the cell shows in the reader's language. A row with no value stands last whichever way; rows with the
+// relation by the first title it shows, files by the first one's name (D-059), the rest by the text the cell shows in
+// the reader's language. A row with no value stands last whichever way; rows with the
 // same keys keep their own order (D-012), which is also the order when nothing sorts.
 
 import { momentOf, relatedTitles, rowValue, shown } from './values';
@@ -61,6 +62,11 @@ function keyer(field: Field, words: Words): (row: Row) => Key {
 				const v = rowValue(field, row);
 				const first = v !== undefined && 'rows' in v ? relatedTitles(field, v.rows, words)[0] : undefined;
 				return first ?? null;
+			};
+		case 'files':
+			return (row) => {
+				const v = rowValue(field, row);
+				return v !== undefined && 'files' in v ? v.files[0].name : null;
 			};
 		case 'created_at':
 		case 'edited_at':

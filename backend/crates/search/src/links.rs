@@ -1,6 +1,6 @@
 //! What a page links to, as the index keeps it (D-034): read from the same document as its text ([`crate::text`]),
 //! from what a reader sees of each live block — never a deleted block, a deleted row or column of a table, or the
-//! hidden text of a type that shows none.
+//! hidden text of a type that shows none — and the uploaded files a row's files values name (D-059).
 
 use crate::text;
 use model::link::{self, Target};
@@ -83,6 +83,22 @@ pub fn links(doc: &Doc) -> Vec<Link> {
                     page: None,
                     target_block: None,
                     asset: Some(asset),
+                });
+            }
+        }
+    }
+    // A row's files (D-059) name uploaded files as a picture's block does, so whatever one day removes the files nobody
+    // names sees them; they stand under the entry of the row's values, which their names give the page.
+    for (_key, files) in text::files_of(&txn) {
+        for file in files {
+            let uploaded = model::values::asset_of(&file.src);
+            if let Some(asset) = uploaded {
+                found.insert(Link {
+                    block: text::VALUES_ID.to_owned(),
+                    kind: Kind::Asset,
+                    page: None,
+                    target_block: None,
+                    asset: Some(asset.to_owned()),
                 });
             }
         }

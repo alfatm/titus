@@ -1059,6 +1059,7 @@
 	"db_type_edited_by": "Кто изменил",
 	"db_type_relation": "Связь",
 	"db_type_row_number": "ID",
+	"db_type_files": "Файлы и медиа",
 	"db_kind_table": "Таблица",
 	"db_kind_board": "Доска",
 	"db_kind_list": "Список",

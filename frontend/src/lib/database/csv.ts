@@ -8,13 +8,14 @@
 import { dateText } from '#lib/editor/model/date';
 import { exportName } from '#lib/editor/model/markdown';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { NO, YES, momentOf, numberIn, parseValue, relatedTitles, rowNumberLabel, rowValue, typedDate, typedNumber } from './values';
+import { NO, YES, filesText, momentOf, numberIn, parseValue, relatedTitles, rowNumberLabel, rowValue, typedDate, typedNumber } from './values';
 import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
  * range's end after an arrow, options and people by name, a moment as the server sent it; a relation's rows by their
- * titles, which do not read back in yet; a row's number as shown, after its prefix (D-058). */
+ * titles, which do not read back in yet; a row's number as shown, after its prefix (D-058); files as `filesText`
+ * says them, an upload by its name, which does not read back in, a link by its address, which does (D-059). */
 function csvText(field: Field, row: Row, words: Words): string {
 	const moment = momentOf(field, row);
 	if (moment !== undefined) return moment;
@@ -31,6 +32,7 @@ function csvText(field: Field, row: Row, words: Words): string {
 	}
 	if ('date' in v) return v.end === undefined ? dateText(v.date) : `${dateText(v.date)} → ${dateText(v.end)}`;
 	if ('rows' in v) return relatedTitles(field, v.rows, words).join(', ');
+	if ('files' in v) return filesText(v.files);
 	return v.people.map((id) => words.member(id)).join(', ');
 }
 

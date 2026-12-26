@@ -5,10 +5,12 @@
 //! same way the editor does: the `blocks` map, each block read through its type, hidden text left out. What
 //! the editor shows, this says; what it hides, this never indexes.
 //!
-//! A row of a database (D-052) says the text of its values too, read from its `values` map: search finds a row by
-//! them. They are no block: nothing links from them, names a member in them or ticks them, and nothing jumps to them.
+//! A row of a database (D-052) says the text of its values too, read from its `values` map, and the names of its files
+//! (D-059): search finds a row by them. They are no block: nothing names a member in them or ticks them, and nothing
+//! jumps to them; the one link they hold is an uploaded file a files value names ([`crate::links`]).
 
 use erris::prelude::*;
+use model::values::{FileRef, Value};
 use yrs::updates::decoder::Decode;
 use yrs::{Any, Doc, GetString, Map, MapRef, Out, ReadTxn, Transact, Update};
 
@@ -238,14 +240,18 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
 }
 
 /// The text of a row's values (D-052) as one entry of the index under [`VALUES_ID`], first in the page: every value of
-/// the text kind (`{"text": …}`, nothing beside it) in the order of its property's id, its control characters read as
-/// spaces, trimmed, those left empty dropped, joined by line breaks, and cut as a block's body. `None` when the
-/// document holds no such value, or no `values` map: a page that is no row has no such entry. The map is read, never
-/// created.
+/// the text kind (`{"text": …}`, nothing beside it), and the names of the files of every files value (D-059) joined by
+/// `, `, in the order of its property's id, its control characters read as spaces, trimmed, those left empty dropped,
+/// joined by line breaks, and cut as a block's body. `None` when the document holds no such value, or no `values` map:
+/// a page that is no row has no such entry. The map is read, never created.
 pub fn values(doc: &Doc) -> Option<BlockText> {
     let txn = doc.transact();
     let root = txn.get_map("values")?;
     let mut texts: Vec<(String, String)> = Vec::new();
+    for (key, files) in files_of(&txn) {
+        let names: Vec<String> = files.into_iter().map(|file| file.name).collect();
+        texts.push((key, names.join(", ")));
+    }
     for (key, value) in root.iter(&txn) {
         let Out::Any(Any::Map(fields)) = value else {
             continue;
@@ -269,6 +275,27 @@ pub fn values(doc: &Doc) -> Option<BlockText> {
     let joined = texts.into_iter().map(|(_key, text)| text).collect::<Vec<_>>().join("\n");
     let body: String = joined.chars().take(BODY_MAX_CHARS).collect();
     Some(BlockText { id: VALUES_ID.to_owned(), pos: String::new(), body })
+}
+
+/// The files values (D-059) of a row's `values` map, by property id, as `model::values` reads them: a value it would
+/// not read, as the server's copy would not hold it, gives nothing. None without the map, which is read, never created.
+pub(crate) fn files_of<T: ReadTxn>(txn: &T) -> Vec<(String, Vec<FileRef>)> {
+    let Some(root) = txn.get_map("values") else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (key, value) in root.iter(txn) {
+        let Out::Any(any @ Any::Map(_)) = value else {
+            continue;
+        };
+        let mut spelt = String::new();
+        any.to_json(&mut spelt);
+        let read = model::values::read_spelt(key, &spelt);
+        if let Some(Value::Files(files)) = read {
+            found.push((key.to_owned(), files));
+        }
+    }
+    found
 }
 
 /// A card's text: the fields [`card_fields`] names for `kind`, then its caption's text (D-026); the parts that are

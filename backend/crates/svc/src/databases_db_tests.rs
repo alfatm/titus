@@ -105,6 +105,18 @@ fn every_kind(member: UserId) -> Vec<Value> {
             "property_id": "h-rows",
             "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"],
         }),
+        json!({
+            "property_id": "i-files",
+            "files": [
+                {
+                    "src": format!("asset:{}", "0a".repeat(32)),
+                    "name": "plan.pdf",
+                    "type": "application/pdf",
+                    "size": 3_000_000_000.0,
+                },
+                { "src": "https://example.com/a.png", "name": "a.png" },
+            ],
+        }),
     ]
 }
 
@@ -114,9 +126,10 @@ fn every_kind(member: UserId) -> Vec<Value> {
 /// Mutations: the mark not set, a request sent twice making two pages or two first edits, the properties written
 /// outside `props`, the title column's name not taken from the wire or written elsewhere than the client's rename puts
 /// it (a map under `title` in `props`), a value written in a shape the copy cannot read (the row answers without it),
-/// a whole number written as another, a date's end, a member or a related row dropped, rows sent twice made twice,
-/// values answered out of their order, the copy of a row made by `createRows` not filed with its first edit, a row
-/// number's prefix not written, the rows' numbers not answered or answered out of the order they were made.
+/// a whole number written as another, a date's end, a member, a related row or a file's type or size dropped, rows sent
+/// twice made twice, values answered out of their order, the copy of a row made by `createRows` not filed with its
+/// first edit, a row number's prefix not written, the rows' numbers not answered or answered out of the order they
+/// were made; a files property refused.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> erris::Result<()> {
@@ -133,6 +146,7 @@ async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> err
             },
             { "id": "n", "name": "Cost", "type": "number", "format": "comma" },
             { "id": "key", "name": "ID", "type": "row_number", "prefix": "TASK" },
+            { "id": "att", "name": "Files", "type": "files" },
         ],
         "views": [{ "id": "v1", "name": "", "kind": "board", "group": "st" }],
     });
@@ -316,7 +330,8 @@ async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::R
 ///
 /// Mutations: an unchanged value written again, an empty text written instead of cleared, any check of a value left
 /// out (two kinds, a control character, an option twice, a day that does not exist, an end with no date, the title's
-/// id, a property twice, a related row twice, 501 related rows), a page that is no row written into, the lock unread.
+/// id, a property twice, a related row twice, 501 related rows, a file's source, name, type or size, 101 files), a page
+/// that is no row written into, the lock unread; a file's name not folded to one line as a title's is.
 #[tokio::test]
 #[ignore = "database"]
 async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<()> {
@@ -340,6 +355,10 @@ async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<(
     be::eq!(edit_count(pool, row).await?, 2, "and clearing what is not there writes nothing")?;
 
     let past_rows: Vec<uuid::Uuid> = (0..=model::values::ROWS_MAX).map(|_| uuid::Uuid::new_v4()).collect();
+    let file = |src: &str, name: &str| json!({ "src": src, "name": name });
+    let asset = format!("asset:{}", "0a".repeat(32));
+    let past_files: Vec<Value> = (0..=model::values::FILES_MAX).map(|_| file("https://e.com/a", "a")).collect();
+    let files = |files: &[Value]| json!([{ "property_id": "p", "files": files }]);
     let bad = [
         (json!([{ "property_id": "p", "text": "a", "number": 1.0 }]), "fields of two kinds"),
         (json!([{ "property_id": "p", "text": "a\u{7}" }]), "a control character"),
@@ -351,12 +370,31 @@ async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<(
         (json!([{ "property_id": "p", "text": "a" }, { "property_id": "p", "text": "b" }]), "a property twice"),
         (json!([{ "property_id": "p", "rows": [row.0, row.0] }]), "a related row twice"),
         (json!([{ "property_id": "p", "rows": past_rows }]), "501 related rows"),
+        (files(&[file("data:image/png;base64,AAAA", "a")]), "a `data:` file"),
+        (files(&[file("file:///etc/passwd", "a")]), "a `file:` file"),
+        (files(&[file("/v1/assets/x", "a")]), "a relative address"),
+        (files(&[file(&format!("https://e.com/{}", "a".repeat(1_990)), "a")]), "a long address"),
+        (files(&[file(&format!("asset:{}", "A".repeat(64)), "a")]), "an upper-case asset"),
+        (files(&[file("https://e.com/a", "")]), "an empty name"),
+        (files(&[file("https://e.com/a", "\n")]), "a blank name"),
+        (files(&[file("https://e.com/a", &"a".repeat(201))]), "a long name"),
+        (files(&[json!({ "src": "https://e.com/a", "name": "a", "type": "image/png" })]), "a link's type"),
+        (files(&[json!({ "src": "https://e.com/a", "name": "a", "size": 1.0 })]), "a link's size"),
+        (files(&[json!({ "src": asset, "name": "a", "size": 1.5 })]), "a size in parts"),
+        (files(&[json!({ "src": asset, "name": "a", "size": -1.0 })]), "a size below 0"),
+        (files(&[json!({ "src": asset, "name": "a", "type": "t".repeat(101) })]), "a long type"),
+        (files(&past_files), "101 files"),
     ];
     for (values, what) in bad {
         let code = ann.refused(SET_VALUES, json!({ "id": row.0, "values": values })).await?;
         be::eq!(code, "value_invalid", "{what} is refused")?;
     }
     be::eq!(edit_count(pool, row).await?, 2, "and none of them wrote anything")?;
+    let folded = json!([{ "property_id": "f", "files": [file("https://e.com/a", "one\r\ntwo")] }]);
+    let set = ann.ok(SET_VALUES, json!({ "id": row.0, "values": folded })).await?;
+    let want = json!([{ "property_id": "f", "files": [{ "src": "https://e.com/a", "name": "one two" }] }]);
+    be::eq!(set.get("values"), Some(&want), "a file's name is one line, a run of breaks one space")?;
+    be::eq!(edit_count(pool, row).await?, 3, "as one edit")?;
 
     let plain = be::ok!(pages::create(pool, ann.user, None, None).await, "a page that is no row")?.id;
     let values = json!([{ "property_id": "p", "text": "a" }]);
@@ -376,7 +414,7 @@ async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<(
     ann.state.rooms.journal().append(row, ann.user, &update, EditMeta::default()).await?;
     let code = ann.refused(SET_VALUES, json!({ "id": row.0, "values": [{ "property_id": "p", "text": "b" }] })).await?;
     be::eq!(code, "page_locked", "a locked row refuses a change")?;
-    be::eq!(edit_count(pool, row).await?, 3, "and writes nothing")?;
+    be::eq!(edit_count(pool, row).await?, 4, "and writes nothing")?;
     Ok(())
 }
 

@@ -1266,3 +1266,34 @@ fn a_relation_reads_as_the_versions() -> erris::Result<()> {
     be::eq!(restored.get(&txn, "rel"), Some(Out::Any(rows(&[one, two]))), "and the rows the value named")?;
     Ok(())
 }
+
+/// A files value (D-059) comes back with a version as it read then: the files removed since return, the names
+/// changed since read as they were, the order as it was.
+/// Mutation this catches: a value matched by its kind and not by its files, so the value as it is now stays; the
+/// files matched as a set, so a reorder stays.
+#[test]
+fn a_files_value_reads_as_the_versions() -> erris::Result<()> {
+    let asset = format!("asset:{}", "0a".repeat(32));
+    let file = |src: &str, name: &str| object(&[("src", Any::from(src)), ("name", Any::from(name))]);
+    let files = |items: Vec<Any>| object(&[("files", Any::from(items))]);
+    let then = files(vec![file(&asset, "plan.pdf"), file("https://example.com/a.png", "a.png")]);
+    let db = Page::new(1);
+    let values = db.doc.get_or_insert_map(VALUES);
+    {
+        let mut txn = db.doc.transact_mut();
+        values.insert(&mut txn, "f1", then.clone());
+    }
+    let version = db.state();
+    {
+        let mut txn = db.doc.transact_mut();
+        let now = files(vec![file("https://example.com/a.png", "a.png"), file(&asset, "renamed.pdf")]);
+        values.insert(&mut txn, "f1", now);
+    }
+    let after = revert_applied(&db, &version)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let restored = be::some!(txn.get_map(VALUES), "the values")?;
+    be::eq!(restored.get(&txn, "f1"), Some(Out::Any(then)), "the files as the version held them")?;
+    Ok(())
+}

@@ -1059,6 +1059,7 @@
 	"db_type_edited_by": "Last edited by",
 	"db_type_relation": "Relation",
 	"db_type_row_number": "ID",
+	"db_type_files": "Files & media",
 	"db_kind_table": "Table",
 	"db_kind_board": "Board",
 	"db_kind_list": "List",

@@ -16,6 +16,7 @@ import {
 	Hash,
 	Link,
 	List,
+	Paperclip,
 	Phone,
 	SquareCheck,
 	SquareKanban,
@@ -52,7 +53,8 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	edited_at: m.db_type_edited_at,
 	edited_by: m.db_type_edited_by,
 	row_number: m.db_type_row_number,
-	relation: m.db_type_relation
+	relation: m.db_type_relation,
+	files: m.db_type_files
 };
 
 /** offidia's icons of the types (`DB_TYPES`). */
@@ -74,7 +76,8 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	edited_at: ClockArrowUp,
 	edited_by: UserPen,
 	row_number: FingerprintPattern,
-	relation: ArrowUpRight
+	relation: ArrowUpRight,
+	files: Paperclip
 };
 
 /** The name of a type, the title's included. */

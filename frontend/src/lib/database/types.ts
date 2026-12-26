@@ -3,7 +3,7 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
-/** The types of a property: the first wave's, and a relation to another database (D-055). */
+/** The types of a property: the first wave's, a relation to another database (D-055) and files (D-059). */
 export type PropertyType =
 	| 'text'
 	| 'number'
@@ -21,7 +21,8 @@ export type PropertyType =
 	| 'edited_at'
 	| 'edited_by'
 	| 'row_number'
-	| 'relation';
+	| 'relation'
+	| 'files';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'text',
@@ -40,7 +41,8 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'edited_at',
 	'edited_by',
 	'row_number',
-	'relation'
+	'relation',
+	'files'
 ];
 
 /** The types a menu offers to make or change a property into: every one but a relation, which needs the database it
@@ -139,7 +141,18 @@ export type Value =
 	| { options: string[] }
 	| { date: string; end?: string }
 	| { people: string[] }
-	| { rows: string[] };
+	| { rows: string[] }
+	| { files: FileRef[] };
+
+/** One file of a files value (D-059): an upload (`asset:` and its 64 hex digits, with the type the server answered and
+ * its size) or a link to a file elsewhere (an `http(s)` address, neither type nor size); its name one line, never
+ * blank. Its keys stand in this order, so two equal files spell one JSON. */
+export interface FileRef {
+	src: string;
+	name: string;
+	type?: string;
+	size?: number;
+}
 
 export interface Option {
 	id: string;
@@ -264,6 +277,14 @@ export const VALUE_OPTIONS_MAX = 100;
 export const PEOPLE_MAX = 100;
 /** The most rows one relation's value names (D-055). */
 export const ROWS_MAX = 500;
+/** The most files one value names (D-059). */
+export const FILES_MAX = 100;
+/** The longest name of a file, in characters. */
+export const FILE_NAME_MAX = 200;
+/** The longest media type of an uploaded file, in characters. */
+export const FILE_TYPE_MAX = 100;
+/** The longest address of a linked file, in characters. */
+export const FILE_LINK_MAX = 2_000;
 export const VALUES_MAX = 200;
 export const PROPERTIES_MAX = 100;
 /** The views of one place: the database's own, or one block's (D-056). */

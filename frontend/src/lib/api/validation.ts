@@ -46,7 +46,7 @@ export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 't
  * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
  * which the browser that makes it has open, and is made there, in the database's document.
  */
-export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by', 'row_number'])
+export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by', 'row_number', 'files'])
 
 /** The group of a status's option. */
 export const StatusGroupSchema = z.enum(['todo', 'doing', 'done'])
@@ -552,6 +552,18 @@ export const RecentListInputSchema = z.object({
   limit: z.number().int().nullish(),
 })
 
+/** One file of a files value to set (D-059). */
+export const RowFileInputSchema = z.object({
+  /** `asset:` and an uploaded file's 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank: nothing else, never `data:`, `file:` or a relative path. */
+  src: z.string(),
+  /** What the file is called and is saved as: 1 to 200 characters, each run of control characters becoming one space, never blank. */
+  name: z.string(),
+  /** The media type the server answered for the upload, at most 100 characters; never for a link. */
+  type: z.string().nullish(),
+  /** The upload's size in bytes, a whole number from 0; never for a link. */
+  size: z.number().nullish(),
+})
+
 /** One value to set: the fields of one kind; none set clears it. */
 export const RowValueInputSchema = z.object({
   /** The property, by id. */
@@ -572,6 +584,8 @@ export const RowValueInputSchema = z.object({
   people: z.array(UUIDSchema).nullish(),
   /** The rows a relation names, by page id, at most 500, each once; none clears. */
   rows: z.array(UUIDSchema).nullish(),
+  /** The files, at most 100, in order; the same `src` may stand twice; none clears. */
+  files: z.array(z.lazy(() => RowFileInputSchema)).nullish(),
 })
 
 /** What to set of a row's values. */
