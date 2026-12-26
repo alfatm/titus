@@ -195,7 +195,7 @@
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2, Zap } from '@lucide/svelte';
+	import { ArrowUpDown, ArrowUpRight, Ban, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2, Zap } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -230,9 +230,10 @@
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
 	import { defaultOf, observeRowTemplate, readRowTemplate, rowTemplatesOptions, templateActs } from '../row-templates';
 	import type { CellSet } from '../rows.svelte';
+	import type { CellChange } from '../changes';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { fieldMap, fieldOf, isComputed, TITLE } from '../types';
+	import { ROWS_MAX, fieldMap, fieldOf, isComputed, TITLE } from '../types';
 	import type { Database, Field, FileRef, ReadWords, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
@@ -242,11 +243,13 @@
 	import { FormulaClock, clockOf } from '../formula/clock.svelte';
 	import { formulasOf } from '../formula/columns';
 	import { DatabaseWork } from '../worked';
-	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
+	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, undoOnce, withRows } from '../related.svelte';
 	import { readScale, scaleShown } from '../timeline';
 	import type { Place, Scale } from '../timeline';
 	import { foldedGroups, keepFolded, keepOpen, keepScale, keepSeenView, openRows, seenScale, seenView } from '../views-seen';
 	import { NO_TREE, doneField, doneOf, parentProperty, pickRule, subLines, treeOf } from '../sub-items';
+	import { NO_GRAPH, blockedByProperty, blockersOf, closesLoop, depDates, depGraph, depRule, depSettings, follow, rowsOf } from '../dependencies';
+	import type { FollowInput } from '../dependencies';
 	import type { SubLine } from '../sub-items';
 	import type { SubView } from './sub-rows';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
@@ -435,7 +438,7 @@
 		})
 	);
 	const database = $derived(worked.database);
-	const words = $derived(withFaults(worked.words, worked.columns, raw));
+	const words = $derived(withWaiting(withFaults(worked.words, worked.columns, raw)));
 	const all = $derived(worked.rows);
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
@@ -568,8 +571,8 @@
 
 	// ---- Sub-items (D-064) --------------------------------------------------------------------------------------------
 
-	/** A table and a list nest; a board, a gallery and a calendar show every row. */
-	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list'));
+	/** A table, a list and a timeline nest; a board, a gallery and a calendar show every row. */
+	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list' || view.kind === 'timeline'));
 
 	/** The rows whose sub-items this member opened, by view: kept in this browser, folded at first. */
 	const opens = new SvelteMap<string, ReadonlySet<string>>();
@@ -617,10 +620,11 @@
 		return out;
 	});
 
-	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, the parent opened. */
-	function addSub(parent: string, group: Group | null): string | null {
+	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, on `day` when a timeline
+	 * gives one, the parent opened. */
+	function addSub(parent: string, group: Group | null, day?: string): string | null {
 		const kids = tree.children.get(parent) ?? [];
-		const row = addRow(group, false, undefined, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
+		const row = addRow(group, false, day, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
 		if (row !== null) toggleRow(parent, true);
 		return row;
 	}
@@ -655,17 +659,151 @@
 		return n;
 	}
 
+	// ---- Dependencies (D-065) -----------------------------------------------------------------------------------------
+
+	/** The property that says what a row waits for; undefined: dependencies are off. */
+	const blockedBy = $derived(blockedByProperty(database, id));
+	/** The links of every row standing: worked out once a change. */
+	const links = $derived(blockedBy === undefined ? NO_GRAPH : depGraph(all, blockedBy.id));
+	/** The database's own views, whatever place this one shows: the date the plan moves is read from them. */
+	const ownViews = $derived.by(() => {
+		void raw;
+		return readDatabase(source).views.filter((v) => v.set === undefined);
+	});
+	/** The titles of what each row still waits for, by row: none while nothing says done. */
+	const waiting = $derived.by(() => {
+		const out = new Map<string, readonly string[]>();
+		const done = doneField(database);
+		if (blockedBy === undefined || done === undefined) return out;
+		for (const rowId of links.preds.keys()) {
+			const row = rowsById.get(rowId);
+			const blockers = row === undefined ? [] : blockersOf(links, rowsById, done, row);
+			if (blockers.length > 0) out.set(rowId, blockers.map((one) => (one.title === '' ? worked.words.untitled : one.title)));
+		}
+		return out;
+	});
+	const NONE: readonly string[] = [];
+
+	/** `base` saying what each row waits for, while dependencies are on: read as the rows change, the words kept. */
+	function withWaiting(base: ReadWords): ReadWords {
+		return blockedBy === undefined ? base : { ...base, blockers: (row: Row) => waiting.get(row.id) ?? NONE };
+	}
+
+	/** What an act in this view moves along (`follow`): undefined when nothing moves, the plan's date unknown or worked out. */
+	function plan(): Omit<FollowInput, 'rows' | 'changes'> | undefined {
+		if (blockedBy === undefined) return undefined;
+		const settings = depSettings(blockedBy);
+		const dates = settings.shift === 'none' ? undefined : depDates(database, settings, ownViews);
+		return dates === undefined ? undefined : { blockedBy, settings, dates };
+	}
+
+	/** The rows waiting for what `changes` moved or linked, moved along, their changes for the same step; said by count. */
+	function followed(steps: Omit<FollowInput, 'rows' | 'changes'>, before: ReadonlyMap<string, Row>, changes: readonly CellChange[]): CellChange[] {
+		const moved = follow({ ...steps, rows: before, changes });
+		if (moved.cells.length === 0) return [];
+		const more = setCells(store, related, moved.cells).changes;
+		toast(m.db_dep_moved({ n: moved.moved }));
+		return more;
+	}
+
+	/** `to` waits for `from` from now on: refused in words when it does already or it would close a loop. One step, what
+	 * waits for `to` moving along. */
+	function link(from: string, to: string): void {
+		const held = blockedBy;
+		if (held === undefined || from === to || readonly) return;
+		const now = rowsOf(store.stored(to, held.id));
+		if (now.includes(from)) toast(m.db_dep_already());
+		else if (closesLoop(links, from, to)) toast(m.db_dep_loop());
+		else if (now.length >= ROWS_MAX) toast(m.db_relation_full_plain({ max: ROWS_MAX }));
+		else set([{ row: to, field: held, value: { rows: [...now, from] } }]);
+	}
+
+	/** `to` no longer waits for `from`: one step, said with *Undo*. */
+	function unlink(from: string, to: string): void {
+		const held = blockedBy;
+		if (held === undefined || readonly) return;
+		const rest = rowsOf(store.stored(to, held.id)).filter((one) => one !== from);
+		const changes = set([{ row: to, field: held, value: rest.length === 0 ? null : { rows: rest } }]);
+		if (changes.length === 0) return;
+		const back = undoOnce(cellsRouter(store, related), changes);
+		toast(m.db_dep_unlinked({ from: titleOf(from), to: titleOf(to) }), { action: { label: m.toast_undo(), run: () => void back() } });
+	}
+
+	/** What a timeline is given to draw and make the links; null while they are off or it shows no arrows. */
+	const timelineDeps = $derived(blockedBy === undefined || view.noDeps === true ? null : { field: blockedBy, link, unlink });
+
+	/** *Blocked by…* from a row's menu: that relation's picker for the row, where the row stands. */
+	let waitPick = $state<{ row: string; anchor: HTMLElement; seq: number } | null>(null);
+	let waitSeq = 0;
+
+	function pickWaiting(row: string): void {
+		const active = document.activeElement;
+		const anchor = active instanceof HTMLElement && rootEl?.contains(active) === true ? active : (rootEl?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"]`) ?? rootEl);
+		if (anchor === undefined || anchor === null) return;
+		waitPick = { row, anchor, seq: ++waitSeq };
+	}
+
+	function askWaiting(row: string, anchor: HTMLElement, first: Field): CellAsk {
+		const field = (): Field => blockedBy ?? first;
+		return {
+			get field() {
+				return field();
+			},
+			get value() {
+				const one = rowsById.get(row);
+				return one === undefined ? undefined : rowValue(field(), one);
+			},
+			get words() {
+				return words;
+			},
+			get members() {
+				return members;
+			},
+			get edit() {
+				return edit;
+			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(field(), [row]) ?? 0;
+			},
+			get rule() {
+				return relations?.rule(field(), [row]);
+			},
+			set: (value) => void set([{ row, field: field(), value }]),
+			close: () => {
+				waitPick = null;
+				void tick().then(() => anchor.focus());
+			},
+			row
+		};
+	}
+	const waitAsk = $derived(waitPick === null || blockedBy === undefined ? null : askWaiting(waitPick.row, waitPick.anchor, blockedBy));
+
+	// Dependencies turned off, or the row gone, while the picker stands: it closes.
+	$effect(() => {
+		const pick = waitPick;
+		if (pick !== null && (blockedBy === undefined || !rowsById.has(pick.row))) untrack(() => (waitPick = null));
+	});
+
 	// ---- Writing ------------------------------------------------------------------------------------------------------
 
 	/** One step of cells, recorded for Ctrl+Z: the other side of a relation is written into the rows that hold it, and a
-	 * holder that cannot take one more row is named; unless `automated` is false, with what the automations write. */
-	function set(cells: readonly CellSet[], automated = true): void {
-		if (readonly) return;
-		// what the automations set is one with the act (D-069); a CSV's cells set none off
-		const step = automated ? withAutomations(automations, raw, cells, (row, prop) => store.stored(row, prop), acted()) : cells;
+	 * holder that cannot take one more row is named. With `acts` (an act of this member's here, not an import), what the
+	 * automations write is one with the act (D-069), and the rows waiting for what it moved or linked move along in the
+	 * same step (D-065). The changes recorded. */
+	function set(cells: readonly CellSet[], acts = true): CellChange[] {
+		if (readonly) return [];
+		const steps = acts ? plan() : undefined;
+		const before = rowsById;
+		const step = acts ? withAutomations(automations, raw, cells, (row, prop) => store.stored(row, prop), acted()) : cells;
 		const { changes, full } = setCells(store, related, step);
-		undo?.record(changes);
+		const more = steps === undefined ? [] : followed(steps, before, changes);
+		const recorded = more.length === 0 ? changes : [...changes, ...more];
+		undo?.record(recorded);
 		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
+		return recorded;
 	}
 
 	/** An upload into a row's files that landed: added to the value as it stands now, one step of Ctrl+Z; dropped when the
@@ -706,8 +844,8 @@
 		? null
 		: {
 				...relationsOf(related, (row, prop) => store.stored(row, prop), () => targets),
-				// a row is never offered as its own parent, nor what stands under it (D-064)
-				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows)
+				// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
+				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 			};
 
 	/** The other sides of relations among the properties. */
@@ -892,6 +1030,7 @@
 				}
 			},
 			...(parentField === undefined ? [] : [{ label: m.db_sub_new(), icon: CornerDownRight, action: () => newSubFromMenu(row) }]),
+			...(blockedBy === undefined ? [] : [{ label: m.db_dep_menu(), icon: Ban, action: () => pickWaiting(row) }]),
 			// a template is made of a row the server holds, and under the lock none is made (D-060)
 			...(edit === null || !store.made(row) ? [] : [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(row) }]),
 			{
@@ -1621,6 +1760,14 @@
 				onhold={hold}
 				scale={timelineScale}
 				onscale={chooseScale}
+				deps={timelineDeps}
+				sub={subView}
+				onaddsub={(parent, group, day) => {
+					const row = addSub(parent, group, day);
+					if (row !== null) opening = row;
+				}}
+				onplace={(row, after) => store.place(row, after)}
+				sorted={shown.sorts.length > 0}
 				place={placeOf(view.id)}
 				ondeleted={deleted}
 			/>
@@ -1732,6 +1879,11 @@
 			<CellEditor ask={bulkAsk} anchor={bulk.anchor} ondeleted={deleted} />
 		{/key}
 	{/if}
+	{#if waitPick !== null && waitAsk !== null}
+		{#key waitPick.seq}
+			<CellEditor ask={waitAsk} anchor={waitPick.anchor} ondeleted={deleted} />
+		{/key}
+	{/if}
 </div>
 
 {#if templatesAt !== null}
@@ -1762,6 +1914,7 @@
 		oncsvin={readonly ? undefined : () => void importCsv()}
 		self={id}
 		onopenall={nesting ? openAll : undefined}
+		{ownViews}
 	/>
 {/if}
 

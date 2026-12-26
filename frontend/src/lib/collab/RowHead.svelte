@@ -95,8 +95,10 @@
 	import { withFaults } from '#lib/database/ui/formula-words';
 	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
+	import RowBlocked from '#lib/database/ui/RowBlocked.svelte';
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
 	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
+	import { NO_GRAPH, blockedByProperty, blockersOf, depGraph, depRule } from '#lib/database/dependencies';
 	import { LOCAL } from '#lib/editor/model/page';
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
@@ -279,8 +281,8 @@
 	 * holds it, and the databases. */
 	const relations = {
 		...relationsOf(related, (_row, prop) => values.get(prop), () => targets),
-		// a row is never offered as its own parent, nor what stands under it (D-064)
-		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows)
+		// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
+		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 	};
 
 	/** The other sides among the properties: a change of one is written into the rows that hold the relation, and what
@@ -331,6 +333,21 @@
 		if (!stored) return;
 		opening = null;
 		void goto(`/p/${encodeURIComponent(made)}`);
+	});
+
+	/** Dependencies (D-065): what this row still waits for, from the database's rows joined for its relation to itself;
+	 * this row as its own document holds it. Not on a template. A date changed here moves nothing that waits for it. */
+	const blockedBy = $derived(template ? undefined : blockedByProperty(rowDb.database, rowDb.id));
+	const depRows = $derived.by(() => {
+		const rows = blockedBy === undefined ? undefined : related.source(rowDb.id)?.rows;
+		if (rows === undefined) return undefined;
+		const standing = rows.some((one) => one.id === live.id);
+		return standing ? rows.map((one) => (one.id === live.id ? held : one)) : [...rows, held];
+	});
+	const links = $derived(blockedBy === undefined || depRows === undefined ? NO_GRAPH : depGraph(depRows, blockedBy.id));
+	const blockers = $derived.by(() => {
+		if (depRows === undefined) return [];
+		return blockersOf(links, new Map(depRows.map((one) => [one.id, one])), doneField(rowDb.database), held);
 	});
 
 	/** The wait for the database's document came round. */
@@ -385,6 +402,9 @@
 			untitled={words.untitled}
 			onadd={readonly || locked ? null : addSub}
 		/>
+	{/if}
+	{#if blockers.length > 0}
+		<RowBlocked rows={blockers} untitled={words.untitled} />
 	{/if}
 {:else if !readonly && failed}
 	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>

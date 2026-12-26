@@ -12,12 +12,21 @@
 	title and the days. Its middle dragged moves it, an edge stretches it, the days said on it as it goes, the view
 	scrolling by itself at the edges; Escape, or letting go where it was, writes nothing; a press opens the row. A date
 	nobody may write keeps its bar still, saying why. Long views draw only the lines near the window (`LinesWindow`), and
-	the labels near it sideways.
+	the labels near it sideways. With dependencies (D-065), arrows run from the end of a bar to the start of each
+	bar that waits for it, red and dashed when that one starts before the first ends, for the lines drawn; they follow a
+	bar while it is dragged. A dot at a bar's end, dragged onto another row's line, hands the owner a link; Escape cancels;
+	a press on an arrow hands it the link to take apart.
+
+	Nested (`sub`, D-064), the lines are laid as a table lays them: the title at its depth after a toggle (in the track's
+	corner when there is no table at the left), *+ New sub-item* under an open parent's children on today or the day
+	pressed, a parent the filter hides drawn dimmed, its bar never moved by hand. No arrow runs to a row folded away.
 
 	The keyboard: one Tab stop, ↑ ↓ Home End PageUp PageDown over the lines, ← → over a row's cells, the track last; Enter
 	on the track opens the row, on a side cell or F2 edits it through `CellEditor`, a checkbox ticks; Alt+← → moves the bar a
 	day, Alt+Shift+← → its end, said in a live region; the menu key or Shift+F10 opens the row's menu; Enter on a heading
-	folds it, on *New* makes a row. The place looked at is the owner's (`place`), kept through a redraw, a change of scale
+	folds it, on *New* makes a row; nested, Alt+→ and Alt+← on a title open and fold its row, with Shift move it under the
+	row above and out to its parent's level (Alt+← → on the track still move the bar).
+		folds it, on *New* makes a row. The place looked at is the owner's (`place`), kept through a redraw, a change of scale
 	(its middle stays) and a row a peer edits. Nothing is stored here: the owner is handed what to write.
 -->
 <script lang="ts">
@@ -49,6 +58,7 @@
 		timelineKey
 	} from '../timeline';
 	import type { Grip, Place, Scale, Span } from '../timeline';
+	import { arrowPath, rowsOf } from '../dependencies';
 	import { TITLE, fieldOf, isComputed } from '../types';
 	import type { Database, Field, ReadWords, Row, Value, View } from '../types';
 	import { rowValue } from '../values';
@@ -60,10 +70,12 @@
 	import GroupHead from './GroupHead.svelte';
 	import { fieldName, kindLabel, typeIcon, typeLabel, madeAs } from './labels';
 	import { viewLines } from './lines';
-	import type { Line, LineCache } from './lines';
+	import type { Line, LineCache, SubPlace } from './lines';
 	import { LinesWindow } from './lines-window.svelte';
 	import RowFault from './RowFault.svelte';
 	import { windowOf } from './scroller';
+	import { keyParent, parentValue } from './sub-rows';
+	import type { SubView } from './sub-rows';
 	import { faultsOf } from './view-rows';
 
 	interface Props {
@@ -107,6 +119,16 @@
 		/** The place looked at, kept by the owner for the view while the page stands; written here. */
 		place: Place;
 		ondeleted?(name: string): void;
+		/** Dependencies (D-065): the relation saying what a row waits for, and the owner's acts that link two rows (`to`
+		 * waits for `from`) and take a link apart; null or absent: no arrows are drawn. */
+		deps?: { field: Field; link(from: string, to: string): void; unlink(from: string, to: string): void } | null;
+		/** Nested (D-064): the rows' lines and what opens, folds and moves them; null or absent: not nested. */
+		sub?: SubView | null;
+		/** *+ New sub-item* under `parent`, in `group`, on `day`. */
+		onaddsub?(parent: string, group: Group | null, day: string): void;
+		/** A row moved out to its parent's level by the keys goes right after `after` among the rows, unless `sorted`. */
+		onplace?(row: string, after: string | null): void;
+		sorted?: boolean;
 	}
 
 	let {
@@ -133,7 +155,12 @@
 		scale,
 		onscale,
 		place,
-		ondeleted
+		ondeleted,
+		deps = null,
+		sub = null,
+		onaddsub,
+		onplace,
+		sorted = false
 	}: Props = $props();
 
 	/** A line's height: every line one, so the window counts them without measuring. */
@@ -157,13 +184,13 @@
 		const out = new Map<string, Span>();
 		const f = field;
 		if (f === undefined) return out;
-		for (const row of rows) {
+		for (const row of [...rows, ...dimmedRows]) {
 			const span = spanOf(f, endField, row);
 			if (span !== undefined) out.set(row.id, span);
 		}
 		return out;
 	});
-	const undated = $derived(field === undefined ? 0 : rows.length - spans.size);
+	const undated = $derived(field === undefined ? 0 : rows.filter((row) => !spans.has(row.id)).length);
 
 	/** How far ‹ › lengthened the span, as the owner keeps it. */
 	// svelte-ignore state_referenced_locally
@@ -205,7 +232,10 @@
 
 	const groupField = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
 	const cache: LineCache = new Map();
-	const lines = $derived(viewLines(rows, groups, folded, { add: !readonly && field !== undefined, groupFoot: false, foot: false }, cache));
+	const lines = $derived(viewLines(rows, groups, folded, { add: !readonly && field !== undefined, groupFoot: false, foot: false }, cache, sub?.lines));
+	/** The rows drawn only as the parent of a row shown (D-064): dimmed, their bars drawn but never moved by hand. */
+	const dimmedRows = $derived(lines.flatMap((line) => (line.kind === 'row' && line.sub?.dimmed === true ? [line.row] : [])));
+	const dimmed = $derived(new Set(dimmedRows.map((row) => row.id)));
 	const keyIndex = $derived(new Map(lines.map((line, i) => [line.key, i])));
 	/** A group's colour, by its key: its option's. */
 	const colours = $derived.by(() => {
@@ -295,7 +325,7 @@
 	/** Begin editing side cell `col` of row line `line`: a checkbox ticks instead. False when nothing is edited there. */
 	function startEdit(line: Line & { kind: 'row' }, col: number): boolean {
 		const f = sideField(col);
-		if (readonly || f === undefined || isComputed(f)) return false;
+		if (readonly || f === undefined || isComputed(f) || line.sub?.dimmed === true) return false;
 		if (f.type === 'checkbox') {
 			onset([{ row: line.row.id, field: f, value: rowValue(f, line.row) === undefined ? { check: true } : null }]);
 			return true;
@@ -544,7 +574,7 @@
 
 	function barDown(event: PointerEvent, span: Span): void {
 		const el = scroller;
-		if (readonly || el === null || fixedOf(span) !== undefined) return;
+		if (readonly || el === null || fixedOf(span) !== undefined || dimmed.has(span.row.id)) return;
 		const track = event.currentTarget instanceof HTMLElement ? event.currentTarget.closest<HTMLElement>('[data-track]') : null;
 		endDrag?.();
 		const grip = ((event.target instanceof HTMLElement ? event.target.dataset.grip : undefined) ?? 'move') as Grip;
@@ -577,7 +607,7 @@
 
 	/** A click on a bar that nothing drags: in the trash, a bar standing still, or a screen reader's own click. */
 	function barClick(event: MouseEvent, span: Span): void {
-		const drags = !readonly && fixedOf(span) === undefined;
+		const drags = !readonly && fixedOf(span) === undefined && !dimmed.has(span.row.id);
 		if ((drags && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
 		onopen(span.row.id);
 	}
@@ -595,12 +625,120 @@
 	/** A press in the empty track of `row`: that day becomes its date. */
 	function emptyPress(event: MouseEvent, row: Row): void {
 		const f = field;
-		if (readonly || f === undefined || isComputed(f) || !(event.currentTarget instanceof HTMLElement)) return;
+		if (readonly || f === undefined || isComputed(f) || !(event.currentTarget instanceof HTMLElement) || dimmed.has(row.id)) return;
 		onset([{ row: row.id, field: f, value: { date: dayAt(event.currentTarget, event.clientX) } }]);
 	}
 
 	/** The day *+ New* in a track would make a row on, and where. */
 	let ghost = $state<{ key: string; day: string } | null>(null);
+
+	// ---- Dependencies (D-065) ------------------------------------------------------------------------------------------
+
+	/** The middle of a bar in its line, from the line's top: under its border, the bar 4 down and 24 high. */
+	const BAR_MID = 17;
+
+	/** The first line of each row, by row: what an arrow is drawn to. A row folded away, filtered out or in a folded
+	 * group has none, and no arrow. */
+	const rowLines = $derived.by(() => {
+		const out = new Map<string, number>();
+		lines.forEach((line, i) => {
+			if (line.kind === 'row' && !out.has(line.row.id)) out.set(line.row.id, i);
+		});
+		return out;
+	});
+
+	/** A row's days as drawn: as it would land while it is dragged, its followers staying until it is let go. */
+	const daysShown = (row: string): { start: string; end: string } | undefined => (preview !== null && preview.row === row ? preview : spans.get(row));
+
+	/** An arrow from the end of `from`'s bar to the start of `to`'s, which waits for it: red (`late`) when `to` starts
+	 * before `from` ends. */
+	interface Arrow {
+		key: string;
+		from: string;
+		to: string;
+		d: string;
+		head: string;
+		late: boolean;
+		title: string;
+	}
+
+	/** The arrows touching a line drawn; one whose other end stands outside the window runs to where that line is. Each
+	 * end kept within the track. */
+	const arrows = $derived.by((): Arrow[] => {
+		const link = deps;
+		if (link === null || field === undefined) return [];
+		const near = new Set<number>();
+		for (const item of items) if (item.kind === 'line') near.add(item.index);
+		const clamp = (x: number): number => Math.min(width, Math.max(0, x));
+		const out: Arrow[] = [];
+		for (const [to, at] of rowLines) {
+			const row = byId.get(to);
+			if (row === undefined) continue;
+			for (const from of rowsOf(row.values.get(link.field.id))) {
+				const was = rowLines.get(from);
+				if (from === to || was === undefined || (!near.has(at) && !near.has(was))) continue;
+				const a = daysShown(from);
+				const b = daysShown(to);
+				const pred = byId.get(from);
+				if (a === undefined || b === undefined || pred === undefined) continue;
+				const boxA = barBox(a, drawn.lo, ppd);
+				const x1 = clamp(boxA.left + boxA.width);
+				const x2 = clamp(barBox(b, drawn.lo, ppd).left);
+				const y1 = was * LINE + BAR_MID;
+				const y2 = at * LINE + BAR_MID;
+				const late = dayNumber(b.start) <= dayNumber(a.end);
+				const words = [m.db_dep_arrow({ from: nameOf(pred), to: nameOf(row) }), ...(late ? [m.db_dep_late()] : []), ...(readonly ? [] : [m.db_dep_press()])];
+				out.push({ key: `${from}>${to}`, from, to, d: arrowPath(x1, y1, x2, y2, LINE), head: `M${Math.round(x2 * 10) / 10},${y2}l-6,-4v8z`, late, title: words.join('\n') });
+			}
+		}
+		return out;
+	});
+
+	/** A link being drawn from a bar's dot: where it starts and the pointer is, over the tracks, and the row under it. */
+	let linking = $state<{ from: string; x1: number; y1: number; x2: number; y2: number; to: string | null } | null>(null);
+	let endLink: (() => void) | null = null;
+	onDestroy(() => endLink?.());
+
+	/** The dot at the end of `row`'s bar pressed: dragged onto another row's line, that row waits for this one once let
+	 * go; Escape, or letting go elsewhere, links nothing. */
+	function dotDown(event: PointerEvent, row: string, line: number, x: number): void {
+		const link = deps;
+		if (event.button !== 0 || link === null || readonly || body === undefined) return;
+		event.preventDefault();
+		event.stopPropagation();
+		endLink?.();
+		const y = line * LINE + BAR_MID;
+		linking = { from: row, x1: x, y1: y, x2: x, y2: y, to: null };
+		const move = (ev: PointerEvent): void => {
+			const box = body?.getBoundingClientRect();
+			const under = document.elementFromPoint(ev.clientX, ev.clientY);
+			const over = under instanceof Element ? under.closest<HTMLElement>('[data-timeline-row]') : null;
+			const to = over !== null && body?.contains(over) === true && over.dataset.row !== row ? (over.dataset.row ?? null) : null;
+			if (linking !== null && box !== undefined) linking = { ...linking, x2: ev.clientX - box.left - sideW, y2: ev.clientY - box.top, to };
+		};
+		const finish = (): void => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('keydown', key, true);
+			endLink = null;
+			linking = null;
+		};
+		const up = (): void => {
+			const to = linking?.to ?? null;
+			finish();
+			if (to !== null) link.link(row, to);
+		};
+		const key = (ev: KeyboardEvent): void => {
+			if (ev.key !== 'Escape') return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			finish();
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('keydown', key, true);
+		endLink = finish;
+	}
 
 	// ---- The keyboard ------------------------------------------------------------------------------------------------
 
@@ -657,8 +795,15 @@
 		}
 		if (line.kind !== 'row' && !event.altKey && !event.ctrlKey && !event.shiftKey && (event.key === 'Enter' || event.key === ' ')) {
 			if (line.kind === 'head') onfold(line.group.key, !line.folded);
-			else if (line.kind === 'add') onadd(line.group, today);
+			else if (line.kind === 'add') addAt(line, today);
 			else return;
+			event.preventDefault();
+			return;
+		}
+		// nested, Alt+→ and Alt+← on a title open and fold its row; with Shift they move it under the row above and out
+		const sideways = event.altKey && !event.ctrlKey && !event.getModifierState('AltGraph') && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+		const nested = sideways && line.kind === 'row' && col === 0 && col !== trackCol ? subKey(line, index, event.key === 'ArrowRight', event.shiftKey) : false;
+		if (nested) {
 			event.preventDefault();
 			return;
 		}
@@ -680,10 +825,45 @@
 		else shiftBar(line.row, act.grip, act.days);
 	}
 
+	/** Alt+→ or Alt+← (`right`) on the title of nested row line `line` at `index`: opens or folds it; with `shift`, moves it
+	 * under the row above at its level or out to its parent's level, the focus with it. False when it is not nested. */
+	function subKey(line: Line & { kind: 'row' }, index: number, right: boolean, shift: boolean): boolean {
+		const place = line.sub;
+		if (sub === null || place === undefined) return false;
+		if (!shift) {
+			if (place.children > 0 && place.open !== right && !place.dimmed) sub.toggle(line.row.id, right);
+			return true;
+		}
+		if (readonly || place.dimmed) return true;
+		const to = keyParent(sub.tree, line.row.id, right ? 'in' : 'out', lines, index);
+		if (to === null) return true;
+		onset([{ row: line.row.id, field: sub.field, value: parentValue(to.parent) }]);
+		if (to.parent !== null) sub.toggle(to.parent, true);
+		if (to.after !== undefined && !sorted) onplace?.(line.row.id, to.after);
+		const parent = to.parent;
+		if (parent === null) say(m.db_sub_moved_top());
+		else {
+			const above = lines.find((one): one is Line & { kind: 'row' } => one.kind === 'row' && one.row.id === parent);
+			say(m.db_sub_moved_in({ name: above === undefined ? words.untitled : nameOf(above.row) }));
+		}
+		const row = line.row.id;
+		void tick().then(() => {
+			const at = lines.findIndex((one) => one.kind === 'row' && one.row.id === row && one.sub?.dimmed !== true);
+			if (at >= 0) focusCell(at, 0);
+		});
+		return true;
+	}
+
+	/** *+ New* or *+ New sub-item* of add line `line`, on `day`. */
+	function addAt(line: Line & { kind: 'add' }, day: string): void {
+		if (line.parent !== undefined) onaddsub?.(line.parent, line.group, day);
+		else onadd(line.group, day);
+	}
+
 	/** Alt+← → on a track: the bar a day on, or its end; said, or why it stands still. */
 	function shiftBar(row: Row, grip: Grip, days: number): void {
 		const span = spans.get(row.id);
-		if (readonly || span === undefined) return;
+		if (readonly || span === undefined || dimmed.has(row.id)) return;
 		const fixed = fixedOf(span);
 		if (fixed !== undefined) {
 			say(m.db_tl_fixed({ name: fieldName(fixed) }));
@@ -772,6 +952,27 @@
 	const canMove = $derived(!readonly && field !== undefined && !isComputed(field));
 </script>
 
+<!-- A nested row's toggle (D-064): opens and folds its sub-items; a dimmed parent, or a row with none, keeps its room. -->
+{#snippet toggle(row: string, place: SubPlace)}
+	{#if place.children > 0 && !place.dimmed}
+		<button
+			type="button"
+			class="stg"
+			class:open={place.open}
+			tabindex="-1"
+			aria-hidden="true"
+			title={place.open ? m.db_sub_collapse() : m.db_sub_expand({ n: place.children })}
+			onclick={(event) => {
+				event.stopPropagation();
+				sub?.toggle(row, !place.open);
+			}}
+			data-sub-toggle><ChevronRight size={14} aria-hidden="true" /></button
+		>
+	{:else}
+		<span class="stg none" aria-hidden="true"></span>
+	{/if}
+{/snippet}
+
 <div class="tl" bind:this={root} data-database-timeline style:--tl-side={`${sideW}px`}>
 	<div class="bar-top">
 		<div class="seg" role="group" aria-label={m.db_tl_scale()}>
@@ -827,7 +1028,7 @@
 				<div
 					bind:this={body}
 					class="body"
-					role="grid"
+					role={sub === null ? 'grid' : 'treegrid'}
 					aria-label={label}
 					aria-rowcount={lines.length}
 					aria-colcount={cols}
@@ -849,7 +1050,20 @@
 									{@const row = line.row}
 									{@const span = spans.get(row.id)}
 									{@const faults = faultsOf(unstored, database, row.id)}
-									<div class="tr" role="row" aria-rowindex={item.index + 1} data-timeline-row data-row={row.id}>
+									{@const place = line.sub}
+									<div
+										class="tr"
+										class:dep-on={linking?.to === row.id}
+										class:dim={place?.dimmed === true}
+										role="row"
+										aria-rowindex={item.index + 1}
+										aria-level={place === undefined ? undefined : place.depth + 1}
+										aria-expanded={place === undefined || place.children === 0 || place.dimmed ? undefined : place.open}
+										title={place?.dimmed === true ? m.db_sub_dimmed() : undefined}
+										data-timeline-row
+										data-row={row.id}
+										data-dimmed={place?.dimmed === true ? '' : undefined}
+									>
 										{#if sideOn}
 											<div class="side" role="none">
 												<!-- svelte-ignore a11y_click_events_have_key_events: the grid hears the keys of every cell, Enter editing it -->
@@ -863,6 +1077,10 @@
 													data-prop={TITLE}
 													onclick={(event) => sideClick(event, line, 0)}
 												>
+													{#if place !== undefined}
+														<span class="ind" style:width={`${place.depth * 18}px`} aria-hidden="true"></span>
+														{@render toggle(row.id, place)}
+													{/if}
 													<span class="tv"><CellValue field={titleField} {row} {words} /></span>
 													{#if !readonly && faults.length > 0}
 														<RowFault {faults} tabbable={mine} onretry={(prop) => onretry(row.id, prop)} ongiveup={(prop) => ongiveup(row.id, prop)} />
@@ -904,12 +1122,15 @@
 												if (span === undefined) emptyPress(event, row);
 											}}
 										>
+											{#if !sideOn && place !== undefined}
+												<span class="corner" style:padding-left={`${place.depth * 18}px`}>{@render toggle(row.id, place)}</span>
+											{/if}
 											{#if span !== undefined}
 												{@const shown = preview !== null && preview.row === row.id ? preview : span}
 												{@const box = barBox(shown, drawn.lo, ppd)}
 												{@const fixed = fixedOf(span)}
 												{@const colour = line.group === null ? undefined : colours.get(line.group)}
-												{@const moves = !readonly && fixed === undefined}
+												{@const moves = !readonly && fixed === undefined && place?.dimmed !== true}
 												<div
 													class="bar"
 													class:moves
@@ -936,6 +1157,17 @@
 														<span class="tip" data-drag-days>{daysWords(preview.start, preview.end)}</span>
 													{/if}
 												</div>
+												{#if deps !== null && !readonly && place?.dimmed !== true}
+													<!-- svelte-ignore a11y_no_static_element_interactions: a pointer's way to link; *Blocked by…* in the row's menu is the keyboard's -->
+													<i
+														class="dot"
+														aria-hidden="true"
+														style:left={`${box.left + box.width + 3}px`}
+														title={m.db_dep_dot()}
+														data-dep-dot={row.id}
+														onpointerdown={(event) => dotDown(event, row.id, item.index, box.left + box.width)}
+													></i>
+												{/if}
 											{/if}
 										</div>
 									</div>
@@ -943,8 +1175,10 @@
 									<GroupHead {line} field={groupField} {words} index={item.index + 1} span={cols} active={mine} {onfold} gutter={false} />
 								{:else if line.kind === 'add'}
 									{@const group = line.group}
+									{@const under = line.parent}
 									<div class="tr add" role="row" aria-rowindex={item.index + 1}>
 										<div class="side newc" role="none" style:width={sideOn ? `${sideW}px` : undefined}>
+											{#if under === undefined}
 											<button
 												type="button"
 												class="new"
@@ -952,8 +1186,21 @@
 												aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField, words) })}
 												data-line={line.key}
 												data-col={0}
-												onclick={() => onadd(group, today)}>+ {m.db_new()}</button
+												onclick={() => addAt(line, today)}>+ {m.db_new()}</button
 											>
+											{:else}
+												<!-- offidia's `.db-sub-add`: under the children it adds to, at their depth -->
+												<button
+													type="button"
+													class="new"
+													style:margin-left={`${(line.depth ?? 1) * 18 + 20}px`}
+													tabindex={mine ? 0 : -1}
+													data-line={line.key}
+													data-col={0}
+													data-sub-add={under}
+													onclick={() => addAt(line, today)}>+ {m.db_sub_new()}</button
+												>
+											{/if}
 										</div>
 										<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: *+ New* beside it is the keyboard's way -->
 										<div
@@ -963,7 +1210,7 @@
 											data-add-track
 											onpointermove={(event) => (ghost = { key: line.key, day: dayAt(event.currentTarget, event.clientX) })}
 											onpointerleave={() => (ghost = null)}
-											onclick={(event) => onadd(group, dayAt(event.currentTarget, event.clientX))}
+											onclick={(event) => addAt(line, dayAt(event.currentTarget, event.clientX))}
 										>
 											{#if ghost?.key === line.key}
 												<span class="ghost" style:left={`${xOf(dayNumber(ghost.day))}px`} style:width={`${Math.max(18, ppd)}px`} data-ghost={ghost.day}
@@ -982,6 +1229,25 @@
 							</div>
 						{/if}
 					{/each}
+					{#if deps !== null && (arrows.length > 0 || linking !== null)}
+						<!-- the arrows of dependencies over the tracks: a press on one takes it apart; the row's menu picks them from the keyboard -->
+						<svg class="deps" aria-hidden="true" style:left={`${sideW}px`} style:width={`${width}px`} style:height={`${lines.length * LINE}px`} data-dep-arrows>
+							{#each arrows as a (a.key)}
+								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: *Blocked by…* in the row's menu is the keyboard's way -->
+								<g class="dep" class:late={a.late} class:cut={!readonly} data-dep-from={a.from} data-dep-to={a.to} data-late={a.late ? '' : undefined} onclick={() => {
+									if (!readonly) deps?.unlink(a.from, a.to);
+								}}>
+									<title>{a.title}</title>
+									<path class="dep-hit" d={a.d} />
+									<path class="dep-ln" d={a.d} />
+									<path class="dep-hd" d={a.head} />
+								</g>
+							{/each}
+							{#if linking !== null}
+								<path class="dep-new" d={`M${linking.x1},${linking.y1}L${linking.x2},${linking.y2}`} data-dep-new />
+							{/if}
+						</svg>
+					{/if}
 				</div>
 			</div>
 		</div>
@@ -1281,6 +1547,60 @@
 		outline: none;
 	}
 
+	/* offidia's `.db-sub-ind`, `.db-sub-tg`, `.sub-ghost`: a nested title at its depth after its toggle; without the table at
+	   the left the toggle stands in the track's corner; a parent drawn only for its sub-item dimmed. */
+	.ind {
+		flex: none;
+		height: 1px;
+		margin-right: -4px;
+	}
+
+	.stg {
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--faint);
+		cursor: pointer;
+	}
+
+	.stg :global(svg) {
+		transition: transform 0.12s;
+	}
+
+	.stg.open :global(svg) {
+		transform: rotate(90deg);
+	}
+
+	.stg:hover {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	.stg.none {
+		cursor: default;
+	}
+
+	.corner {
+		position: sticky;
+		left: 0;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		height: 100%;
+		padding-right: 2px;
+	}
+
+	.tr.dim .c,
+	.tr.dim .bar {
+		opacity: 0.5;
+	}
+
 	.track:focus {
 		box-shadow: inset 0 0 0 2px var(--accent);
 	}
@@ -1514,6 +1834,90 @@
 		cursor: pointer;
 	}
 
+	/* The arrows of dependencies (offidia's .tl-dep): over the tracks, under the table at the left; a late one is red and
+	   dashed, so it is not told by its colour alone. */
+	.deps {
+		position: absolute;
+		top: 0;
+		pointer-events: none;
+		z-index: 2;
+		overflow: visible;
+	}
+
+	.dep path {
+		fill: none;
+		stroke: var(--muted);
+		stroke-width: 1.5;
+	}
+
+	.dep .dep-hd {
+		fill: var(--muted);
+		stroke: none;
+	}
+
+	.dep .dep-hit {
+		stroke: transparent;
+		stroke-width: 11;
+	}
+
+	.dep.cut .dep-hit {
+		pointer-events: stroke;
+		cursor: pointer;
+	}
+
+	.dep:hover .dep-ln {
+		stroke-width: 2.5;
+	}
+
+	.dep.late .dep-ln {
+		stroke: var(--danger);
+		stroke-dasharray: 5 3;
+	}
+
+	.dep.late .dep-hd {
+		fill: var(--danger);
+	}
+
+	.deps .dep-new {
+		fill: none;
+		stroke: var(--accent);
+		stroke-width: 2;
+		stroke-dasharray: 4 3;
+	}
+
+	/* The dot at a bar's end that draws a link, shown on hover and on the track's focus. */
+	.dot {
+		position: absolute;
+		top: 12px;
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		background: var(--bg);
+		box-shadow: inset 0 0 0 2px var(--muted);
+		cursor: crosshair;
+		opacity: 0;
+		z-index: 2;
+		touch-action: none;
+	}
+
+	.tr:hover .dot,
+	.track:focus .dot,
+	.dot:hover {
+		opacity: 1;
+	}
+
+	.dot:hover {
+		box-shadow: inset 0 0 0 3px var(--accent);
+	}
+
+	.tr.dep-on .track {
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
+	}
+
+	.tr.dep-on .bar {
+		box-shadow: 0 0 0 2px var(--accent);
+	}
+
 	.sr {
 		position: absolute;
 		width: 1px;
@@ -1528,6 +1932,7 @@
 		.open,
 		.new,
 		.rz,
+		.dot,
 		.ln.head :global(.ghc .tg) {
 			display: none !important;
 		}
