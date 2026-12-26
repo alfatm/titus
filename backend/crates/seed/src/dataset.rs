@@ -165,6 +165,23 @@ pub struct ViewIn {
     pub cover: Option<String>,
     #[serde(default)]
     pub card: Option<String>,
+    /// A timeline's own settings; offidia writes `null` for none.
+    #[serde(default)]
+    pub timeline: Option<TimelineIn>,
+}
+
+/// A timeline's settings: its scale (`unit`, absent: month), a second date property its bars end on (`end`), whether
+/// the table at its left stands (`table`, absent: it does), and the properties that table shows beside the title.
+#[derive(Debug, Deserialize)]
+pub struct TimelineIn {
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub end: Option<String>,
+    #[serde(default)]
+    pub table: Option<bool>,
+    #[serde(default)]
+    pub cols: Vec<String>,
 }
 
 /// One sort of a view.

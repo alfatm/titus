@@ -4,10 +4,10 @@
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
 //! database block goes to the database's document under that block's id as its place (D-056). What Titus has none
-//! for — a button property, a timeline, a chart, a form, a feed, an automation, sub-items, dependencies — is left out
-//! and counted by [`left_out`].
+//! for — a button property, a chart, a form, a feed, an automation, sub-items, dependencies — is left out and
+//! counted by [`left_out`].
 
-use crate::dataset::{ASSET, DatabaseIn, Demo, OffidiaPage, PropertyIn, ViewIn, translate};
+use crate::dataset::{ASSET, DatabaseIn, Demo, OffidiaPage, PropertyIn, TimelineIn, ViewIn, translate};
 use crate::doc::Reading;
 use erris::prelude::*;
 use model::values::FileRef;
@@ -19,7 +19,10 @@ use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
 const TITLE: &str = model::values::TITLE_ID;
 
 /// The kinds of view Titus draws, offidia's names and its own alike.
-const VIEW_KINDS: [&str; 5] = ["table", "board", "list", "calendar", "gallery"];
+const VIEW_KINDS: [&str; 6] = ["table", "board", "list", "calendar", "gallery", "timeline"];
+
+/// A timeline's scales Titus stores; month, the one drawn when none is stored, is written as none (D-063).
+const TIMELINE_SCALES: [&str; 4] = ["day", "week", "quarter", "year"];
 
 /// One entry of a document's map of maps: the key it stands under, its plain fields, and the maps of maps inside it.
 #[derive(Debug, Clone, PartialEq)]
@@ -256,6 +259,8 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
     fields.extend(named.filter_map(|(key, value)| value.as_deref().map(|value| (key, Any::from(value)))));
     let hide_empty = view.group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
     fields.extend(hide_empty.then(|| ("hideEmpty", Any::from(true))));
+    let timeline = view.timeline.as_ref().filter(|_timeline| view.kind == "timeline");
+    fields.extend(timeline.map(|timeline| timeline_of(view, timeline, database)).into_iter().flatten());
     if !view.filters.is_empty() {
         let items: Vec<Json> = view.filters.iter().map(filter_of).collect();
         fields.push(("filter", any_of(&json!({ "op": "and", "items": items }))));
@@ -279,12 +284,27 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
         fields.extend(view.hidden.contains(&property.id).then(|| ("hidden", Any::from(true))));
         fields.extend(view.widths.get(&property.id).map(|width| ("width", any_of(width))));
         fields.extend(view.calc.get(&property.id).map(|calc| ("calc", Any::from(calc.as_str()))));
+        let side = property.kind != TITLE && timeline.is_some_and(|timeline| timeline.cols.contains(&property.id));
+        fields.extend(side.then(|| ("side", Any::from(true))));
         if known && !fields.is_empty() {
             cols.push(Entry { id: property.id.clone(), fields, under: Vec::new() });
         }
     }
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
     Entry { id: view.id.clone(), fields, under }
+}
+
+/// A timeline's settings as the web client reads them (D-063): its scale, month written as none; its end, a date
+/// property other than its date; and its table at the left, written only when dropped.
+fn timeline_of(view: &ViewIn, timeline: &TimelineIn, database: &DatabaseIn) -> Vec<(&'static str, Any)> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    let scale = timeline.unit.as_deref().filter(|unit| TIMELINE_SCALES.contains(unit));
+    fields.extend(scale.map(|scale| ("scale", Any::from(scale))));
+    let end = timeline.end.as_deref().filter(|end| Some(*end) != view.date.as_deref());
+    let end = end.filter(|end| database.props.iter().any(|property| property.id == *end && property.kind == "date"));
+    fields.extend(end.map(|end| ("dateEnd", Any::from(end))));
+    fields.extend((timeline.table == Some(false)).then(|| ("noSide", Any::from(true))));
+    fields
 }
 
 /// One condition of offidia's, or a group of them, as Titus writes it (D-054): the operator under `is`, a group's

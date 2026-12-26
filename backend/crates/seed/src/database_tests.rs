@@ -23,6 +23,7 @@ fn workspace() -> erris::Result<Demo> {
                           { "id": "o2", "name": "x", "color": "default", "group": "todo" }] },
             { "id": "tags", "name": "tags", "type": "multi_select", "options": [{ "id": "t1", "name": "a" }] },
             { "id": "when", "name": "when", "type": "date" },
+            { "id": "until", "name": "until", "type": "date" },
             { "id": "cost", "name": "예산", "type": "number", "format": "won" },
             { "id": "ok", "name": "ok", "type": "checkbox" },
             { "id": "link", "name": "link", "type": "url" },
@@ -40,7 +41,11 @@ fn workspace() -> erris::Result<Demo> {
               "sorts": [{ "prop": "when", "desc": false }, { "prop": "cost", "desc": true }],
               "filters": [{ "prop": "st", "op": "is_not", "value": "o1" },
                           { "group": "or", "items": [{ "prop": "tags", "op": "has", "value": "t1" }] }] },
-            { "id": "v2", "name": "", "type": "timeline" }
+            { "id": "v2", "name": "", "type": "timeline", "date": "when",
+              "timeline": { "unit": "quarter", "end": "until", "table": false, "cols": ["cost", "btn", "title"] } },
+            { "id": "v4", "name": "", "type": "timeline", "date": "when",
+              "timeline": { "unit": "month", "end": "when" } },
+            { "id": "v5", "name": "", "type": "chart" }
         ],
         "automations": [{}],
         "subitems": { "parent": "up" }
@@ -182,17 +187,20 @@ fn every_property_is_written_under_titus_names() -> erris::Result<()> {
 }
 
 /// A view's settings as the web client reads them, its columns with what is set on them; a view kept by a page's block
-/// after the database's own, under its place; a kind Titus does not draw not written, and counted with the rest.
+/// after the database's own, under its place; a timeline with its scale, its end, its table at the left and the columns
+/// there; a kind Titus does not draw not written, and counted with the rest.
 ///
 /// Mutations this catches: a condition's operator left under `op`; a group read as `and`; an ascending sort written
-/// with `desc`; a column of a property not written; a placed view without its `set`; the timeline written, which would
-/// read as a table; a kind left out uncounted.
+/// with `desc`; a column of a property not written; a placed view without its `set`; a timeline left out, its month
+/// written as a key, its end kept when it is its date or no date property, its table at the left kept when dropped, a
+/// column put there for the title or a property Titus has none for; the chart written, which would read as a table; a
+/// kind left out uncounted.
 #[test]
 fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let views: Vec<&str> = tasks.views.iter().map(|view| view.id.as_str()).collect();
-    be::eq!(views.as_slice(), ["v1", "v3"], "the table, and the block's board")?;
+    be::eq!(views.as_slice(), ["v1", "v2", "v4", "v3"], "the table, the timelines, and the block's board")?;
     let filter = json!({ "op": "and", "items": [
         { "prop": "st", "is": "is_not", "value": "o1" },
         { "op": "or", "items": [{ "prop": "tags", "is": "has", "value": "t1" }] }
@@ -216,10 +224,26 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     be::eq!(fields(cols, "link")?, wanted(&[("hidden", json!(true))]), "a hidden one")?;
     let board = [("name", json!("mine")), ("kind", json!("board")), ("set", json!("place")), ("group", json!("st"))];
     be::eq!(fields(&tasks.views, "v3")?, wanted(&board), "the block's own")?;
+    let timeline = [
+        ("name", json!("")),
+        ("kind", json!("timeline")),
+        ("date", json!("when")),
+        ("scale", json!("quarter")),
+        ("dateEnd", json!("until")),
+        ("noSide", json!(true)),
+    ];
+    be::eq!(fields(&tasks.views, "v2")?, wanted(&timeline), "a timeline's settings")?;
+    let second = be::some!(tasks.views.iter().find(|view| view.id == "v2"), "the timeline stands")?;
+    let (_key, cols) = be::some!(second.under.first(), "with its columns")?;
+    let side: Vec<&str> = cols.iter().map(|col| col.id.as_str()).collect();
+    be::eq!(side.as_slice(), ["cost"], "the table at the left beside the title, the button's gone")?;
+    be::eq!(fields(cols, "cost")?, wanted(&[("side", json!(true))]), "a column there")?;
+    let plain = [("name", json!("")), ("kind", json!("timeline")), ("date", json!("when"))];
+    be::eq!(fields(&tasks.views, "v4")?, wanted(&plain), "a month, an end that is its date: none written")?;
 
     let left = database::left_out(page(&demo, "tasks")?, &Book::read(&demo)?);
     let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
-    let counted = [("automation", 1), ("button property", 1), ("sub-items", 1), ("timeline view", 1)];
+    let counted = [("automation", 1), ("button property", 1), ("chart view", 1), ("sub-items", 1)];
     be::eq!(left.as_slice(), counted, "what is left out is counted")?;
     Ok(())
 }
