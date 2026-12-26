@@ -5,6 +5,7 @@
 import { localDay } from '#lib/editor/date-words';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { TITLE_MAX_CHARS } from '#lib/import/fit';
+import type { PageTarget } from '#lib/editor/page-ops';
 import type { DatabaseEdit } from '../edit';
 import type { PickRule } from '../sub-items';
 import { parseValue } from '../values';
@@ -67,6 +68,10 @@ export interface Relations extends RelatedPick {
 	/** Delete the other side `other` of `target`: a function bringing it back; null when that document cannot be
 	 * written now. */
 	hideOther(target: string, other: string): (() => void) | null;
+	/** Have the rows of `targets` read, as a button's editor counts the rows its filter passes (D-071). */
+	hold?(targets: readonly string[]): void;
+	/** The pages a button may open, as the app's page picker lists them; undefined while they are being read. */
+	pages?(): readonly PageTarget[] | undefined;
 }
 
 /** Where an editor's close sends the owner. */

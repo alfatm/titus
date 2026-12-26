@@ -21,6 +21,11 @@
 	side only on the page itself: in the panel beside a view, or while the comments stand open at the page's right, under
 	the title. *Layout* opens its dialog while the database may be changed, its changes taken back by Ctrl+Z there, one
 	step of the database's undo each.
+
+	A button pressed here (D-071) writes the row's own values, its title too, into its document, one step of the page's
+	Ctrl+Z with what the automations write after them; the other rows it changes as the other side of a relation is
+	written from here, said with *Undo*. The databases its steps read are read when it is pressed, never as the page
+	opens. It is off on the trash's version, on a template and on a locked row.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '#lib/database/file-uploads.svelte';
@@ -53,7 +58,8 @@
 			this.related = new RelatedDatabases(id, {
 				page: (target) => new LivePage(target, deps),
 				rows: (target) => new PageRows(target),
-				own: { page: this.live }
+				own: { page: this.live },
+				buttonsOnPress: true
 			});
 			const doc = this.live.doc;
 			this.database = readDatabase(doc);
@@ -92,7 +98,7 @@
 	import type { Page } from '#lib/api/generated';
 	import { addedValues, readAutomations, withAutomations } from '#lib/database/automations';
 	import type { Acting } from '#lib/database/automations';
-	import { todayOf } from '#lib/database/calendar';
+	import { nowOf, todayOf } from '#lib/database/calendar';
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
 	import { useMember } from '#lib/session/session.svelte';
@@ -108,7 +114,7 @@
 	import { setRowFiles } from '#lib/database/ui/files-context';
 	import { Deletions } from '#lib/database/ui/deleted';
 	import { withFaults } from '#lib/database/ui/formula-words';
-	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
+	import { pageTargets, relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
 	import RowBlocked from '#lib/database/ui/RowBlocked.svelte';
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
@@ -120,6 +126,18 @@
 	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
 	import { NO_GRAPH, blockedByProperty, blockersOf, depGraph, depRule } from '#lib/database/dependencies';
 	import { LOCAL } from '#lib/editor/model/page';
+	import { applyStringDiff } from '#lib/editor/model/text-diff';
+	import { goto } from '$app/navigation';
+	import type { PressWrite } from '#lib/database/buttons';
+	import type { CellSet } from '#lib/database/rows.svelte';
+	import type { CellChange } from '#lib/database/changes';
+	import type { RelatedState } from '#lib/database/types';
+	import { setRowButtons } from '#lib/database/ui/button-context';
+	import { buttonHint, faultWords } from '#lib/database/ui/button-words';
+	import type { ButtonWords } from '#lib/database/ui/button-words';
+	import ButtonAsk from '#lib/database/ui/ButtonAsk.svelte';
+	import { fieldName } from '#lib/database/ui/labels';
+	import { ButtonPresses } from '#lib/database/ui/press.svelte';
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -299,6 +317,101 @@
 		return true;
 	}
 
+	// ---- Buttons (D-071) ----
+
+	/** What the words of the database's buttons read. */
+	const buttonWords = $derived<ButtonWords>({
+		database: rowDb.database,
+		id: rowDb.id,
+		other: (target) => related.database(target),
+		title: (target) => (target === null || target === rowDb.id ? m.db_btn_this_db() : (targets?.find((one) => one.id === target)?.title ?? words.untitled)),
+		words
+	});
+
+	/** Another database as a press reads it: its properties once read, else where it stands. */
+	function standing(target: string): Database | RelatedState {
+		if (target === rowDb.id) return rowDb.database;
+		const state = related.state(target);
+		const read = related.database(target);
+		return state === 'ready' && read !== undefined ? read : state === 'ready' ? 'reading' : state;
+	}
+
+	/** The presses of the row's buttons: the databases they need read for the press, the row as its document holds it. */
+	const presses = new ButtonPresses({
+		id: rowDb.id,
+		button: (prop) => {
+			const field = fieldOf(rowDb.database, prop);
+			return field?.button === undefined ? undefined : { button: field.button, name: fieldName(field) };
+		},
+		off: () => (readonly ? m.db_btn_off_trash() : template ? m.db_btn_off_template() : locked || live.undo === null ? m.db_btn_off_locked() : undefined),
+		need: (dbs) => {
+			related.hold(dbs);
+			return related.settled(dbs);
+		},
+		world: (pressed) => {
+			if (pressed !== live.id) return undefined;
+			const own = related.source(rowDb.id)?.rows;
+			return {
+				id: rowDb.id,
+				database: rowDb.database,
+				seen: worked.database,
+				other: standing,
+				row,
+				// the row as its document holds it, in place of what its database's rows last answered
+				rows: (target) => (target !== rowDb.id ? related.source(target)?.rows : own === undefined ? undefined : [...own.filter((one) => one.id !== live.id), row]),
+				automations,
+				acted: { ...acted(), now: nowOf(new Date()) },
+				words
+			};
+		},
+		fault: (fault) => faultWords(fault, undefined, buttonWords),
+		write: writePress,
+		store: (target) => related.store(target),
+		open: (target, _db, asPage) => {
+			// beside its database it opens where this row stands, else as its page
+			if (!asPage && panelShown.row === live.id && panelShown.database !== null) void openInPanel(panelShown.database, target);
+			else void goto(`/p/${encodeURIComponent(target)}`);
+		}
+	});
+
+	/**
+	 * Write a part of a press: the row's own cells, its title among them, into its document as one step of the page's
+	 * undo with what the automations write after them; the other rows of its database (with their automations) and of
+	 * others through their rows' stores, said with *Undo* as the other side of a relation is.
+	 */
+	function writePress(writes: readonly PressWrite[]): void {
+		const undo = live.undo;
+		if (undo === null) return;
+		const store = related.store(rowDb.id);
+		const heldNow = readRowValues(doc);
+		const ownCells = writes.filter((w) => w.db === rowDb.id).map((w) => ({ row: w.row, field: w.field, value: w.value }));
+		const cells = withAutomations(automations, rowDb.database, ownCells, (one, prop) => (one === live.id ? heldNow.get(prop) : store?.stored(one, prop)), acted());
+		const mine = cells.filter((cell) => cell.row === live.id);
+		const known = (target: string, id: string): ReturnType<typeof related.row> => related.row(target, id);
+		if (mine.length > 0) {
+			undo.structural(null, () => {
+				for (const cell of mine) {
+					if (cell.field.type !== 'title') writeRowValue(doc, cell.field, cell.value, LOCAL, known);
+					else applyStringDiff(doc.getText('title'), cell.value !== null && 'text' in cell.value ? cell.value.text : '');
+				}
+			});
+		}
+		const byDb = new Map<string, CellSet[]>();
+		for (const cell of cells) if (cell.row !== live.id) byDb.set(rowDb.id, [...(byDb.get(rowDb.id) ?? []), cell]);
+		for (const w of writes) if (w.db !== rowDb.id) byDb.set(w.db, [...(byDb.get(w.db) ?? []), { row: w.row, field: w.field, value: w.value }]);
+		const changes: CellChange[] = [];
+		for (const [target, list] of byDb) changes.push(...(related.store(target)?.set(list, known) ?? []));
+		if (changes.length === 0) return;
+		const back = undoOnce(cellsRouter(null, related), changes);
+		toast(m.db_btn_changed({ n: new Set(changes.map((one) => one.row)).size }), { action: { label: m.toast_undo(), run: () => void back() } });
+	}
+
+	setRowButtons({
+		off: (one, prop) => presses.off(one, prop),
+		press: (one, prop) => void presses.press(one, prop),
+		hint: (prop) => buttonHint(fieldOf(rowDb.database, prop)?.button, buttonWords)
+	});
+
 	/** The databases a relation may name, from the tree. */
 	// only where a relation can be made: a view in the trash asks nothing of the tree, whose answers tell the page it is back
 	const treeQuery = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: !readonly }));
@@ -307,6 +420,8 @@
 	 * holds it, and the databases. */
 	const relations = {
 		...relationsOf(related, (_row, prop) => values.get(prop), () => targets),
+		// the pages a button's step may open (D-071)
+		pages: () => (treeQuery.data === undefined ? undefined : pageTargets(treeQuery.data)),
 		// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
 		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 	};
@@ -445,6 +560,7 @@
 		stopValues();
 		deletions.destroy();
 		layoutUndo?.destroy();
+		presses.destroy();
 	});
 </script>
 
@@ -490,6 +606,11 @@
 	{#if blockers.length > 0}
 		<RowBlocked rows={blockers} untitled={words.untitled} />
 	{/if}
+{#if presses.question !== null}
+	{#key presses.question}
+		<ButtonAsk question={presses.question} />
+	{/key}
+{/if}
 {:else if !readonly && failed}
 	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>
 {:else if !readonly && late}
