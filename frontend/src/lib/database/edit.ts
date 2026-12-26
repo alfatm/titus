@@ -9,7 +9,8 @@
 // last view of a place is never deleted. A relation is made by `addRelation` alone, since it needs the database it
 // points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057); a
 // rollup's settings name properties by id too (D-061). The default row template (D-060) is written beside
-// them, as one step of the same undo.
+// them, as one step of the same undo. Sub-items (D-064) are a role on a relation of the database to itself: turning them
+// on, off, or adding their progress is one step each.
 
 import * as Y from 'yjs';
 
@@ -23,6 +24,8 @@ import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
 import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
+import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf, SUB_MODES } from './sub-items';
+import type { SubMode } from './sub-items';
 import { cleanPrefix, validPageId } from './values';
 import {
 	NAME_MAX,
@@ -718,6 +721,108 @@ export class DatabaseEdit {
 			if (nextSorts.length === 0) view.delete('sorts');
 			else view.set('sorts', nextSorts);
 			return true;
+		});
+	}
+
+	// ---- sub-items (D-064) ----
+
+	/** Every live view of every place hides `props`; a place of this edit showing no view of its own writes its table
+	 * first, so it hides them too. Call inside `write`. */
+	private hideEverywhere(props: readonly string[]): void {
+		if (this.placed().length === 0) this.viewEntry(defaultViewId(this.views, this.set));
+		for (const { map } of liveEntries(this.views)) {
+			const cols = child(map, 'cols');
+			for (const prop of props) put(child(cols, prop), 'hidden', true);
+		}
+	}
+
+	/** Whether sub-items are on in this database, whose page is `self`. */
+	private subItemsOn(self: string): boolean {
+		return parentProperty(readDatabase(this.doc), self) !== undefined;
+	}
+
+	/** Sub-items on with a new pair, one step: the relation *Parent item* of this database (page `self`) to itself with
+	 * the role `parent`, its other side *Sub-items*, both last and hidden in every view. The parent's id; null when they
+	 * are on already or two more properties do not fit. */
+	turnOnSubItems(self: string, names: { parent: string; children: string }): string | null {
+		if (!validPageId(self) || this.subItemsOn(self)) return null;
+		const entries = this.placeable(undefined);
+		if (entries === null || entries.length + 2 > PROPERTIES_MAX) return null;
+		return this.write(() => {
+			const { id: parent, prop } = this.insertProperty(entries, undefined, 'relation', names.parent);
+			prop.set('target', self);
+			prop.set('role', 'parent');
+			const now = liveEntries(this.props).filter((e) => e.id !== TITLE);
+			const { id: children, prop: side } = this.insertProperty(now, undefined, 'relation', names.children);
+			side.set('target', self);
+			side.set('mirror', parent);
+			this.hideEverywhere([parent, children]);
+			return parent;
+		});
+	}
+
+	/** Sub-items on over the relation `prop` standing: one of this database (page `self`) to itself that holds its value.
+	 * False when it is none or they are on already. */
+	useAsParent(self: string, prop: string): boolean {
+		const database = readDatabase(this.doc);
+		const entry = this.property(prop);
+		if (entry === undefined || this.subItemsOn(self) || !parentCandidates(database, self).some((p) => p.id === prop)) return false;
+		return this.write(() => put(entry, 'role', 'parent'));
+	}
+
+	/** Sub-items off, one step: no relation of this database (page `self`) keeps the role, the properties staying; or,
+	 * `drop`, the relation saying the parent and its other sides here deleted with it, as deleting a property is, the role
+	 * kept on it, so an undo brings sub-items back whole. The names of what was deleted; null when they were off. */
+	turnOffSubItems(self: string, drop: boolean): string[] | null {
+		const database = readDatabase(this.doc);
+		const parent = parentProperty(database, self);
+		if (parent === undefined) return null;
+		const sides = database.properties.filter((p) => p.type === 'relation' && p.mirror === parent.id && p.target === self);
+		return this.write(() => {
+			for (const p of database.properties) {
+				const entry = this.property(p.id);
+				if (entry === undefined || p.role !== 'parent' || (drop && p.id === parent.id)) continue;
+				entry.delete('role');
+			}
+			if (!drop) return [];
+			for (const p of [parent, ...sides]) {
+				const entry = this.property(p.id);
+				if (entry !== undefined) put(entry, 'deleted', true);
+			}
+			return [parent.name, ...sides.map((p) => p.name)];
+		});
+	}
+
+	/** How view `viewId` shows sub-items; null: nested. */
+	setSub(viewId: string, sub: SubMode | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.sub ?? null) === sub || (sub !== null && !SUB_MODES.includes(sub))) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'sub', sub ?? undefined);
+		});
+	}
+
+	/** *Progress*, one step: a rollup over *Sub-items* of this database (page `self`) working out the share done by the
+	 * property that says it (`doneField`), a checkbox named `names.done` made first when none does. Its id; null when
+	 * sub-items are off, their other side does not stand, such a rollup stands already, or the properties do not fit. */
+	addProgress(self: string, names: { progress: string; done: string }): string | null {
+		const database = readDatabase(this.doc);
+		const parent = parentProperty(database, self);
+		const children = parent === undefined ? undefined : childrenProperty(database, parent);
+		if (children === undefined || progressOf(database, children.id) !== undefined) return null;
+		const done = doneField(database);
+		const entries = this.placeable(undefined);
+		if (entries === null || entries.length + (done === undefined ? 2 : 1) > PROPERTIES_MAX) return null;
+		return this.write(() => {
+			let of = done?.id;
+			if (of === undefined) of = this.insertProperty(entries, undefined, 'checkbox', names.done).id;
+			const now = liveEntries(this.props).filter((e) => e.id !== TITLE);
+			const { id, prop } = this.insertProperty(now, undefined, 'rollup', names.progress);
+			prop.set('relation', children.id);
+			prop.set('of', of);
+			prop.set('calc', 'percent_done');
+			return id;
 		});
 	}
 

@@ -37,7 +37,9 @@
 	const unseen = $derived(ask.unseen ?? 0);
 	const chosen = $derived(chosenRows(ask.value));
 	const room = $derived(rowsRoom(ask.field, unseen));
-	const found = $derived(rows === undefined ? { rows: [], more: 0, create: null } : relatedFound(rows, query, ask.words));
+	// a row is never offered as its own parent, nor what stands under it (D-064)
+	const offered = $derived(rows === undefined || ask.rule === undefined ? rows : rows.filter((row) => !(ask.rule?.never.has(row.id) ?? false)));
+	const found = $derived(offered === undefined ? { rows: [], more: 0, create: null } : relatedFound(offered, query, ask.words));
 	const items: Item[] = $derived([
 		...found.rows.map((row): Item => ({ kind: 'row', row })),
 		...(found.create === null || pick === null ? [] : [{ kind: 'create', title: found.create } as Item])
@@ -68,7 +70,9 @@
 
 	function choose(item: Item): void {
 		if (item.kind === 'row') {
-			put(rowPicked(ask.field, ask.value, item.row.id, unseen));
+			// a parent is one row: another picked takes its place
+			const one = ask.rule?.one === true && !chosen.includes(item.row.id);
+			put(one ? { rows: [item.row.id] } : rowPicked(ask.field, ask.value, item.row.id, unseen));
 			return;
 		}
 		if (chosenRows(ask.value).length >= room) {
@@ -76,7 +80,7 @@
 			return;
 		}
 		const made = pick?.create(target, item.title) ?? null;
-		if (made !== null) put(rowPicked(ask.field, ask.value, made, unseen));
+		if (made !== null) put(ask.rule?.one === true ? { rows: [made] } : rowPicked(ask.field, ask.value, made, unseen));
 	}
 
 	/** Take `id` off: only once the related rows are read, so none kept unseen is taken for one not there. */

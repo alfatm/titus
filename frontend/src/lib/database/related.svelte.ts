@@ -348,7 +348,7 @@ export interface MirrorSet {
 }
 
 /** The relation of `related` that the other side `field` reads, once its database is read and it stands as one. */
-function heldRelation(related: RelatedDatabases, field: Field): { target: string; relation: string; rows: readonly Row[]; store: DatabaseRows } | null {
+function heldRelation(related: RelatedDatabases, field: Field): { target: string; relation: string; rows: readonly Row[]; store: DatabaseRows; one: boolean } | null {
 	const target = field.target;
 	const relation = field.mirror;
 	if (field.type !== 'relation' || target === undefined || relation === undefined) return null;
@@ -357,7 +357,8 @@ function heldRelation(related: RelatedDatabases, field: Field): { target: string
 	if (source === undefined || store === null) return null;
 	const held = source.database.properties.find((p) => p.id === relation);
 	if (held === undefined || held.type !== 'relation' || held.mirror !== undefined || held.target !== related.id) return null;
-	return { target, relation, rows: source.rows, store };
+	// a relation of a database to itself saying the parent holds one row (D-064)
+	return { target, relation, rows: source.rows, store, one: held.role === 'parent' && target === related.id };
 }
 
 /** Set the row `row`'s other side `field` to `value` by writing into the rows that hold the relation, raw, each one's
@@ -367,7 +368,7 @@ export function writeMirror(related: RelatedDatabases, row: string, field: Field
 	const held = heldRelation(related, field);
 	if (held === null) return null;
 	const next = value !== null && 'rows' in value ? value.rows : [];
-	const { writes, full } = mirrorWrites(row, held.relation, next, held.rows);
+	const { writes, full } = mirrorWrites(row, held.relation, next, held.rows, held.one);
 	const changes = writes.map((w) => ({ row: w.row, prop: w.prop, was: held.store.stored(w.row, w.prop), now: w.value ?? undefined }));
 	held.store.write(changes);
 	return { changes, full: full.map((one) => ({ target: held.target, row: one })) };

@@ -3,6 +3,8 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
+import type { Role, SubMode } from './sub-items';
+
 /** The types of a property: the first wave's, a relation to another database (D-055), files (D-059), a formula (D-057)
  * and a rollup over a relation (D-061). */
 export type PropertyType =
@@ -228,6 +230,8 @@ export interface Property {
 	of?: string;
 	rollup?: RollupCalc;
 	computed?: true;
+	/** What a relation to its own database says of a row (D-064): `parent`, the row it stands under. */
+	role?: Role;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -248,6 +252,7 @@ export interface Field {
 	of?: string;
 	rollup?: RollupCalc;
 	computed?: true;
+	role?: Role;
 }
 
 /** A column of a view: every live property and the title, in the view's order, the title first unless moved. */
@@ -289,6 +294,8 @@ export interface View {
 	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
 	 * database's own, shown on its page and by a block without a `set`. */
 	set?: string;
+	/** How the view shows sub-items (D-064): absent, nested; `parents`, rows without a parent alone; `flat`, every row. */
+	sub?: SubMode;
 }
 
 /** A row as the server answers it, its values by property id. */

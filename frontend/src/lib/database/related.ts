@@ -103,12 +103,14 @@ export interface MirrorWrite {
 /** The writes into the holders' rows that make `row`'s mirror read `next`: only those that change, each holder's list
  * otherwise as it was, `row` put last in one it joins. A holder already naming `ROWS_MAX` rows cannot take `row`: it is
  * written nothing and named in `full`, so the caller says so instead of the row dropping out unsaid. A holder of
- * `next` that is not among `holders` is not known, and nothing is written for it. */
+ * `next` that is not among `holders` is not known, and nothing is written for it. With `one` (the relation says a
+ * row's parent, D-064), a holder joining names `row` alone: its old parent let go. */
 export function mirrorWrites(
 	row: string,
 	prop: string,
 	next: readonly string[],
-	holders: readonly Row[]
+	holders: readonly Row[],
+	one = false
 ): { writes: MirrorWrite[]; full: string[] } {
 	const wanted = new Set(next);
 	const writes: MirrorWrite[] = [];
@@ -122,7 +124,8 @@ export function mirrorWrites(
 		if (!want) {
 			const rest = held.filter((id) => id !== row);
 			writes.push({ row: holder.id, prop, value: rest.length === 0 ? null : { rows: rest } });
-		} else if (held.length >= ROWS_MAX) full.push(holder.id);
+		} else if (one) writes.push({ row: holder.id, prop, value: { rows: [row] } });
+		else if (held.length >= ROWS_MAX) full.push(holder.id);
 		else writes.push({ row: holder.id, prop, value: { rows: [...held, row] } });
 	}
 	return { writes, full };

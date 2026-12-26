@@ -443,3 +443,53 @@ fn a_rows_file_names_read_with_its_texts() -> erris::Result<()> {
     be::eq!(entry.body.as_str(), "a.png", "its names")?;
     Ok(())
 }
+
+/// A varint as lib0 writes it, onto `bytes`.
+fn varint(bytes: &mut Vec<u8>, mut value: u32) {
+    while value > 0x7f {
+        bytes.push(u8::try_from(value & 0x7f).unwrap_or_default() | 0x80);
+        value >>= 7;
+    }
+    bytes.push(u8::try_from(value).unwrap_or_default());
+}
+
+/// Update `i` of a chain by client 2, written by hand: a map at clock `i` under the key `k` of the map update `i - 1`
+/// put, the first under the root `r`, which its own update deletes.
+fn chain_link(i: u32) -> Vec<u8> {
+    let mut bytes = vec![1, 1];
+    varint(&mut bytes, 2);
+    varint(&mut bytes, i);
+    bytes.push(0b0010_0111);
+    match i.checked_sub(1) {
+        None => bytes.extend_from_slice(&[1, 1, b'r']),
+        Some(parent) => {
+            bytes.extend_from_slice(&[0, 2]);
+            varint(&mut bytes, parent);
+        }
+    }
+    bytes.extend_from_slice(&[1, b'k', 1]);
+    if i == 0 {
+        bytes.extend_from_slice(&[1, 2, 1, 0, 1]);
+    } else {
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// A history of 5 000 updates, each a map under the map of the update before and the first deleted, reads on the 2 MiB
+/// stack of a tokio worker, to a page with nothing left of the chain.
+///
+/// Mutation this catches: the read applying every update in one transaction, where nothing is collected until its end
+/// and the collection recurses through the whole chain of deleted maps: the stack overflows and the process aborts.
+#[test]
+fn a_chain_under_a_deleted_map_reads_on_a_small_stack() -> erris::Result<()> {
+    let ran = std::thread::Builder::new().stack_size(2 << 20).spawn(|| {
+        let updates: Vec<Vec<u8>> = (0..5_000).map(chain_link).collect();
+        let doc = be::ok!(document(&updates), "the chain reads")?;
+        let root = doc.get_or_insert_map("r");
+        be::eq!(root.len(&doc.transact()), 0, "nothing of the chain stands")?;
+        Ok(())
+    });
+    let ran = be::ok!(ran, "the test's thread starts")?.join().ok();
+    be::some!(ran, "the test's thread ends")?
+}

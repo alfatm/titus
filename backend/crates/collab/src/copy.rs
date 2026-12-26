@@ -151,7 +151,8 @@ fn copied_text_bytes<T: ReadTxn>(block: &MapRef, read: &T) -> usize {
     bytes
 }
 
-/// [`copied_text_bytes`] for a map nested in a block under `path`.
+/// [`copied_text_bytes`] for a map nested in a block under `path`. Like [`copy_nested`] it recurses once a level, which
+/// the room bounds: no stored page nests shared types deeper than [`crate::depth::SHARED_MAX`].
 fn nested_text_bytes<T: ReadTxn>(map: &MapRef, read: &T, dead_cols: &HashSet<String>, path: &str) -> usize {
     let under_dead = path.ends_with(".cells") || path.ends_with(".colors");
     let mut bytes = 0usize;
