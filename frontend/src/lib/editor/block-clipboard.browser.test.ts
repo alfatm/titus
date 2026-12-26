@@ -344,6 +344,16 @@ describe('the block clipboard', () => {
 		expect(odd).toMatchObject({ type: 'code', lang: 'mermaid' });
 	});
 
+	it('a copied database block keeps its place among the views, and a place of no id\'s shape is dropped', () => {
+		// Mutation caught: `dataBlock` dropping `set` (a copied block comes back showing the database\'s own views); the read
+		// passing a peer\'s value through unchecked (`a b` stored on the block); `newBlockOf` leaving it out of the paste.
+		const shown = { type: 'database', indent: 0, html: '', page: 'db-1', set: 'Ab3_-xYz09Qw' };
+		expect(readBlocks(ownDt([shown]))).toEqual([shown]);
+		const [odd] = readBlocks(ownDt([{ ...shown, set: 'a b' }])) ?? [];
+		expect(odd).not.toHaveProperty('set');
+		expect(odd).toMatchObject({ type: 'database', page: 'db-1' });
+	});
+
 	it('a copied row keeps its columns, a malformed column or share is dropped, and a paste lands as a row at full width and one block after another in a column', async () => {
 		// Mutation caught: `dataBlock` dropping `col` or `colw` (a pasted row comes back as one column); a peer's
 		// malformed column passed through; a row pasted at full width under its old name (pasted beside its source, the

@@ -131,7 +131,7 @@ export function numberIn(text: string): number | undefined {
  * What `property`'s type reads of `value`: text, url, e-mail and phone read one another; a number reads a text that
  * is wholly one number; a text reads a number; select, multi-select and status read options by id, those of this
  * property that stand (a select or a status the first of them); a relation reads rows whole, those in the trash
- * among them (D-055), and so does its other side what `withMirrors` put in; anything else reads as nothing.
+ * among them (D-055), and so does its other side what `withRelated` put in; anything else reads as nothing.
  */
 export function valueFor(property: Field, value: Value | undefined): Value | undefined {
 	if (value === undefined) return undefined;
@@ -170,11 +170,12 @@ export function valueFor(property: Field, value: Value | undefined): Value | und
 /**
  * What to store when an editor hands `next` for a cell whose row holds `stored`: an editor is given only what the type
  * reads, so the ids of a multi-select's deleted options, which the row keeps unseen (D-052), are put back after the
- * chosen ones, as many as fit; an undo of the option's deletion then finds them. A relation's rows that `related`
- * does not know to stand (one in the trash, D-055, or of a database not read yet) are kept so too, since the editor
- * could not show them; without `related` none is known. Anything else is stored as handed.
+ * chosen ones, as many as fit; an undo of the option's deletion then finds them. A relation's rows that `related` does
+ * not know to stand (one in the trash, D-055, or of a database not read yet) are kept so too, every one of them, since
+ * the editor could not show them: the chosen rows are what gives way past `ROWS_MAX`, and the picker refuses those
+ * before (`unseenRows`). Anything else is stored as handed.
  */
-export function toStore(property: Field, stored: Value | undefined, next: Value | null, related?: Words['row']): Value | null {
+export function toStore(property: Field, stored: Value | undefined, next: Value | null, related: Words['row']): Value | null {
 	if (property.type === 'relation') return relationToStore(property, stored, next, related);
 	if (property.type !== 'multi_select' || stored === undefined || !('options' in stored)) return next;
 	if (next !== null && !('options' in next)) return next;
@@ -185,14 +186,22 @@ export function toStore(property: Field, stored: Value | undefined, next: Value 
 	return options.length === 0 ? null : { options };
 }
 
-/** `toStore` of a relation: after the chosen rows, those of `stored` not known to stand, as many as fit. */
-function relationToStore(property: Field, stored: Value | undefined, next: Value | null, related: Words['row'] | undefined): Value | null {
+/** The rows of a relation's `stored` value that `related` does not know to stand: in the trash or moved out (null), or
+ * of a database not read yet (undefined). An editor cannot show them, and they are kept whole. */
+export function unseenRows(property: Field, stored: Value | undefined, related: Words['row']): string[] {
+	if (stored === undefined || !('rows' in stored)) return [];
+	const target = property.target ?? '';
+	return stored.rows.filter((id) => !known(related(target, id)));
+}
+
+/** `toStore` of a relation: the chosen rows, as many as leave room for those of `stored` not known to stand, then those. */
+function relationToStore(property: Field, stored: Value | undefined, next: Value | null, related: Words['row']): Value | null {
 	if (stored === undefined || !('rows' in stored)) return next;
 	if (next !== null && !('rows' in next)) return next;
-	const chosen = next === null ? [] : next.rows;
-	const target = property.target ?? '';
-	const unseen = stored.rows.filter((id) => !chosen.includes(id) && !known(related?.(target, id)));
-	const rows = [...chosen, ...unseen].slice(0, ROWS_MAX);
+	const picked = next === null ? [] : next.rows;
+	const unseen = unseenRows(property, stored, related).filter((id) => !picked.includes(id));
+	const chosen = picked.slice(0, Math.max(0, ROWS_MAX - unseen.length));
+	const rows = [...chosen, ...unseen];
 	return rows.length === 0 ? null : { rows };
 }
 

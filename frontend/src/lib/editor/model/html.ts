@@ -240,8 +240,9 @@ function blockHtml(
 			// the caption, a paragraph of its own, written also when the source is not; a video, an audio and a PDF as a
 			// file is (D-041); a bookmark and an embed as a link (D-043)
 			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
-		case 'page': {
-			// the title read like Markdown's: the placeholder stands for a known-empty one too
+		case 'page':
+		case 'database': {
+			// a database shown in the page as a link to its page, for now (D-056); the title read like Markdown's: the placeholder stands for a known-empty one too
 			const title = titleOf(b.page ?? '');
 			const name = title === null || title === '' ? untitled : title;
 			const href = links === undefined ? `#p/${b.page ?? ''}` : links.page(b.page ?? '');

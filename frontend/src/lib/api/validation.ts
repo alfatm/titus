@@ -294,6 +294,8 @@ export const PageBlockInputSchema = z.object({
   align: z.string().nullish(),
   /** The id of the page a page block opens, or of the database a database block shows: required for a database block. */
   page: UUIDSchema.nullish(),
+  /** A database block's place among its database's views: it shows the views kept under this key, an id's shape of 1 to 64 characters of `A-Za-z0-9_-`; anything else, or one on another type, is refused. Absent: the database's own views. */
+  set: z.string().nullish(),
   size: z.number().nullish(),
   width: z.number().nullish(),
   /** The height in px a PDF or an embed is shown at: a whole number, 120 to 2000. */

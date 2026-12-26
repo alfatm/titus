@@ -65,7 +65,8 @@ import {
 	mviewOf,
 	PLAIN_TYPES,
 	TEXT_TYPES,
-	validColor
+	validColor,
+	viewSetOf
 } from './schema';
 import type { BlockType, BlockView, DiagramView, NewBlock, TableData } from './schema';
 
@@ -186,6 +187,7 @@ const CONVERTED_FIELDS: readonly string[] = [
 	'width',
 	'align',
 	'page',
+	'set',
 	'wrap',
 	'mview',
 	'toggle',
@@ -218,6 +220,7 @@ const COPY_KEYS: readonly string[] = [
 	'width',
 	'align',
 	'page',
+	'set',
 	'hrow',
 	'hcol',
 	'height',
@@ -281,6 +284,7 @@ export interface BlockData {
 	name?: string;
 	align?: string;
 	page?: string;
+	set?: string;
 	size?: number;
 	width?: number;
 	height?: number;
@@ -1297,6 +1301,7 @@ export class PageModel {
 			if (v !== undefined) data[key] = v;
 		}
 		if (view.mview !== undefined) data.mview = view.mview;
+		if (view.set !== undefined) data.set = view.set;
 		for (const key of ['size', 'width', 'height'] as const) {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
@@ -1334,6 +1339,8 @@ export class PageModel {
 		if (lang !== undefined && LANG_OK.test(lang)) view.lang = lang;
 		const mview = mviewOf(m.get('mview'));
 		if (mview !== undefined) view.mview = mview;
+		const set = viewSetOf(m.get('set'));
+		if (set !== undefined) view.set = set;
 		for (const key of ['icon', 'src', 'name', 'page'] as const) {
 			const v = strField(m, key);
 			if (v !== undefined) view[key] = v;
@@ -1428,6 +1435,8 @@ export class PageModel {
 		if (nb.width) m.set('width', nb.width);
 		if (nb.align === 'left' || nb.align === 'right') m.set('align', nb.align);
 		if (nb.page) m.set('page', nb.page);
+		const set = viewSetOf(nb.set);
+		if (set !== undefined) m.set('set', set);
 		if (nb.height) m.set('height', nb.height);
 		if (nb.desc) m.set('desc', nb.desc);
 		if (nb.thumb) m.set('thumb', nb.thumb);

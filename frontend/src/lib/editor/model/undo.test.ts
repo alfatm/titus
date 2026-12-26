@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
 import { writeRowValue } from '#lib/database/row-doc';
+import { unknownRows } from '#lib/database/test-rows';
 import type { Field } from '#lib/database/types';
 import { LOCAL, PageModel } from './page';
 import type { NewBlock } from './schema';
@@ -259,7 +260,7 @@ describe("PageUndo on a row's page (D-052)", () => {
 		const { doc, model } = freshPage();
 		const undo = new PageUndo(model);
 		undo.typingTitle('Row', caret('title', 0));
-		undo.structural(null, () => writeRowValue(doc, notes, { text: 'Hello' }, LOCAL));
+		undo.structural(null, () => writeRowValue(doc, notes, { text: 'Hello' }, LOCAL, unknownRows));
 		expect(values(doc)).toEqual({ notes: { text: 'Hello' } });
 		expect(undo.undo()).toBeNull();
 		expect(values(doc)).toEqual({});
@@ -277,15 +278,15 @@ describe("PageUndo on a row's page (D-052)", () => {
 		const { doc, model } = freshPage();
 		const undo = new PageUndo(model);
 		const peer = new Y.Doc();
-		writeRowValue(peer, notes, { text: 'peer' }, LOCAL);
+		writeRowValue(peer, notes, { text: 'peer' }, LOCAL, unknownRows);
 		syncInto(peer, doc);
 		const server = new Y.Doc();
 		Y.applyUpdate(server, Y.encodeStateAsUpdate(doc));
-		writeRowValue(server, cost, { number: 3 }, 'server');
+		writeRowValue(server, cost, { number: 3 }, 'server', unknownRows);
 		syncInto(server, doc);
 		expect(values(doc)).toEqual({ notes: { text: 'peer' }, cost: { number: 3 } });
 		expect(undo.canUndo()).toBe(false);
-		undo.structural(null, () => writeRowValue(doc, notes, { text: 'mine' }, LOCAL));
+		undo.structural(null, () => writeRowValue(doc, notes, { text: 'mine' }, LOCAL, unknownRows));
 		expect(undo.undo()).toBeNull();
 		expect(values(doc)).toEqual({ notes: { text: 'peer' }, cost: { number: 3 } });
 		expect(undo.canUndo()).toBe(false);
@@ -295,8 +296,8 @@ describe("PageUndo on a row's page (D-052)", () => {
 		// the mutation: an empty step left by a write that changed nothing — the next Ctrl+Z would do nothing
 		const { doc, model } = freshPage();
 		const undo = new PageUndo(model);
-		undo.structural(null, () => writeRowValue(doc, notes, { text: 'x'.repeat(20_001) }, LOCAL));
-		undo.structural(null, () => writeRowValue(doc, notes, null, LOCAL));
+		undo.structural(null, () => writeRowValue(doc, notes, { text: 'x'.repeat(20_001) }, LOCAL, unknownRows));
+		undo.structural(null, () => writeRowValue(doc, notes, null, LOCAL, unknownRows));
 		expect(undo.canUndo()).toBe(false);
 	});
 });

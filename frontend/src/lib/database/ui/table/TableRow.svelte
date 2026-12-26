@@ -2,7 +2,8 @@
 	A row of the table (offidia's `tableView` row): the handle in a gutter that stays put when the table scrolls sideways
 	(dragged, it moves the row; pressed, it opens the row's menu), then a cell a column, the value as `CellValue` reads
 	it, *Open* over the title, a number to the right. A cell whose edit was not stored wears a mark, its words tied to the
-	cell for a screen reader. The cells of a range of cells are marked, its edge drawn round it, and said selected.
+	cell for a screen reader. The cells of a range of cells are marked, its edge drawn round it, and said selected. Where
+	rows are ticked, a checkbox stands before the handle, no cell of the grid: the row itself is said selected.
 	Presses and keys are the table's: it listens on the grid, so a row holds no handler of its
 	own but those of its buttons.
 -->
@@ -31,7 +32,9 @@
 		onrowmenu,
 		onhandle,
 		onopen,
-		onfault
+		onfault,
+		ticked = null,
+		ontick
 	}: {
 		line: Line & { kind: 'row' };
 		columns: readonly TableColumn[];
@@ -55,13 +58,30 @@
 		onhandle: (event: PointerEvent) => void;
 		onopen: (row: string) => void;
 		onfault: (row: string, prop: string, anchor: HTMLElement) => void;
+		/** Whether the row is ticked; null: rows are not ticked here. */
+		ticked?: boolean | null;
+		/** Its checkbox pressed; `run`: with Shift. */
+		ontick?: (run: boolean) => void;
 	} = $props();
 
 	const row = $derived(line.row);
 </script>
 
-<div role="row" class="tr row" aria-rowindex={index} data-row={row.id}>
+<div role="row" class="tr row" class:ticked={ticked === true} aria-rowindex={index} aria-selected={ticked === null ? undefined : ticked ? 'true' : 'false'} data-row={row.id}>
 	<div class="gut" role="none">
+		{#if ticked !== null}
+			<input
+				type="checkbox"
+				class="ck"
+				tabindex="-1"
+				aria-hidden="true"
+				title={m.db_ticks_row()}
+				checked={ticked}
+				data-tick
+				onmousedown={(event) => event.preventDefault()}
+				onclick={(event) => ontick?.(event.shiftKey)}
+			/>
+		{/if}
 		<button
 			type="button"
 			class="rh"

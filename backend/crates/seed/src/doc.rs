@@ -67,8 +67,8 @@ enum Shape {
 }
 
 /// The fields the seed copies through: `page.ts`'s `COPY_KEYS` without `pos`, which the seed draws itself,
-/// and without `html`, which it translates, and `thumb`, which only ever names a file of offidia's. Nothing else of an
-/// offidia block reaches a Titus document.
+/// and without `html`, which it translates, `thumb`, which only ever names a file of offidia's, and `set`, which only a
+/// database block holds, and the seed writes none. Nothing else of an offidia block reaches a Titus document.
 const COPY: [(&str, Shape); 22] = [
     ("type", Shape::Text),
     ("indent", Shape::Number),

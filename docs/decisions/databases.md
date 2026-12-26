@@ -6,7 +6,7 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055, D-057).
+database. The second wave is being built (D-053, D-055, D-056, D-057).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -128,6 +128,13 @@ Where the database's page differs from offidia, as a member meets it:
 | A paste of one value, or of a table that fits a whole number of times | fills the range, or repeats the table over it, as spreadsheets do | |
 | Delete or a cut over a range | the title and computed cells are left, said when nothing else was there | a row's title is its page's name: a range swept by Delete should not leave a column of *Untitled* |
 | A paste's Ctrl+Z | the cells and the options it made, one step; the rows it made past the last are not taken back, each goes to the trash on its own | the rows are pages made on the server, as an import's are |
+| Rows ticked | in a table and a list: a checkbox before the row, shown on hover, on the focused row and while any is ticked, Shift with a press for the run between, the header's for all shown, Shift+Space from the keys; Escape clears; this tab's own, kept while the view stands; a board and a calendar tick nothing | offidia ticks rows of every view, the board's and the calendar's too |
+| A ticked row the filter or the search hides | stays ticked and is counted apart (*Selected: 5, hidden by the filter: 2*); every act touches only the rows shown, its button saying how many | offidia acts on every row ticked, seen or not: a filter changed under the ticks would trash rows nobody sees |
+| A range and ticks | never at once: a tick drops the range of cells, a range of more than one cell clears the ticks | the bar acting on rows while cells stand marked would leave it unclear what Delete or a paste touches |
+| The bar over ticked rows | *Select all shown*, *Set a property* (its editor as a cell's; a checkbox ticked or not), *Duplicate*, *Copy links*, *Move to trash*, ✕; reached by Tab, ← → between its buttons; in the trash *Copy links* alone | offidia's bar has no *Copy links*: a row is a page here, and a list of their links is what is sent on |
+| A property set for many rows | one step of Ctrl+Z over all of them; the value as the editor gives it, the same for each row (a multi-select's options replaced, not added) | one press, one step; adding to each row's own options would need an editor that shows several values at once |
+| Ticked rows duplicated or trashed | each row its own call, at most six at once; a copy stands right after its original; the trash says how many with *Undo*, which brings all of them back | no call acts on many pages at once (D-052); the page holds as unsaved until every row is answered |
+| An act on many rows refused | one message with how many and each reason, *Try again* for those alone; a call with no answer is sent again by itself and waited for | a toast a row would bury the rest; offidia, with one document, is never refused |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -180,12 +187,47 @@ and is worked out from them.
 
 **Why:** one place holds the fact, so the two sides cannot disagree, whatever is refused, restored, copied or trashed.
 The cost: opening a database reads each database it is related to, up to 10 000 rows each; the history of a project
-does not show tasks coming and going, the tasks' own does; adding five tasks to a project is five edits.
+does not show tasks coming and going, the tasks' own does; adding five tasks to a project is five edits; two members
+who within the same second give one task to two projects write one cell, and as in any cell the last stands, the other
+stays in the task's history (D-052).
 
 **Rejected:**
 - Both rows written, as offidia and Notion have it: needs a transaction over documents of any number of open pages, and
   every restore, copy and lock has to know of the pair.
 - A table of pairs in PostgreSQL alone: no history and no restore, a second truth beside the documents (D-052).
+
+## D-056. A database shown in another page keeps every view in the database's document (2026-12-26)
+
+**Problem:** a database shown inside a page (D-052) is read there as a team reads it on its own page, but often with a
+view of its own: *Tasks* on a project's page as a board of this project's tasks, while the database's page keeps its
+table. offidia keeps a linked block's views in the block. In Titus the block and the database are two documents (D-008),
+each with its own undo, history and lock (D-039).
+
+**Decision:** the block names the database and, when it has views of its own, a place among them; the views themselves
+stay in the database's document.
+
+| What | The contract |
+|---|---|
+| The block | `type: "database"`, `page`: the database, which stands under the page as a sub-page does; with `set`, a key of 12 characters drawn with it, it shows the views kept under that key; without, the database's own |
+| The database's page and a block without `set` | show the views that carry no `set`; a block's views never show there |
+| Limits | 50 views a place (the database's own, or one block's), 500 in all; the last view of a place is not deleted |
+| A block copied, duplicated or moved to another page | shows the same views as the first, not copies |
+| A block removed | its views stay unseen in the database; *Undo* brings the block back with them |
+| A view of a block changed | one edit of the database, in its history, under its lock; a locked database changes no view of any block |
+| A filter or a sort of one's own (D-054) | as on the database's page, kept by view |
+| The database restored to a version | brings back every place's views as they stood |
+
+**Why:** one document, one undo and one lock hold everything of a view, wherever it is shown; a view's settings have no
+second home in the block's page to fall out of step with the database's properties, and a property deleted or renamed
+reaches every block at once. The cost: a copied block shows the same views as its original instead of copies, so a change
+of one shows in both; the views of a removed block stay in the database's document, unseen, for good.
+
+**Rejected:**
+- The views in the block, as offidia keeps them: a copy of a block carries its views, but every view then lives in two
+  documents' histories, a property deleted in the database leaves views pointing at nothing in pages nobody opens, and
+  a view's change and the database's lock no longer agree.
+- A block always showing the database's own views: simplest, but a page could not show its own slice of a shared
+  database without changing the database's page under the team.
 
 ## D-057. A formula is worked out in each reader's browser and stored nowhere (2026-12-26)
 

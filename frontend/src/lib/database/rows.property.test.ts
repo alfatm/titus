@@ -10,6 +10,7 @@ import { RpcError } from '#lib/api/generated';
 import type { ErrorCode } from '#lib/api/generated';
 import { DatabaseRows } from './rows.svelte';
 import type { RowsDeps } from './rows.svelte';
+import { unknownRows } from './test-rows';
 import type { NewRow } from './rows-api';
 import { TITLE } from './types';
 import type { Field, Row, Value } from './types';
@@ -257,7 +258,7 @@ async function run(seed: number): Promise<void> {
 				const row = pick(rows).id;
 				const field = pick(fields);
 				setCell = `${row}/${field.id}`;
-				store.set([{ row, field, value }]);
+				store.set([{ row, field, value }], unknownRows);
 			}
 		} else if (roll < 0.3) {
 			const after = random() < 0.3 || store.rows.length === 0 ? null : pick(store.rows).id;

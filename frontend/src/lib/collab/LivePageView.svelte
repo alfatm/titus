@@ -50,6 +50,9 @@
 	document, and the jumps to a block or a thread, which lead to the page itself. It keeps the rest. Its `leave` settles
 	what is open, waits a moment for the edits to be stored and asks only then; one navigation asks at most one question,
 	however many views hold something.
+	The databases the page's blocks show (D-056) are kept here too (`PageDatabases`), each joined once, for the same
+	reason as the rows: what they hold and is not stored counts as the page's own, is settled before the leave question and
+	a lock, and goes again after a sign-in.
 -->
 <script lang="ts" module>
 	import * as m from '#lib/paraglide/messages.js';
@@ -140,6 +143,8 @@
 	import type { PlaceAnswer } from '#lib/shell/places.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import RowHead, { RowDatabase } from './RowHead.svelte';
+	import { PageDatabases } from './page-databases.svelte';
+	import { RelatedDatabases } from '#lib/database/related.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
 	import { TrashedPage } from './trashed-page.svelte';
@@ -305,20 +310,32 @@
 	/** The rows of this database, made once the page is known to be one and kept while the page stands: the editor and
 	 * the view in it are made afresh at each lock and unlock, and what was typed in a cell must not go with them. */
 	let pageRows = $state.raw<PageRows | null>(null);
+	/** The databases its relations name, read beside it for as long as the page stands (D-055). */
+	let pageRelated = $state.raw<RelatedDatabases | null>(null);
 	$effect(() => {
 		if (isDatabase !== true || pageRows !== null) return;
 		untrack(() => {
 			const made = new PageRows(id);
 			live.onRows = (ids) => made.store.ask(ids);
 			made.store.ask(null);
+			pageRelated = new RelatedDatabases(id, {
+				page: (target) => new LivePage(target, deps === undefined ? undefined : { open: deps.open, loc: deps.loc }),
+				rows: (target) => new PageRows(target),
+				own: { page: live, rows: made }
+			});
 			pageRows = made;
 		});
 	});
 	/** The database's view in the live editor. */
 	let dbView = $state<DatabaseView | undefined>();
+	/** The databases the page's blocks show, joined once each and kept while the page stands. Bound to the initial id. */
+	// svelte-ignore state_referenced_locally
+	const pageDbs = new PageDatabases(id, { panel, deps: deps === undefined ? undefined : { open: deps.open, loc: deps.loc } });
 	/** A cell is on its way to the server: the status line says *Saving…* meanwhile. */
 	const rowsSaving = $derived(
-		pageRows !== null && [...pageRows.store.unstored.values()].some((cells) => [...cells.values()].some((cell) => cell.fault === null))
+		(pageRows !== null && [...pageRows.store.unstored.values()].some((cells) => [...cells.values()].some((cell) => cell.fault === null))) ||
+			pageRelated?.saving === true ||
+			rowRelatedSaving()
 	);
 	/** Whether the tree held this page at some answer while this view stood: a page of the tree, never asked of
 	 * `places`, in the trash or not. */
@@ -359,6 +376,10 @@
 	/** A database beside the row holds an edit of this tab not stored. */
 	function rowDbUnsaved(): boolean {
 		return rowDb?.unsaved() === true || leftDbs.some((one) => one.unsaved());
+	}
+	/** A cell typed into a database related to the row's is on its way. */
+	function rowRelatedSaving(): boolean {
+		return rowDb?.related.saving === true || leftDbs.some((one) => one.related.saving);
 	}
 
 	/** When the current gone stop came, 0 while the status is anything else. */
@@ -622,19 +643,25 @@
 	// Reconnect asks the gate, which resends only to the same member. A member picked in the text and not told yet
 	// holds the page too, and is told once the member is back. All answers are released when the view is destroyed.
 	const releaseUnsaved = holdUnsaved(
-		() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true
+		() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true || pageDbs.unsaved()
 	);
 	const releaseSignedIn = onSignedInAgain(() => {
 		live.reconnect();
 		tells.retry();
 		pageRows?.store.resend();
+		pageRelated?.resend();
 		rowDb?.live.reconnect();
-		for (const one of leftDbs) one.live.reconnect();
+		rowDb?.related.resend();
+		for (const one of leftDbs) {
+			one.live.reconnect();
+			one.related.resend();
+		}
+		pageDbs.reconnect();
 	});
 
 	/** A database's rows hold what was typed and not stored (D-052): a cell, an act on a row, a refused creation. */
 	function rowsUnsaved(): boolean {
-		return pageRows?.unsaved() === true;
+		return pageRows?.unsaved() === true || pageRelated?.unsaved() === true;
 	}
 
 	/** The page's title as the cached tree knows it, or `ops.page` for a page it leaves out (a row, D-052); null for a
@@ -954,7 +981,9 @@
 		// value holds is written first, and one holding what is no value stays, the lock drawn once it closes.
 		const editing = dbView?.editing() === true || rowHead?.editing() === true;
 		const written = untrack(() => dbView?.settle() !== false && rowHead?.settle() !== false);
-		if (editing && !written) return;
+		// a database shown in a block keeps its open editor through the lock as the page's own view does
+		const shownWritten = untrack(() => pageDbs.settle());
+		if ((editing && !written) || !shownWritten) return;
 		drawnLocked = next;
 		const el = untrack(() => entryEl?.closest('.scroller') ?? null);
 		scrollAt = el === null ? null : { el, top: el.scrollTop };
@@ -1012,8 +1041,10 @@
 		}
 		live.onRows = null;
 		pageRows?.destroy();
+		pageRelated?.destroy();
 		rowDb?.destroy();
 		for (const one of leftDbs) one.destroy();
+		pageDbs.destroy();
 		pageDrafts.close();
 		live.destroy();
 		tells.close();
@@ -1041,7 +1072,8 @@
 	function holding(): boolean {
 		dbView?.settle();
 		rowHead?.settle();
-		return live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true;
+		pageDbs.settle();
+		return live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true || pageDbs.unsaved();
 	}
 
 	/** How long `leave` waits for the edits to be stored before it asks. */
@@ -1051,7 +1083,7 @@
 
 	/** The rows on their way to the server stored, or `ms` gone by. */
 	async function rowsSaved(ms: number): Promise<void> {
-		for (let left = ms; left > 0 && rowsSaving; left -= LEAVE_LOOK_MS) {
+		for (let left = ms; left > 0 && (rowsSaving || pageDbs.saving()); left -= LEAVE_LOOK_MS) {
 			await new Promise((resolve) => setTimeout(resolve, LEAVE_LOOK_MS));
 		}
 	}
@@ -1060,7 +1092,7 @@
 	 * stored, and only what is still not stored asks the leave question. Declined, nothing goes. */
 	export async function leave(go: () => Promise<void>): Promise<void> {
 		if (holding()) {
-			await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS), rowsSaved(LEAVE_WAIT_MS)]);
+			await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS), rowsSaved(LEAVE_WAIT_MS), pageDbs.saved(LEAVE_WAIT_MS)]);
 			// gone meanwhile by another navigation, which weighed what it held
 			if (destroyed) return;
 			if (holding()) {
@@ -1195,22 +1227,22 @@
 {/if}
 
 {#snippet liveBody()}
-	{#if isDatabase === true && pageRows !== null}
-		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} locked={drawnLocked} {today} {panel} />
+	{#if isDatabase === true && pageRows !== null && pageRelated !== null}
+		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} related={pageRelated} locked={drawnLocked} {today} {panel} />
 	{:else if kindFailed}
 		<p class="kind-line" role="status" data-kind-failed>{m.db_kind_unknown_failed()}</p>
 	{/if}
 {/snippet}
 {#snippet trashedBody()}
-	{#if isDatabase === true && pageRows !== null && trashedView?.kind === 'version'}
-		<DatabaseView doc={trashedView.model.doc} {id} rows={pageRows} readonly {today} />
+	{#if isDatabase === true && pageRows !== null && pageRelated !== null && trashedView?.kind === 'version'}
+		<DatabaseView doc={trashedView.model.doc} {id} rows={pageRows} related={pageRelated} readonly {today} />
 	{/if}
 {/snippet}
 
 {#if live.ready}
 	<div class="page-entry" class:db={isDatabase === true} bind:this={entryEl}>
 		{#key drawnLocked}
-			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} />
+			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} databases={pageDbs} />
 		{/key}
 		{#if showHint && entryEl !== null}
 			<TemplateHint pageId={id} entry={entryEl} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />

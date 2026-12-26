@@ -6,7 +6,7 @@
 import * as Y from 'yjs';
 
 import { COMPUTED_TYPES, TITLE, VALUES_MAX, validId } from './types';
-import type { Field, Value } from './types';
+import type { Field, Value, Words } from './types';
 import { readValue, sameValue, toStore } from './values';
 
 /** The root of a row's values. */
@@ -41,17 +41,18 @@ export function observeRowValues(doc: Y.Doc, cb: () => void): () => void {
 
 /**
  * Set `field`'s value in the row whose document is `doc`, one local transaction under `origin`; null clears. Written
- * through `toStore`, so what the property does not show (a multi-select's deleted options) is kept. A value already so
+ * through `toStore`, so what the property does not show (a multi-select's deleted options, the related rows `related`
+ * does not know to stand) is kept. A value already so
  * is not written, and answers true. Refused (false, nothing written): the title or a computed type, which are no
  * values; the other side of a relation, which holds none (D-055); a value past a limit of the shape; a value added to a row already holding `VALUES_MAX`.
  */
-export function writeRowValue(doc: Y.Doc, field: Field, value: Value | null, origin: unknown): boolean {
+export function writeRowValue(doc: Y.Doc, field: Field, value: Value | null, origin: unknown, related: Words['row']): boolean {
 	if (field.type === 'title' || COMPUTED_TYPES.has(field.type) || field.mirror !== undefined) return false;
 	if (!validId(field.id) || field.id === TITLE) return false;
 	const root = doc.getMap<unknown>(VALUES);
 	const raw = root.get(field.id);
 	const stored = readValue(raw);
-	const handed = toStore(field, stored, value);
+	const handed = toStore(field, stored, value, related);
 	// what is written is the shape's own copy of it: no key the shape does not know, nothing shared with the caller
 	const next = handed === null ? null : (readValue(handed) ?? false);
 	if (next === false) return false;

@@ -9,7 +9,8 @@
 	into another group by `movedValue`, onto a folded heading into that group alone; a group that takes no row says why
 	in its heading's title. The keyboard: one Tab stop, ↑ ↓ Home End PageUp PageDown over the lines, Enter opens a row,
 	folds a heading, makes a row on *New*; the menu key or Shift+F10 opens the row's menu; Alt+↑ ↓ moves the row, said
-	in a live region. A value's links are Tab stops on the focused line alone.
+	in a live region. A value's links are Tab stops on the focused line alone. Where rows are ticked, a line's checkbox
+	ticks its row (with Shift, the rows between) and so does Shift+Space; the owner keeps the ticks.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
@@ -67,6 +68,10 @@
 		ongiveup(row: string, prop: string): void;
 		/** The row the focus is in: the owner keeps it shown though a filter or a sort would move it. */
 		onhold(row: string | null): void;
+		/** The rows ticked, by id; with `ontick`, each line has its checkbox. */
+		ticked?: ReadonlySet<string>;
+		/** A line's tick pressed or Shift+Space; `run`: with Shift, the rows between. */
+		ontick?(row: string, run: boolean): void;
 	}
 
 	let {
@@ -88,7 +93,9 @@
 		rowEntries,
 		onretry,
 		ongiveup,
-		onhold
+		onhold,
+		ticked = new Set<string>(),
+		ontick
 	}: Props = $props();
 
 	let root = $state<HTMLElement | undefined>(undefined);
@@ -236,6 +243,7 @@
 	function lineDown(event: PointerEvent, line: Line & { kind: 'row' }): void {
 		const el = root;
 		const b = body;
+		if (event.target instanceof Element && event.target.closest('input') !== null) return;
 		if (!movable || el === undefined || b === undefined) return;
 		endDrag?.();
 		const item = event.currentTarget as HTMLElement;
@@ -265,7 +273,7 @@
 	/** A click on row line `line`: it opens where nothing drags it (a drag's own press opens it otherwise), and by a
 	 * screen reader's own click, which no pointer made (`detail` 0); a value's link and a button answer their own. */
 	function lineClick(event: MouseEvent, line: Line & { kind: 'row' }): void {
-		if ((movable && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
+		if ((movable && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button, input') !== null)) return;
 		onopen(line.row.id);
 	}
 
@@ -304,6 +312,11 @@
 			return;
 		}
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		if (line.kind === 'row' && ontick !== undefined && event.shiftKey && event.key === ' ') {
+			event.preventDefault();
+			ontick(line.row.id, false);
+			return;
+		}
 		if (line.kind === 'row' && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
 			event.preventDefault();
 			openRowMenu(line.row.id, el);
@@ -377,8 +390,10 @@
 		aria-rowcount={lines.length}
 		aria-colcount={1}
 		aria-readonly="true"
+		aria-multiselectable={ontick === undefined ? undefined : 'true'}
 		tabindex="-1"
 		data-database-list
+		data-ticking={ticked.size > 0 ? '' : undefined}
 		onkeydown={onKeydown}
 		onfocusin={onFocusin}
 		onfocusout={onFocusout}
@@ -413,6 +428,8 @@
 							onmenu={(anchor) => openRowMenu(line.row.id, anchor)}
 							onretry={(prop) => onretry(line.row.id, prop)}
 							ongiveup={(prop) => ongiveup(line.row.id, prop)}
+							ticked={ontick === undefined ? null : ticked.has(line.row.id)}
+							ontick={(run) => ontick?.(line.row.id, run)}
 						/>
 					{:else if line.kind === 'head'}
 						<GroupHead {line} field={groupField} {words} index={item.index + 1} span={1} active={mine} {onfold} gutter={false} />

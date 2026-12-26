@@ -19,9 +19,11 @@ import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { DatabaseEdit } from '../edit';
 import { readDatabase } from '../read';
 import type { NewRow, RowsCalls } from '../rows-api';
+import { unknownRows } from '../test-rows';
 import { fieldOf } from '../types';
 import type { Row, Value } from '../types';
 import DatabaseView, { PageRows } from './DatabaseView.svelte';
+import { RelatedDatabases } from '../related.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}), replaceState: vi.fn(), beforeNavigate: vi.fn() }));
 
@@ -93,11 +95,20 @@ function mountView(doc: Y.Doc, calls: RowsCalls, more: { readonly?: boolean; loc
 	}));
 	const rows = new PageRows(ID, calls);
 	rows.store.ask(null);
+	// a database with no relation joins nothing
+	const related = new RelatedDatabases(ID, {
+		page: () => {
+			throw new Error('no related page');
+		},
+		rows: () => {
+			throw new Error('no related rows');
+		}
+	});
 	const container = document.createElement('div');
 	document.body.append(container);
 	const app = mount(frame, {
 		target: container,
-		props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, today: new Date(2026, 11, 25, 12), ...more } }
+		props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, related, today: new Date(2026, 11, 25, 12), ...more } }
 	});
 	const one = { app, container, rows };
 	open.push(one);
@@ -174,7 +185,7 @@ describe('Export as CSV', () => {
 		await expect.poll(() => v.container.querySelectorAll('[role="row"][data-row]').length).toBe(3);
 		const notesField = fieldOf(readDatabase(doc), notes);
 		if (notesField === undefined) throw new Error('no Notes');
-		v.rows.store.set([{ row: 'r3', field: notesField, value: { text: 'typed' } }]);
+		v.rows.store.set([{ row: 'r3', field: notesField, value: { text: 'typed' } }], unknownRows);
 		const search = v.container.querySelector<HTMLInputElement>('.db-search');
 		if (search === null) throw new Error('no search box');
 		// the box stands folded behind its mark: typed into as the member's keys would

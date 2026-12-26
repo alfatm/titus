@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 
 import { LOCAL } from '#lib/editor/model/page';
 import { observeRowValues, readRowValues, writeRowValue } from './row-doc';
-import { ALICE, BOB, prop } from './test-rows';
+import { ALICE, BOB, prop, unknownRows } from './test-rows';
 import { TEXT_MAX, VALUES_MAX, VALUE_OPTIONS_MAX } from './types';
 import type { Field, Value } from './types';
 
@@ -91,10 +91,10 @@ describe('writeRowValue', () => {
 			[prop('u', 'url'), { text: 'example.com' }]
 		];
 		for (const [field, value] of cases) {
-			expect(writeRowValue(doc, field, value, LOCAL)).toBe(true);
+			expect(writeRowValue(doc, field, value, LOCAL, unknownRows)).toBe(true);
 			expect(raw(doc, field.id)).toEqual(value);
 		}
-		expect(writeRowValue(doc, text, null, LOCAL)).toBe(true);
+		expect(writeRowValue(doc, text, null, LOCAL, unknownRows)).toBe(true);
 		expect(doc.getMap<unknown>('values').has('t')).toBe(false);
 	});
 
@@ -104,10 +104,10 @@ describe('writeRowValue', () => {
 		const doc = rowDoc({ t: { text: 'same' } });
 		const origins: unknown[] = [];
 		doc.on('afterTransaction', (tr: Y.Transaction) => origins.push(tr.origin));
-		expect(writeRowValue(doc, text, { text: 'same' }, LOCAL)).toBe(true);
-		expect(writeRowValue(doc, prop('x', 'text'), null, LOCAL)).toBe(true);
+		expect(writeRowValue(doc, text, { text: 'same' }, LOCAL, unknownRows)).toBe(true);
+		expect(writeRowValue(doc, prop('x', 'text'), null, LOCAL, unknownRows)).toBe(true);
 		expect(origins).toEqual([]);
-		expect(writeRowValue(doc, text, { text: 'new' }, LOCAL)).toBe(true);
+		expect(writeRowValue(doc, text, { text: 'new' }, LOCAL, unknownRows)).toBe(true);
 		expect(origins).toEqual([LOCAL]);
 	});
 
@@ -116,9 +116,9 @@ describe('writeRowValue', () => {
 	it("keeps a multi-select's options the property no longer shows", () => {
 		const tags = prop('m', 'multi_select', { options: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] });
 		const doc = rowDoc({ m: { options: ['a', 'gone'] } });
-		expect(writeRowValue(doc, tags, { options: ['b'] }, LOCAL)).toBe(true);
+		expect(writeRowValue(doc, tags, { options: ['b'] }, LOCAL, unknownRows)).toBe(true);
 		expect(raw(doc, 'm')).toEqual({ options: ['b', 'gone'] });
-		expect(writeRowValue(doc, tags, null, LOCAL)).toBe(true);
+		expect(writeRowValue(doc, tags, null, LOCAL, unknownRows)).toBe(true);
 		expect(raw(doc, 'm')).toEqual({ options: ['gone'] });
 	});
 
@@ -128,12 +128,12 @@ describe('writeRowValue', () => {
 		const doc = rowDoc({ t: { text: 'kept' } });
 		let writes = 0;
 		doc.on('update', () => writes++);
-		expect(writeRowValue(doc, text, { text: 'a'.repeat(TEXT_MAX + 1) }, LOCAL)).toBe(false);
+		expect(writeRowValue(doc, text, { text: 'a'.repeat(TEXT_MAX + 1) }, LOCAL, unknownRows)).toBe(false);
 		const many = Array.from({ length: VALUE_OPTIONS_MAX + 1 }, (_, i) => `o${i}`);
-		expect(writeRowValue(doc, prop('m', 'multi_select'), { options: many }, LOCAL)).toBe(false);
-		expect(writeRowValue(doc, prop('d', 'date'), { date: '2026-02-30' }, LOCAL)).toBe(false);
-		expect(writeRowValue(doc, { id: 'title', name: '', type: 'title', options: [] }, { text: 'T' }, LOCAL)).toBe(false);
-		expect(writeRowValue(doc, prop('ca', 'created_at'), { text: 'x' }, LOCAL)).toBe(false);
+		expect(writeRowValue(doc, prop('m', 'multi_select'), { options: many }, LOCAL, unknownRows)).toBe(false);
+		expect(writeRowValue(doc, prop('d', 'date'), { date: '2026-02-30' }, LOCAL, unknownRows)).toBe(false);
+		expect(writeRowValue(doc, { id: 'title', name: '', type: 'title', options: [] }, { text: 'T' }, LOCAL, unknownRows)).toBe(false);
+		expect(writeRowValue(doc, prop('ca', 'created_at'), { text: 'x' }, LOCAL, unknownRows)).toBe(false);
 		expect(writes).toBe(0);
 		expect(raw(doc, 't')).toEqual({ text: 'kept' });
 	});
@@ -144,11 +144,11 @@ describe('writeRowValue', () => {
 		const full: Record<string, unknown> = { junk: { text: '' } };
 		for (let i = 0; i < VALUES_MAX; i++) full[`p${i}`] = { number: i };
 		const doc = rowDoc(full);
-		expect(writeRowValue(doc, prop('new', 'number'), { number: 1 }, LOCAL)).toBe(false);
+		expect(writeRowValue(doc, prop('new', 'number'), { number: 1 }, LOCAL, unknownRows)).toBe(false);
 		expect(raw(doc, 'new')).toBeUndefined();
-		expect(writeRowValue(doc, prop('p0', 'number'), { number: 9 }, LOCAL)).toBe(true);
-		expect(writeRowValue(doc, prop('p1', 'number'), null, LOCAL)).toBe(true);
-		expect(writeRowValue(doc, prop('new', 'number'), { number: 1 }, LOCAL)).toBe(true);
+		expect(writeRowValue(doc, prop('p0', 'number'), { number: 9 }, LOCAL, unknownRows)).toBe(true);
+		expect(writeRowValue(doc, prop('p1', 'number'), null, LOCAL, unknownRows)).toBe(true);
+		expect(writeRowValue(doc, prop('new', 'number'), { number: 1 }, LOCAL, unknownRows)).toBe(true);
 		expect(readRowValues(doc).size).toBe(VALUES_MAX);
 	});
 
@@ -157,9 +157,9 @@ describe('writeRowValue', () => {
 	it("is taken back by the document's own undo, a peer's value left", () => {
 		const doc = rowDoc();
 		const undo = new Y.UndoManager([doc.getMap('values')], { trackedOrigins: new Set<unknown>([LOCAL]), captureTimeout: 0 });
-		writeRowValue(doc, text, { text: 'mine' }, LOCAL);
+		writeRowValue(doc, text, { text: 'mine' }, LOCAL, unknownRows);
 		doc.transact(() => doc.getMap<unknown>('values').set('b', { text: 'peer' }), 'remote');
-		writeRowValue(doc, text, { text: 'mine again' }, LOCAL);
+		writeRowValue(doc, text, { text: 'mine again' }, LOCAL, unknownRows);
 		undo.undo();
 		expect(raw(doc, 't')).toEqual({ text: 'mine' });
 		undo.undo();
@@ -174,7 +174,23 @@ describe('the other side of a relation', () => {
 	it('is never written', () => {
 		const doc = rowDoc();
 		const mirror = prop('m', 'relation', { target: ALICE, mirror: 'rel' });
-		expect(writeRowValue(doc, mirror, { rows: [BOB] }, LOCAL)).toBe(false);
+		expect(writeRowValue(doc, mirror, { rows: [BOB] }, LOCAL, unknownRows)).toBe(false);
 		expect(doc.getMap<unknown>('values').has('m')).toBe(false);
+	});
+});
+
+describe('a relation', () => {
+	// Mutation: the related rows not passed on to `toStore`, so a row taken off a relation on a row's page is put back
+	// as unseen; a related row in the trash dropped by the pick.
+	it('takes a row off, and keeps one in the trash', () => {
+		const doc = rowDoc({ rel: { rows: [ALICE, BOB] } });
+		const rel = prop('rel', 'relation', { target: 'db' });
+		const related = (_target: string, id: string) => (id === ALICE ? { title: 'A', icon: null } : null);
+		expect(writeRowValue(doc, rel, null, LOCAL, related)).toBe(true);
+		expect(raw(doc, 'rel')).toEqual({ rows: [BOB] });
+		const both = rowDoc({ rel: { rows: [ALICE, BOB] } });
+		const known = (_target: string, id: string) => ({ title: id, icon: null });
+		expect(writeRowValue(both, rel, { rows: [BOB] }, LOCAL, known)).toBe(true);
+		expect(raw(both, 'rel')).toEqual({ rows: [BOB] });
 	});
 });

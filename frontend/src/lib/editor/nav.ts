@@ -10,6 +10,7 @@ import type { SelectedText } from './comment-range';
 import type { MarkFilter } from './model/comment-marks';
 import type { Restore } from './model/undo';
 import type { PageOps } from './page-ops';
+import type { PageDatabases } from '#lib/collab/page-databases.svelte';
 
 export interface EditorNav {
 	/** The id of the page this editor edits. */
@@ -61,6 +62,9 @@ export interface EditorNav {
 		/** Which marks a paste may keep, asked once per paste. */
 		pasteMarks(): MarkFilter;
 	};
+	/** The databases the page's blocks show (D-056), kept by the live page; absent in an editor that shows none live (the
+	 * history, the trash, a test's). */
+	databases?: PageDatabases;
 }
 
 /** The context key. A private symbol: nothing outside this module can read or shadow an editor's nav. */

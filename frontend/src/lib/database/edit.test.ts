@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
 import { DatabaseEdit, databaseUndo } from './edit';
-import { readDatabase } from './read';
+import { readDatabase, viewsOf } from './read';
+import { VIEWS_ALL_MAX, VIEWS_MAX } from './types';
 
 const NAMES = { todo: 'Not started', doing: 'In progress', done: 'Done' };
 
@@ -316,6 +317,78 @@ describe('two members at once', () => {
 		}
 	});
 });
+
+describe('views of one place (D-056)', () => {
+	// Mutation: `viewsOf` not filtering by `set` (a block's views on the database's page, or the page's in a block), a
+	// view of a block added without its `set`, or a block's first view written under the database's default id.
+	it('keeps the views of each place apart', () => {
+		const { doc, edit } = fresh();
+		const own = edit.addView('board', 'Own') ?? '';
+		const block = new DatabaseEdit(doc, 'SETaaaaaaaaa');
+		expect(viewsOf(readDatabase(doc), 'SETaaaaaaaaa').views.map((v) => v.id)).toEqual(['SETaaaaaaaaa']);
+		const first = block.addView('list', 'Mine') ?? '';
+		const all = readDatabase(doc);
+		expect(viewsOf(all).views.map((v) => v.name)).toEqual(['', 'Own']);
+		expect(viewsOf(all, 'SETaaaaaaaaa').views.map((v) => v.name)).toEqual(['', 'Mine']);
+		expect(viewsOf(all, 'SETaaaaaaaaa').views[0].id).toBe('SETaaaaaaaaa');
+		expect(viewsOf(all, 'SETaaaaaaaaa').views.every((v) => v.set === 'SETaaaaaaaaa')).toBe(true);
+		expect(viewsOf(all).views.some((v) => v.id === first)).toBe(false);
+		expect(viewsOf(all, 'SETbbbbbbbbb').views).toHaveLength(1);
+		expect(viewsOf(all, 'SETbbbbbbbbb').views[0].kind).toBe('table');
+		// an edit of one place changes no view of another
+		expect(block.renameView(own, 'Taken')).toBe(false);
+		expect(edit.deleteView(first)).toBe(false);
+		const copy = block.duplicateView(first, 'Copy') ?? '';
+		expect(viewsOf(readDatabase(doc), 'SETaaaaaaaaa').views.find((v) => v.id === copy)?.set).toBe('SETaaaaaaaaa');
+	});
+
+	// Mutation: the last view of a place deleted (the block left to show a table it never chose), or the count taken over
+	// every place, so a block's views keep the database's last one from being deleted.
+	it('keeps the last view of a place', () => {
+		const { doc, edit } = fresh();
+		const block = new DatabaseEdit(doc, 'SETaaaaaaaaa');
+		const only = block.addView('board', 'Only') ?? '';
+		const two = viewsOf(readDatabase(doc), 'SETaaaaaaaaa').views.map((v) => v.id);
+		expect(two).toHaveLength(2);
+		expect(block.deleteView(two[0])).toBe(true);
+		expect(block.deleteView(only)).toBe(false);
+		expect(viewsOf(readDatabase(doc), 'SETaaaaaaaaa').views.map((v) => v.id)).toEqual([only]);
+		const mine = edit.addView('list', 'One') ?? '';
+		const ownViews = viewsOf(readDatabase(doc)).views.map((v) => v.id);
+		expect(edit.deleteView(ownViews[0])).toBe(true);
+		expect(edit.deleteView(mine)).toBe(false);
+	});
+
+	// Mutation: the limit counted over every place (a block refused once the database holds 50), or not at all, or the
+	// whole database's 500 not kept.
+	it('holds 50 views a place and 500 in all', () => {
+		const { doc, edit } = fresh();
+		for (let i = 1; i < VIEWS_MAX; i++) expect(edit.addView('table', `v${i}`)).not.toBeNull();
+		expect(viewsOf(readDatabase(doc)).views).toHaveLength(VIEWS_MAX);
+		expect(edit.addView('table', 'past')).toBeNull();
+		const block = new DatabaseEdit(doc, 'SETaaaaaaaaa');
+		expect(block.addView('table', 'b')).not.toBeNull();
+		doc.transact(() => {
+			for (let i = liveCount(doc); i < VIEWS_ALL_MAX; i++) {
+				const view = new Y.Map<unknown>();
+				doc.getMap('views').set(`x${i}`, view);
+				view.set('kind', 'table');
+				view.set('pos', `a${String(i).padStart(4, '0')}`);
+				view.set('set', `SET${String(i).padStart(9, '0')}`);
+			}
+		});
+		expect(readDatabase(doc).views).toHaveLength(VIEWS_ALL_MAX);
+		expect(new DatabaseEdit(doc, 'SETcccccccccc').addView('table', 'past')).toBeNull();
+	});
+});
+
+function liveCount(doc: Y.Doc): number {
+	let n = 0;
+	doc.getMap('views').forEach((v) => {
+		if (v instanceof Y.Map && v.get('deleted') !== true) n++;
+	});
+	return n;
+}
 
 describe('relations', () => {
 	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
