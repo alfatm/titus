@@ -540,8 +540,13 @@
 		download(new Blob([text], { type: 'text/csv;charset=utf-8' }), csvFileName(source.getText('title').toString(), viewName, words.untitled));
 	}
 
-	/** What *Import CSV…* read, while its dialog asks. */
-	let csvIn = $state.raw<CsvInto | null>(null);
+	/** The file *Import CSV…* read, while its dialog asks. */
+	let csvFile = $state.raw<{ name: string; table: string[][] } | null>(null);
+	/** How many rows the database holds. */
+	const rowCount = $derived(all.length);
+	/** What the file comes to in the database as it stands now: a property another member adds, renames or deletes, a lock
+	 * and rows made meanwhile show in the dialog, and *Import* makes what it shows. */
+	const csvIn = $derived(csvFile === null ? null : csvInto(csvFile.name, csvFile.table, database, rowCount, words, edit === null));
 
 	/** *Import CSV…*: a file picked and read as an import reads one; a file past the limit, unreadable or empty is said
 	 * and nothing follows; else the dialog asks. A locked database takes no new property or option. */
@@ -554,13 +559,13 @@
 			toast(read.fault === 'too_large' ? m.db_csv_too_large(said) : read.fault === 'unreadable' ? m.db_csv_unreadable(said) : m.db_csv_empty(said));
 			return;
 		}
-		csvIn = csvInto(file.name, read.table, database, all.length, words, edit === null);
+		csvFile = { name: file.name, table: read.table };
 	}
 
 	/** *Import* in its dialog: the new properties and options in one step of undo, then the rows after the last row;
 	 * what follows (a refusal, *Try again*, the page unsaved until stored) is the store's. */
 	function importRows(into: CsvInto): void {
-		csvIn = null;
+		csvFile = null;
 		const made = store.create(all.at(-1)?.id ?? null, writeInto(into, edit, source));
 		toast(m.db_csv_added({ n: made.length }));
 	}
@@ -801,7 +806,7 @@
 
 {#if csvIn !== null}
 	{@const into = csvIn}
-	<CsvIntoDatabase {into} {database} onimport={() => importRows(into)} oncancel={() => (csvIn = null)} />
+	<CsvIntoDatabase {into} {database} onimport={() => importRows(into)} oncancel={() => (csvFile = null)} />
 {/if}
 
 <style>

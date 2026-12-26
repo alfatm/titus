@@ -262,6 +262,27 @@ describe('Import CSV…', () => {
 		expect(toastStub).toHaveBeenCalledWith(m.db_csv_added({ n: 3 }));
 	});
 
+	it('follows the database while it asks: a property another member made meanwhile is filled, not made again', async () => {
+		// Mutation: the file read against the database once, as it was picked — *Import* would make a second *Owner*.
+		const { doc, notes } = plans();
+		const calls = fakeCalls([]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.rows.store.loaded).toBe(true);
+		await importFile(v, new File(['Name,Notes,Owner\nBeta,hi,Ann\n'], 'more.csv'));
+		await expect.poll(() => dialog()?.querySelector('[data-csv-new]')?.textContent ?? '').toContain('Owner');
+
+		const owner = new DatabaseEdit(doc).addProperty({ type: 'text', name: 'Owner' }) as string;
+		await expect.poll(() => dialog()?.querySelector('[data-csv-new]') ?? null).toBeNull();
+		expect(dialog()?.querySelector('[data-csv-columns]')?.textContent).toContain('Owner');
+		dialogButton(m.db_csv_import())?.click();
+		await expect.poll(() => calls.made.length).toBe(1);
+		expect(readDatabase(doc).properties.filter((p) => p.name === 'Owner')).toHaveLength(1);
+		expect([...calls.made[0][0].values]).toEqual([
+			[notes, { text: 'hi' }],
+			[owner, { text: 'Ann' }]
+		]);
+	});
+
 	it('writes nothing on Cancel', async () => {
 		// Mutation: the properties or the rows made before *Import*, or *Cancel* taken for it.
 		const { doc } = plans();
