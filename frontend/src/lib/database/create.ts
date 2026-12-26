@@ -13,7 +13,7 @@ import type { StatusNames } from './edit';
 import { faultOf } from './rows-api';
 import { STATUS_GROUPS, newId } from './types';
 import { statusNames } from './ui/labels';
-import { faultText } from './ui/DatabaseView.svelte';
+import { faultText } from './ui/fault-text';
 
 /** The kinds a database is made as. */
 export type NewDatabaseKind = ViewKind;
