@@ -71,7 +71,7 @@
 
 	$effect(() => {
 		const el = wrap;
-		if (el === undefined) return;
+		if (el === undefined || el === null) return;
 		resizer = new ResizeObserver(() => {
 			const inner = el.firstElementChild as HTMLElement | null;
 			const full = inner?.scrollHeight ?? 0;
@@ -116,7 +116,9 @@
 		position: relative;
 		max-height: 420px;
 		overflow: hidden;
-		margin-top: 6px;
+		margin-top: 8px;
+		padding-top: 6px;
+		border-top: 1px solid var(--line);
 	}
 
 	.fd-wrap.more::after {
@@ -128,8 +130,8 @@
 		pointer-events: none;
 	}
 
-	/* The page drawn as text alone: no head, no column of its own. */
-	.fd-page :global(.page) {
+	/* The page drawn as text alone: no head, no column of its own, the wide look's margins included. */
+	.fd-page :global(.page.page.page) {
 		max-width: none;
 		margin: 0;
 		padding: 0;

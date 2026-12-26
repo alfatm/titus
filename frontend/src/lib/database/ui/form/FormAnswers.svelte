@@ -10,8 +10,9 @@
 	import { tick } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { checkAnswers } from '../../form';
-	import type { Checked, FormShape } from '../../form';
+	import type { FormShape } from '../../form';
+	import { checkAnswers } from '../../form-answers';
+	import type { Checked } from '../../form-answers';
 	import { answerFaultText } from '../../form-fill.svelte';
 	import type { FormFill } from '../../form-fill.svelte';
 	import type { ReadWords } from '../../types';

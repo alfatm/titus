@@ -159,7 +159,7 @@
 	<div class="ch-head">
 		<span class="ch-title">
 			{#if chart.x !== undefined}
-				{m.db_chart_title({ y: figures.measure, x: xName })}{#if chart.series !== undefined}<span class="faint"> · {m.db_chart_grouped({ group: fieldName(chart.series) })}</span>{/if}
+				{m.db_chart_title({ y: figures.measure, x: xName })}{#if chart.series !== undefined}<span class="faint">{' · '}{m.db_chart_grouped({ group: fieldName(chart.series) })}</span>{/if}
 			{/if}
 		</span>
 		{#if onsettings !== undefined}
@@ -285,7 +285,7 @@
 					<li class="lg">
 						<i style:background={item.fill}></i><span class="ln">{item.label}</span>
 						{#if chart.kind === 'donut'}
-							<span class="faint">{say(item.total)}{#if legendTotal !== 0} · {(Math.round(((item.total ?? 0) / legendTotal) * 1000) / 10).toLocaleString(words.locale)}%{/if}</span>
+							<span class="faint">{say(item.total)}{#if legendTotal !== 0}{' · '}{(Math.round(((item.total ?? 0) / legendTotal) * 1000) / 10).toLocaleString(words.locale)}%{/if}</span>
 						{/if}
 					</li>
 				{/each}

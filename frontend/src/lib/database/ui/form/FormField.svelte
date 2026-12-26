@@ -12,8 +12,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { FileUploads } from '../../file-uploads.svelte';
 	import { filesIn } from '../../files';
-	import { asLine, linksOf } from '../../form';
-	import type { Answer } from '../../form';
+	import { asLine, linksOf } from '../../form-answers';
+	import type { Answer } from '../../form-answers';
 	import type { Field, ReadWords, Row, Value } from '../../types';
 	import type { CellAsk, RelatedPick } from '../cell-ask';
 	import CellEditor from '../CellEditor.svelte';

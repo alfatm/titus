@@ -1085,7 +1085,7 @@
 													{#if !readonly && faults.length > 0}
 														<RowFault {faults} tabbable={mine} onretry={(prop) => onretry(row.id, prop)} ongiveup={(prop) => ongiveup(row.id, prop)} />
 													{/if}
-													<button type="button" class="open" tabindex="-1" aria-label={m.db_open_row({ name: nameOf(row) })} onclick={() => onopen(row.id)}>{m.db_open()}</button>
+													<button type="button" class="opens" tabindex="-1" aria-label={m.db_open_row({ name: nameOf(row) })} onclick={() => onopen(row.id)}>{m.db_open()}</button>
 												</div>
 												{#each sideFields as f, i (f.id)}
 													<!-- svelte-ignore a11y_click_events_have_key_events: the grid hears the keys of every cell, Enter editing it -->
@@ -1177,7 +1177,7 @@
 									{@const group = line.group}
 									{@const under = line.parent}
 									<div class="tr add" role="row" aria-rowindex={item.index + 1}>
-										<div class="side newc" role="none" style:width={sideOn ? `${sideW}px` : undefined}>
+										<div class="side newc" class:bare={!sideOn} role="none" style:width={sideOn ? `${sideW + 1}px` : undefined}>
 											{#if under === undefined}
 											<button
 												type="button"
@@ -1386,7 +1386,10 @@
 		z-index: 3;
 		background: var(--bg);
 		border-right: 1px solid var(--line);
-		height: 100%;
+		/* over the line above it too, where an arrow would show through */
+		margin-top: -1px;
+		border-top: 1px solid var(--line);
+		height: calc(100% + 1px);
 	}
 
 	.c {
@@ -1433,7 +1436,7 @@
 		text-overflow: ellipsis;
 	}
 
-	.open {
+	.opens {
 		flex: none;
 		margin-left: auto;
 		display: none;
@@ -1449,8 +1452,8 @@
 		cursor: pointer;
 	}
 
-	.tr:hover .open,
-	.c.title:focus .open {
+	.tr:hover .opens,
+	.c.title:focus .opens {
 		display: block;
 	}
 
@@ -1724,7 +1727,8 @@
 		pointer-events: none;
 	}
 
-	.newc {
+	/* Without the table at the left the button floats over the track. */
+	.newc.bare {
 		border-right: 0;
 		background: none;
 	}
@@ -1929,7 +1933,7 @@
 
 	@media print {
 		.bar-top,
-		.open,
+		.opens,
 		.new,
 		.rz,
 		.dot,

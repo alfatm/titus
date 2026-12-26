@@ -7,8 +7,8 @@ import { TITLE_MAX_CHARS } from '#lib/import/fit';
 import * as m from '#lib/paraglide/messages.js';
 import { TEXT_MAX } from './types';
 import type { Field } from './types';
-import { NO_DRAFT, readDraft, withAnswer, writeDraft } from './form';
-import type { Answer, AnswerFault, Draft } from './form';
+import { NO_DRAFT, readDraft, withAnswer, writeDraft } from './form-answers';
+import type { Answer, AnswerFault, Draft } from './form-answers';
 
 /** Where drafts are kept: this browser's storage, or a test's map. */
 export interface DraftStore {

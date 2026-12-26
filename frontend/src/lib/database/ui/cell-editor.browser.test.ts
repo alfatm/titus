@@ -233,6 +233,17 @@ describe('the option picker', () => {
 		expect(owner.closes).toEqual(['stay']);
 	});
 
+	it('opens a single choice on the option chosen, which Enter keeps', async () => {
+		// Mutation caught: Enter right after opening taking the value off, or choosing the first option in its place.
+		const db = database('select', ['Low', 'High']);
+		const [, high] = readDatabase(db.doc).properties[0].options;
+		const owner = await open(db, { options: [high.id] });
+		await expect.poll(() => picker() !== null).toBe(true);
+		await userEvent.keyboard('{Enter}');
+		expect(owner.sets).toEqual([]);
+		expect(owner.closes).toEqual(['stay']);
+	});
+
 	it('stays open on a multi-select, takes the last off with Backspace, and makes nothing when locked', async () => {
 		// Mutation caught: a multi-select closing after one pick, Backspace taking the first chosen off, or *Create* offered
 		// where options cannot be made.
