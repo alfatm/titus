@@ -1,0 +1,19 @@
+{
+	"about": "A relation's value (D-055) as both sides read it: the server's `model::values::read` and the client's `readValue` take each `good` case as it is and refuse each `bad` one.",
+	"good": [
+		{ "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5"] },
+		{ "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"] }
+	],
+	"bad": [
+		{ "rows": [] },
+		{ "rows": ["0C1D2E3F-4A5B-4C6D-8E7F-8091A2B3C4D5"] },
+		{ "rows": ["0c1d2e3f4a5b4c6d8e7f8091a2b3c4d5"] },
+		{ "rows": ["{0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5}"] },
+		{ "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5", "0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5"] },
+		{ "rows": ["not a page"] },
+		{ "rows": [1] },
+		{ "rows": "0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5" },
+		{ "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5"], "text": "a" },
+		{ "rows": ["0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5"], "end": "2026-12-25" }
+	]
+}

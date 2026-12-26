@@ -96,6 +96,10 @@ fn any_of(value: &Value) -> Any {
                 people.iter().map(|member| Any::String(Arc::from(member.0.hyphenated().to_string()))).collect();
             fields.insert("people".to_owned(), Any::Array(Arc::from(ids)));
         }
+        Value::Rows(rows) => {
+            let ids: Vec<Any> = rows.iter().map(|row| Any::String(Arc::from(row.0.hyphenated().to_string()))).collect();
+            fields.insert("rows".to_owned(), Any::Array(Arc::from(ids)));
+        }
     }
     Any::Map(Arc::new(fields))
 }

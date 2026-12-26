@@ -166,7 +166,14 @@ pub(crate) async fn prepare<J: Journal>(
         let ids = Arc::clone(&blocks);
         let given = if id == original { title.map(str::to_owned) } else { None };
         let built = tokio::task::spawn_blocking(move || {
-            let spec = collab::CopySpec { title: given.as_deref(), remap: &map, page: id.0, blocks: &ids, keep_lock };
+            let spec = collab::CopySpec {
+                title: given.as_deref(),
+                remap: &map,
+                top: original.0,
+                page: id.0,
+                blocks: &ids,
+                keep_lock,
+            };
             let copied = collab::copy_update(&state, &spec)?;
             // The copy of its values, read from the very bytes its first edit stores.
             let values = match copied.update.as_deref() {

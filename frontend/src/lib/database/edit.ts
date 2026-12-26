@@ -4,7 +4,8 @@
 // the views keep pointing at it, so an undo brings all of it back. Order is a fractional key with a random tail, as
 // blocks have it, so two members placing at one spot at once keep both; keys that are invalid or twins are re-keyed
 // first, the same on every client. A database showing no view of its own writes its table the first time a member
-// changes it, under the id it is read under (`defaultViewId`).
+// changes it, under the id it is read under (`defaultViewId`). A relation is made by `addRelation` alone, since it
+// needs the database it points at; no type is changed to or from it.
 
 import * as Y from 'yjs';
 
@@ -16,6 +17,7 @@ import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, readDatabase } from './read';
+import { validPageId } from './values';
 import {
 	NAME_MAX,
 	OPTIONS_MAX,
@@ -27,7 +29,8 @@ import {
 	WIDTH_MAX,
 	WIDTH_MIN,
 	fieldOf,
-	newId
+	newId,
+	validId
 } from './types';
 import type { Calc, Column, Database, Filter, NumberFormat, PropertyType, Sort, StatusGroup, View, ViewKind } from './types';
 
@@ -155,13 +158,31 @@ export class DatabaseEdit {
 	// ---- properties ----
 
 	/** A new property of `type` named `name`, after the property `after` (null: first; absent: last); a status starts with
-	 * three options named by `statusNames`. Its id; null past `PROPERTIES_MAX` or when `after` is none. */
+	 * three options named by `statusNames`. Its id; null past `PROPERTIES_MAX`, when `after` is none, or for a relation,
+	 * which `addRelation` makes. */
 	addProperty(input: { type: PropertyType; name: string; after?: string | null; statusNames?: StatusNames }): string | null {
+		if (input.type === 'relation') return null;
 		const entries = this.placeable(input.after);
 		if (entries === null) return null;
 		return this.write(() => {
 			const { id, prop } = this.insertProperty(entries, input.after, input.type, input.name);
 			if (input.type === 'status' && input.statusNames !== undefined) this.writeOptions(prop, input.statusNames);
+			return id;
+		});
+	}
+
+	/** A new relation to the database whose page is `target` (D-055), named `name`, after the property `after` (null:
+	 * first; absent: last); with `mirror`, the other side of that database's relation `mirror`, which holds no value of
+	 * its own. Its id; null past `PROPERTIES_MAX`, when `after` is none, or for a target or a mirror the shape does not
+	 * write. */
+	addRelation(input: { target: string; name: string; after?: string | null; mirror?: string }): string | null {
+		if (!validPageId(input.target) || (input.mirror !== undefined && !validId(input.mirror))) return null;
+		const entries = this.placeable(input.after);
+		if (entries === null) return null;
+		return this.write(() => {
+			const { id, prop } = this.insertProperty(entries, input.after, 'relation', input.name);
+			prop.set('target', input.target);
+			if (input.mirror !== undefined) prop.set('mirror', input.mirror);
 			return id;
 		});
 	}
@@ -209,10 +230,12 @@ export class DatabaseEdit {
 
 	/** Change property `id`'s type. No row is written (D-052): values the new type cannot read show empty and are
 	 * kept, and so are its options and format, so changing back brings all back. A status with no option left gets
-	 * three named by `statusNames`. */
+	 * three named by `statusNames`. Refused to or from a relation: one needs the database it points at, and is made by
+	 * `addRelation`. */
 	setType(id: string, type: PropertyType, statusNames?: StatusNames): boolean {
 		const prop = this.property(id);
 		if (prop === undefined || prop.get('type') === type) return false;
+		if (type === 'relation' || prop.get('type') === 'relation') return false;
 		return this.write(() => {
 			prop.set('type', type);
 			if (type === 'status' && statusNames !== undefined && liveEntries(prop.get('options')).length === 0) this.writeOptions(prop, statusNames);
@@ -235,15 +258,18 @@ export class DatabaseEdit {
 	}
 
 	/** A copy of property `id` named `name` right after it: its type, format and live options (their ids kept, as
-	 * they are the property's own), no values. Its id; null when there is none or past `PROPERTIES_MAX`. */
+	 * they are the property's own), a relation's target and the relation its other side reads, no values. Its id; null
+	 * when there is none or past `PROPERTIES_MAX`. */
 	duplicateProperty(id: string, name: string): string | null {
 		const source = this.property(id);
 		const entries = this.placeable(id);
 		if (source === undefined || entries === null) return null;
 		return this.write(() => {
 			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
-			const format = source.get('format');
-			if (format !== undefined) copy.set('format', format);
+			for (const key of ['format', 'target', 'mirror']) {
+				const v = source.get(key);
+				if (v !== undefined) copy.set(key, v);
+			}
 			const live = liveEntries(source.get('options'));
 			if (live.length === 0) return added;
 			const options = child(copy, 'options');

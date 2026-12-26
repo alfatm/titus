@@ -113,8 +113,14 @@ pub(crate) fn template_update(current: &[u8], template: &[u8]) -> erris::Result<
     // 4. Every block of the template, under its copy's id: nothing in the page holds it, the ids being fresh.
     let no_remap = HashMap::new();
     let no_blocks = HashMap::new();
-    let spec =
-        CopySpec { title: None, remap: &no_remap, page: uuid::Uuid::nil(), blocks: &no_blocks, keep_lock: false };
+    let spec = CopySpec {
+        title: None,
+        remap: &no_remap,
+        top: uuid::Uuid::nil(),
+        page: uuid::Uuid::nil(),
+        blocks: &no_blocks,
+        keep_lock: false,
+    };
     let mut brought = false;
     for (id, value) in source_blocks.iter(&read) {
         let Out::YMap(block) = value else { continue };

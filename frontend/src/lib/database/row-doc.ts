@@ -43,10 +43,11 @@ export function observeRowValues(doc: Y.Doc, cb: () => void): () => void {
  * Set `field`'s value in the row whose document is `doc`, one local transaction under `origin`; null clears. Written
  * through `toStore`, so what the property does not show (a multi-select's deleted options) is kept. A value already so
  * is not written, and answers true. Refused (false, nothing written): the title or a computed type, which are no
- * values; a value past a limit of the shape; a value added to a row already holding `VALUES_MAX`.
+ * values; the other side of a relation, which holds none (D-055); a value past a limit of the shape; a value added to a row already holding `VALUES_MAX`.
  */
 export function writeRowValue(doc: Y.Doc, field: Field, value: Value | null, origin: unknown): boolean {
-	if (field.type === 'title' || COMPUTED_TYPES.has(field.type) || !validId(field.id) || field.id === TITLE) return false;
+	if (field.type === 'title' || COMPUTED_TYPES.has(field.type) || field.mirror !== undefined) return false;
+	if (!validId(field.id) || field.id === TITLE) return false;
 	const root = doc.getMap<unknown>(VALUES);
 	const raw = root.get(field.id);
 	const stored = readValue(raw);

@@ -103,8 +103,8 @@ const button = (root: HTMLElement | null, name: string): HTMLButtonElement =>
 
 describe("a property's menu", () => {
 	it('renames on Enter, a blank name taking its type\'s, and changes the type from the list', async () => {
-		// Mutation caught: the name written on every keystroke, a blank name stored blank (a column with no heading), or
-		// the type list writing the type it already has.
+		// Mutation caught: the name written on every keystroke, a blank name stored blank (a column with no heading), the
+		// type list writing the type it already has, or offering a relation (which needs a database to point at).
 		const base = makeDatabase();
 		await openProperty(base, base.ids.cost);
 		const name = menu()?.querySelector<HTMLInputElement>('input[aria-label="Property name"]') as HTMLInputElement;
@@ -121,6 +121,9 @@ describe("a property's menu", () => {
 
 		await userEvent.click(menu()?.querySelector('button[aria-expanded]') as HTMLButtonElement);
 		expect(menu()?.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain('Number');
+		const types = [...(menu()?.querySelectorAll('[role="radio"]') ?? [])].map((one) => one.textContent ?? '');
+		expect(types.some((one) => one.includes('Text'))).toBe(true);
+		expect(types.some((one) => one.includes('Relation'))).toBe(false);
 		await userEvent.click(button(menu(), 'Checkbox'));
 		expect(fieldOf(base.db(), base.ids.cost)?.type).toBe('checkbox');
 		await expect.poll(() => menu()?.querySelector('input[aria-label="Property name"]')).not.toBeNull();
@@ -253,6 +256,9 @@ describe('a new property', () => {
 			target.remove();
 		});
 		await expect.poll(() => document.querySelector('[data-picker] input')).not.toBeNull();
+		// Mutation caught: a relation offered among the types, made with no database to point at.
+		expect(document.querySelector('[data-picker]')?.textContent).toContain('Last edited by');
+		expect(document.querySelector('[data-picker]')?.textContent).not.toContain('Relation');
 		await userEvent.keyboard('Price{ArrowDown}{Enter}');
 		expect(made).toHaveLength(1);
 		expect(closes).toBe(1);

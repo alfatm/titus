@@ -30,7 +30,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
-	import { COMPUTED_TYPES, NUMBER_FORMATS, OPTION_TYPES, PROPERTY_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
+	import { COMPUTED_TYPES, MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
 	import type { Database, Field, NumberFormat, Option, PropertyType, Sort, StatusGroup, View } from '../types';
 	import { nextOptionColor } from './cell-ask';
 	import { fieldName, statusGroupLabel, statusNames, typeIcon, typeLabel } from './labels';
@@ -205,7 +205,7 @@
 						<span class="hd">{m.db_prop_type()}</span>
 					</div>
 					<div class="list" role="radiogroup" aria-label={m.db_prop_type()}>
-						{#each PROPERTY_TYPES as type (type)}
+						{#each MENU_TYPES as type (type)}
 							{@const Icon = typeIcon(type)}
 							<button type="button" class="pb" role="radio" aria-checked={field.type === type} onclick={() => pickType(type)}>
 								<Icon size={15} aria-hidden="true" /><span class="lb">{typeLabel(type)}</span>

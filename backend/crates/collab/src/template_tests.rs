@@ -181,7 +181,7 @@ fn a_copy_keeps_the_lock_only_when_asked() -> erris::Result<()> {
     let remap = HashMap::new();
     let blocks = HashMap::from([(page, fresh_block_ids(&source)?.ids)]);
     for keep_lock in [true, false] {
-        let spec = CopySpec { title: None, remap: &remap, page, blocks: &blocks, keep_lock };
+        let spec = CopySpec { title: None, remap: &remap, top: page, page, blocks: &blocks, keep_lock };
         let copied = copy_update(&source, &spec)?;
         let update = be::some!(copied.update, "the copy writes an update")?;
         let read = after(&state("", &[], &[]), &update)?;

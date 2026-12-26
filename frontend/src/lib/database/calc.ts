@@ -23,7 +23,7 @@ export function calcsFor(field: Field): Calc[] {
 	});
 }
 
-/** The items of a value that count apart: each option or member, else the cell's text. */
+/** The items of a value that count apart: each option, member or related row, else the cell's text. */
 function items(field: Field, row: Row, words: Words): string[] {
 	const moment = momentOf(field, row);
 	if (moment !== undefined) return [moment];
@@ -31,6 +31,7 @@ function items(field: Field, row: Row, words: Words): string[] {
 	if (v === undefined) return [];
 	if ('options' in v) return v.options;
 	if ('people' in v) return v.people;
+	if ('rows' in v) return v.rows;
 	if ('date' in v) return [JSON.stringify([v.date, v.end ?? null])];
 	return [shown(field, row, words)];
 }
