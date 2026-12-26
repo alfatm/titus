@@ -5,6 +5,7 @@
 // still joined, and one holding what is not stored stays joined, unseen, until it is stored or the page closes. What is
 // not stored in any of them holds the page as its own edits do.
 
+import { RelatedDatabases } from '#lib/database/related.svelte';
 import { PageRows } from '#lib/database/ui/DatabaseView.svelte';
 import { LivePage } from './live-page.svelte';
 import type { LivePageDeps } from './live-page.svelte';
@@ -20,11 +21,13 @@ export interface ShownView {
 	editing(): boolean;
 }
 
-/** One database joined for the blocks of a page: its live document and its rows. */
+/** One database joined for the blocks of a page: its live document, its rows, and the databases its relations name. */
 export class ShownDatabase {
 	readonly id: string;
 	readonly live: LivePage;
 	readonly rows: PageRows;
+	/** Read beside it once a view of it stands (D-055). */
+	readonly related: RelatedDatabases;
 	/** The views drawn of it now, one a block. */
 	readonly views = new Set<ShownView>();
 	/** The blocks showing it now. */
@@ -38,11 +41,16 @@ export class ShownDatabase {
 		this.rows = rows ?? new PageRows(id);
 		this.live.onRows = (ids) => this.rows.store.ask(ids);
 		this.rows.store.ask(null);
+		this.related = new RelatedDatabases(id, {
+			page: (target) => new LivePage(target, deps),
+			rows: (target) => new PageRows(target),
+			own: { page: this.live, rows: this.rows }
+		});
 	}
 
 	/** Its edits or its rows hold what is not stored, or an open editor of a cell does. */
 	unsaved(): boolean {
-		return this.live.unsaved() || this.rows.unsaved() || [...this.views].some((view) => view.editing());
+		return this.live.unsaved() || this.rows.unsaved() || this.related.unsaved() || [...this.views].some((view) => view.editing());
 	}
 
 	/** Every open editor of a cell written; false when one holds what is no value. */
@@ -57,6 +65,7 @@ export class ShownDatabase {
 
 	destroy(): void {
 		this.live.onRows = null;
+		this.related.destroy();
 		this.rows.destroy();
 		this.live.destroy();
 	}
@@ -139,7 +148,7 @@ export class PageDatabases {
 
 	/** Whether a cell of a database shown here is on its way to the server. */
 	saving(): boolean {
-		return [...this.#joined.values()].some((one) =>
+		return [...this.#joined.values()].some((one) => one.related.saving ||
 			[...one.rows.store.unstored.values()].some((cells) => [...cells.values()].some((cell) => cell.fault === null))
 		);
 	}
@@ -154,6 +163,7 @@ export class PageDatabases {
 		for (const one of this.#joined.values()) {
 			one.live.reconnect();
 			one.rows.store.resend();
+			one.related.resend();
 		}
 	}
 

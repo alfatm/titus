@@ -5,8 +5,9 @@
 //! The document is the truth and keeps whatever a peer wrote: a value past its limit or of a shape this module does not
 //! know is left out of the copy, never refused.
 
-use crate::id::UserId;
+use crate::id::{PageId, UserId};
 use serde_json::{Map, Value as Json};
+use std::collections::HashSet;
 
 /// The longest text value, in characters.
 pub const TEXT_MAX_CHARS: usize = 20_000;
@@ -14,6 +15,8 @@ pub const TEXT_MAX_CHARS: usize = 20_000;
 pub const OPTIONS_MAX: usize = 100;
 /// The most members one value names.
 pub const PEOPLE_MAX: usize = 100;
+/// The most rows one relation's value names (D-055).
+pub const ROWS_MAX: usize = 500;
 /// The most values the copy of one row holds.
 pub const VALUES_MAX: usize = 200;
 /// The longest id of a property or an option, in characters.
@@ -37,6 +40,9 @@ pub enum Value {
     Date { date: String, end: Option<String> },
     /// `{ "people": […] }`: the members named, never none.
     People(Vec<UserId>),
+    /// `{ "rows": […] }`: the pages a relation names, rows of the database it points at (D-055), each once, never none.
+    /// Only the shape is the value's: whether each still stands is read where it is shown.
+    Rows(Vec<PageId>),
 }
 
 impl Value {
@@ -69,6 +75,10 @@ impl Value {
             Value::People(people) => {
                 let ids = people.iter().map(|member| Json::String(member.0.to_string())).collect();
                 object.insert("people".to_owned(), Json::Array(ids));
+            }
+            Value::Rows(rows) => {
+                let ids = rows.iter().map(|row| Json::String(row.0.to_string())).collect();
+                object.insert("rows".to_owned(), Json::Array(ids));
             }
         }
         Json::Object(object)
@@ -116,6 +126,9 @@ pub fn read(key: &str, json: &Json) -> Option<Value> {
     }
     if let Some(people) = object.get("people") {
         return if lone { read_people(people) } else { None };
+    }
+    if let Some(rows) = object.get("rows") {
+        return if lone { read_rows(rows) } else { None };
     }
     None
 }
@@ -185,12 +198,38 @@ fn read_people(people: &Json) -> Option<Value> {
     members.map(Value::People)
 }
 
+/// A rows value: 1 to [`ROWS_MAX`] page ids, each once, each written as the server writes one (lower case,
+/// hyphenated), as a people value's.
+fn read_rows(rows: &Json) -> Option<Value> {
+    let rows = rows.as_array()?;
+    let fits = (1..=ROWS_MAX).contains(&rows.len());
+    if !fits {
+        return None;
+    }
+    let mut seen: HashSet<uuid::Uuid> = HashSet::with_capacity(rows.len());
+    let mut ids: Vec<PageId> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let written = row.as_str()?;
+        let id = uuid::Uuid::parse_str(written).ok()?;
+        let ours = id.hyphenated().to_string() == written;
+        let fresh = seen.insert(id);
+        if !(ours && fresh) {
+            return None;
+        }
+        ids.push(PageId(id));
+    }
+    Some(Value::Rows(ids))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{TEXT_MAX_CHARS, Value, copy, read};
+    use super::{ROWS_MAX, TEXT_MAX_CHARS, Value, copy, read};
     use erris::be;
     use erris::prelude::*;
     use serde_json::{Value as Json, json};
+
+    /// The cases of a relation's value the client's reader is tried on too.
+    const ROWS_CASES: &str = include_str!("../../../../frontend/src/lib/database/rows-value-cases.json");
 
     /// Every kind reads from its own object and from no other shape: two kinds at once, an unknown field, a wrong
     /// type, an empty value, an unticked box, a key that is no id or names the title, a date that does not exist.
@@ -262,6 +301,39 @@ mod tests {
         be::eq!(read("p", &json!({ "options": options })), None, "101 do not")?;
         let people: Vec<String> = (0..101).map(|_| uuid::Uuid::new_v4().to_string()).collect();
         be::eq!(read("p", &json!({ "people": people })), None, "nor 101 people")?;
+        Ok(())
+    }
+
+    /// A relation's value reads as the client's reader reads it: the one list of cases both sides are tried on.
+    ///
+    /// Mutations: an id in another spelling admitted (upper case, no hyphens, braces), one named twice kept, an
+    /// empty list kept, a field beside `rows` admitted; a good value not written back as it was read.
+    #[test]
+    fn a_rows_value_reads_as_the_shared_cases_say() -> erris::Result<()> {
+        let cases: Json = serde_json::from_str(ROWS_CASES)?;
+        let good = be::some!(cases.get("good").and_then(Json::as_array), "the cases list good values")?;
+        let bad = be::some!(cases.get("bad").and_then(Json::as_array), "and bad ones")?;
+        be::sure!(!good.is_empty() && !bad.is_empty(), "neither list is empty")?;
+        for json in good {
+            let value = be::some!(read("p1", json), "{json} reads")?;
+            be::sure!(matches!(value, Value::Rows(_)), "{json} reads as rows")?;
+            be::eq!(&value.to_json(), json, "and writes back as it was read")?;
+        }
+        for json in bad {
+            be::eq!(read("p1", json), None, "{json} is no value")?;
+        }
+        Ok(())
+    }
+
+    /// A relation names at most 500 rows, the last one in.
+    ///
+    /// Mutations: the limit off by one either way, or the limit of people (100) applied to rows.
+    #[test]
+    fn a_rows_value_holds_at_most_500() -> erris::Result<()> {
+        let rows: Vec<String> = (0..ROWS_MAX).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        be::sure!(read("p", &json!({ "rows": rows })).is_some(), "500 rows fit")?;
+        let rows: Vec<String> = (0..=ROWS_MAX).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+        be::eq!(read("p", &json!({ "rows": rows })), None, "501 do not")?;
         Ok(())
     }
 

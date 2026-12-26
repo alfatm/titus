@@ -88,10 +88,11 @@ class PanelRows {
 	/** The view that opened the row shown, while it stands; null: whichever view keeps them. */
 	#owner: object | null = null;
 
-	/** The view `owner` opens a row of page `database`: from now on its rows alone are walked. */
-	claim(database: string, owner: object): void {
-		if (this.database !== database) this.ids = [];
+	/** The view `owner` opens a row beside page `database`: from now on its rows, `ids`, alone are walked. */
+	claim(database: string, ids: string[], focus: (row: string) => boolean, owner: object): void {
 		this.database = database;
+		this.ids = ids;
+		this.focus = focus;
 		this.#owner = owner;
 	}
 

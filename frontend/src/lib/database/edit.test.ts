@@ -389,3 +389,75 @@ function liveCount(doc: Y.Doc): number {
 	});
 	return n;
 }
+
+describe('relations', () => {
+	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+
+	function relations(doc: Y.Doc): Array<[string, string | undefined, string | undefined]> {
+		return readDatabase(doc)
+			.properties.filter((p) => p.type === 'relation')
+			.map((p) => [p.name, p.target, p.mirror]);
+	}
+
+	// Mutation: a relation written in several steps or without its target or mirror, one made with a target or a
+	// mirror the shape does not write, or made through `addProperty` with no target at all.
+	it('makes a relation in one step, with what it points at', () => {
+		const { doc, edit, updates } = fresh();
+		const before = updates();
+		const id = edit.addRelation({ target: TARGET, name: 'Projects' });
+		expect(id).not.toBeNull();
+		expect(updates() - before).toBe(1);
+		expect(edit.addRelation({ target: TARGET, name: 'Tasks', mirror: 'rel-1', after: null })).not.toBeNull();
+		expect(relations(doc)).toEqual([
+			['Tasks', TARGET, 'rel-1'],
+			['Projects', TARGET, undefined]
+		]);
+		expect(edit.addRelation({ target: TARGET.toUpperCase(), name: 'x' })).toBeNull();
+		expect(edit.addRelation({ target: 'not a page', name: 'x' })).toBeNull();
+		expect(edit.addRelation({ target: TARGET, name: 'x', mirror: 'bad id' })).toBeNull();
+		expect(edit.addProperty({ type: 'relation', name: 'x' })).toBeNull();
+		expect(relations(doc)).toHaveLength(2);
+	});
+
+	// Mutation: a type changed to or from a relation, so a property points at nothing or a relation's target is left
+	// on a text.
+	it('changes no type to or from a relation', () => {
+		const { doc, edit } = fresh();
+		const rel = edit.addRelation({ target: TARGET, name: 'R' }) ?? '';
+		const text = edit.addProperty({ type: 'text', name: 'T' }) ?? '';
+		expect(edit.setType(rel, 'text')).toBe(false);
+		expect(edit.setType(text, 'relation')).toBe(false);
+		expect(readDatabase(doc).properties.map((p) => p.type)).toEqual(['relation', 'text']);
+	});
+
+	// Mutation: a relation's copy losing its target (it would be skipped as malformed), or a mirror's copy its mirror
+	// (it would become a relation of its own, holding values).
+	it('duplicates a relation with its target, and a mirror with both', () => {
+		const { doc, edit } = fresh();
+		const rel = edit.addRelation({ target: TARGET, name: 'R' }) ?? '';
+		const back = edit.addRelation({ target: TARGET, name: 'B', mirror: 'm1' }) ?? '';
+		edit.duplicateProperty(rel, 'R2');
+		edit.duplicateProperty(back, 'B2');
+		expect(relations(doc)).toEqual([
+			['R', TARGET, undefined],
+			['R2', TARGET, undefined],
+			['B', TARGET, 'm1'],
+			['B2', TARGET, 'm1']
+		]);
+	});
+
+	// Mutation: an undo of a deletion, or a redo of the making, bringing the relation back without its target or mirror.
+	it('comes back whole with an undo of its deletion and a redo of its making', () => {
+		const { doc, edit } = fresh();
+		const undo = databaseUndo(doc);
+		const back = edit.addRelation({ target: TARGET, name: 'B', mirror: 'm1' }) ?? '';
+		edit.deleteProperty(back);
+		expect(relations(doc)).toEqual([]);
+		undo.undo();
+		expect(relations(doc)).toEqual([['B', TARGET, 'm1']]);
+		undo.undo();
+		expect(relations(doc)).toEqual([]);
+		undo.redo();
+		expect(relations(doc)).toEqual([['B', TARGET, 'm1']]);
+	});
+});

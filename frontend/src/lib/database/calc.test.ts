@@ -66,3 +66,20 @@ describe('searchRows', () => {
 		expect(searchRows(rows, '  ', db, w)).toHaveLength(4);
 	});
 });
+
+describe('a relation', () => {
+	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+	const [r1, r2] = ['1', '2'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+	const rel = prop('rl', 'relation', { target: TARGET });
+	const rdb = database([rel]);
+	const rrows = [row('a', { rl: { rows: [r1, r2] } }), row('b', { rl: { rows: [r2] } }), row('c')];
+
+	// Mutation: a relation's values counted as one text each (its titles, empty while the related database is not
+	// read) instead of by related row, or offered sums.
+	it('counts as a multi-select does, by related row', () => {
+		expect(calcsFor(rel)).toEqual(calcsFor(tags));
+		expect(calculate('count_values', 'rl', rrows, rdb, words())).toBe('3');
+		expect(calculate('unique', 'rl', rrows, rdb, words())).toBe('2');
+		expect(calculate('empty', 'rl', rrows, rdb, words())).toBe('1');
+	});
+});

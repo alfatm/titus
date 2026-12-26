@@ -22,11 +22,12 @@ import * as m from '#lib/paraglide/messages.js';
 import { api } from '#lib/api';
 import type { DatabaseRow, Page, PagePlace, RowValuesSetInput } from '#lib/api/generated';
 import { DatabaseEdit } from '#lib/database/edit';
+import { readDatabase, viewsOf } from '#lib/database/read';
 import { provideMember } from '#lib/session/session.svelte';
 import { anyUnsaved } from '#lib/session/unsaved';
 import RowPanel from '#lib/shell/RowPanel.svelte';
 import { panelRow, panelShown } from '#lib/shell/row-panel.svelte';
-import { clientFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
+import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import LivePageView from './LivePageView.svelte';
 
@@ -414,6 +415,48 @@ describe('a database shown in a page', () => {
 		await expect.poll(() => document.querySelector('[data-row-panel]')).toBeNull();
 		expect(route.url.pathname + route.url.search).toBe(`/p/${HOST}`);
 		expect(blockOf(h, 'dbk')).not.toBeNull();
+	});
+
+	it('of two blocks, the panel walks the rows of the one the row was opened from', async () => {
+		// Mutation caught: the rows of whichever block kept them last walked, the claim naming the view and not its rows.
+		const { room } = databaseRoom();
+		const block = new DatabaseEdit(room, SET);
+		for (const view of viewsOf(readDatabase(room), SET).views) block.saveFilters(view.id, null, [{ prop: 'title', desc: true }]);
+		const host = hostRoom([
+			{ id: 'dbk', type: 'database', page: DB },
+			{ id: 'd2', type: 'database', page: DB, set: SET }
+		]);
+		const h = await mountHost([wireRow('r1', 'One'), wireRow('r2', 'Two')]);
+		await openHost(h, host);
+		await joinDatabase(room);
+		await expect.poll(() => h.scroller.querySelectorAll('[data-database-block] [data-row="r1"]').length).toBe(2);
+		(blockOf(h, 'dbk')?.querySelector('[data-row="r1"] .open') as HTMLElement).click();
+		await expect.poll(() => document.querySelector('[data-panel-position]')?.textContent?.trim()).toBe('1 / 2');
+	});
+
+	it('locked by another member while a cell holds what is no number, it stays open until it is given up', async () => {
+		// Mutation caught: the view made afresh as the lock lands, the open editor and what was typed in it gone with it.
+		const { room } = databaseRoom();
+		const count = new DatabaseEdit(room).addProperty({ type: 'number', name: 'Count' }) as string;
+		const h = await mountHost([wireRow('r1', 'One')]);
+		await openHost(h, hostRoom([{ id: 'dbk', type: 'database', page: DB }]));
+		await joinDatabase(room);
+		await expect.poll(() => cellOf(h, 'r1', count)).not.toBeNull();
+		await userEvent.click(cellOf(h, 'r1', count) as HTMLElement);
+		await userEvent.keyboard('12 apples');
+		const field = document.activeElement as HTMLInputElement;
+		expect(field.value).toBe('12 apples');
+		const before = Y.encodeStateVector(room);
+		room.getMap('page').set('locked', true);
+		socketsOf(DB)[0].serverSend(editFrame(Y.encodeStateAsUpdate(room, before)));
+		await expect.poll(() => inPage(h, '[data-database-block] .dbb-link')).not.toBeNull();
+		await tick();
+		expect(field.isConnected).toBe(true);
+		expect(field.value).toBe('12 apples');
+		field.focus();
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => field.isConnected).toBe(false);
+		expect(h.setValues).not.toHaveBeenCalled();
 	});
 
 	it('a database in the trash says so in words, with its link', async () => {

@@ -7,7 +7,7 @@
 <script lang="ts">
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
-	import { PROPERTY_TYPES } from '../types';
+	import { MENU_TYPES } from '../types';
 	import type { PropertyType, View } from '../types';
 	import { statusNames, typeIcon, typeLabel } from './labels';
 	import Picker from './Picker.svelte';
@@ -63,7 +63,7 @@
 	label={m.db_prop_new()}
 	placeholder={m.db_prop_name()}
 	hint={m.db_prop_new_hint()}
-	items={PROPERTY_TYPES}
+	items={MENU_TYPES}
 	key={(type) => type}
 	selected={() => false}
 	multi={false}

@@ -80,6 +80,7 @@ export const MEMBERS = [
 
 export const WORDS: Words = {
 	member: (id) => MEMBERS.find((one) => one.id === id)?.name ?? '?',
+	row: () => undefined,
 	now: new Date(2026, 11, 25, 12),
 	locale: 'en',
 	untitled: 'Untitled'

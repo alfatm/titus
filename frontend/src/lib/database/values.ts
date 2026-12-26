@@ -2,7 +2,8 @@
 // typed or pasted text read back into a value. A value says its own kind, so a property whose type changed reads
 // what its new type can (text and its kin, a whole number in a text, a number as text, options by id) and shows
 // anything else as empty while the row keeps it. Dates are wall clocks (D-044) and stay text; a row's created and
-// edited moments are moments, said in the reader's day.
+// edited moments are moments, said in the reader's day. A relation's value names rows of another database (D-055):
+// it is said by their titles, which the world (`Words.row`) knows once that database is read.
 
 import { dateLabel, parseDate } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
@@ -10,18 +11,24 @@ import {
 	COMPUTED_TYPES,
 	OPTION_TYPES,
 	PEOPLE_MAX,
+	ROWS_MAX,
 	TEXT_MAX,
 	VALUE_OPTIONS_MAX,
 	validId
 } from './types';
 import type { Field, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
 
-/** A member's id as the server writes one; it reads no other spelling (`model::values`). */
+/** A member's or a page's id as the server writes one; it reads no other spelling (`model::values`). */
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Whether `id` is a page's id as the server writes one: what a relation names. */
+export function validPageId(id: unknown): id is string {
+	return typeof id === 'string' && MEMBER_ID.test(id);
+}
 const NUMBER_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 /** The kinds of value, by the key that names each. */
-export type ValueKind = 'text' | 'number' | 'check' | 'options' | 'date' | 'people';
+export type ValueKind = 'text' | 'number' | 'check' | 'options' | 'date' | 'people' | 'rows';
 
 /** The kind a type writes; undefined for the row's own facts (created, edited). */
 export function kindOf(type: PropertyType | 'title'): ValueKind | undefined {
@@ -43,6 +50,8 @@ export function kindOf(type: PropertyType | 'title'): ValueKind | undefined {
 			return 'date';
 		case 'person':
 			return 'people';
+		case 'relation':
+			return 'rows';
 		default:
 			return undefined;
 	}
@@ -83,6 +92,10 @@ export function readValue(raw: unknown): Value | undefined {
 				const ids = idList(v, PEOPLE_MAX, (s) => MEMBER_ID.test(s));
 				return ids === undefined ? undefined : { people: ids };
 			}
+			case 'rows': {
+				const ids = idList(v, ROWS_MAX, validPageId);
+				return ids === undefined ? undefined : { rows: ids };
+			}
 		}
 	}
 	if (keys.includes('date') && keys.every((k) => k === 'date' || k === 'end')) {
@@ -117,7 +130,8 @@ export function numberIn(text: string): number | undefined {
 /**
  * What `property`'s type reads of `value`: text, url, e-mail and phone read one another; a number reads a text that
  * is wholly one number; a text reads a number; select, multi-select and status read options by id, those of this
- * property that stand (a select or a status the first of them); anything else reads as nothing.
+ * property that stand (a select or a status the first of them); a relation reads rows whole, those in the trash
+ * among them (D-055), and so does its other side what `withRelated` put in; anything else reads as nothing.
  */
 export function valueFor(property: Field, value: Value | undefined): Value | undefined {
 	if (value === undefined) return undefined;
@@ -146,6 +160,8 @@ export function valueFor(property: Field, value: Value | undefined): Value | und
 			return 'date' in value ? value : undefined;
 		case 'people':
 			return 'people' in value ? value : undefined;
+		case 'rows':
+			return 'rows' in value ? value : undefined;
 		default:
 			return undefined;
 	}
@@ -154,9 +170,13 @@ export function valueFor(property: Field, value: Value | undefined): Value | und
 /**
  * What to store when an editor hands `next` for a cell whose row holds `stored`: an editor is given only what the type
  * reads, so the ids of a multi-select's deleted options, which the row keeps unseen (D-052), are put back after the
- * chosen ones, as many as fit; an undo of the option's deletion then finds them. Anything else is stored as handed.
+ * chosen ones, as many as fit; an undo of the option's deletion then finds them. A relation's rows that `related` does
+ * not know to stand (one in the trash, D-055, or of a database not read yet) are kept so too, every one of them, since
+ * the editor could not show them: the chosen rows are what gives way past `ROWS_MAX`, and the picker refuses those
+ * before (`unseenRows`). Anything else is stored as handed.
  */
-export function toStore(property: Field, stored: Value | undefined, next: Value | null): Value | null {
+export function toStore(property: Field, stored: Value | undefined, next: Value | null, related: Words['row']): Value | null {
+	if (property.type === 'relation') return relationToStore(property, stored, next, related);
 	if (property.type !== 'multi_select' || stored === undefined || !('options' in stored)) return next;
 	if (next !== null && !('options' in next)) return next;
 	const live = new Set(property.options.map((o) => o.id));
@@ -164,6 +184,42 @@ export function toStore(property: Field, stored: Value | undefined, next: Value 
 	const unseen = stored.options.filter((id) => !live.has(id) && !chosen.includes(id));
 	const options = [...chosen, ...unseen].slice(0, VALUE_OPTIONS_MAX);
 	return options.length === 0 ? null : { options };
+}
+
+/** The rows of a relation's `stored` value that `related` does not know to stand: in the trash or moved out (null), or
+ * of a database not read yet (undefined). An editor cannot show them, and they are kept whole. */
+export function unseenRows(property: Field, stored: Value | undefined, related: Words['row']): string[] {
+	if (stored === undefined || !('rows' in stored)) return [];
+	const target = property.target ?? '';
+	return stored.rows.filter((id) => !known(related(target, id)));
+}
+
+/** `toStore` of a relation: the chosen rows, as many as leave room for those of `stored` not known to stand, then those. */
+function relationToStore(property: Field, stored: Value | undefined, next: Value | null, related: Words['row']): Value | null {
+	if (stored === undefined || !('rows' in stored)) return next;
+	if (next !== null && !('rows' in next)) return next;
+	const picked = next === null ? [] : next.rows;
+	const unseen = unseenRows(property, stored, related).filter((id) => !picked.includes(id));
+	const chosen = picked.slice(0, Math.max(0, ROWS_MAX - unseen.length));
+	const rows = [...chosen, ...unseen];
+	return rows.length === 0 ? null : { rows };
+}
+
+/** Whether what `Words.row` answered is a row that stands. */
+function known(row: { title: string; icon: string | null } | null | undefined): row is { title: string; icon: string | null } {
+	return row !== null && row !== undefined;
+}
+
+/** The titles of the related rows `ids` of `field` that stand, in the value's order, the untitled word for one with
+ * none; a row in the trash, or of a database not read yet, is left out. */
+export function relatedTitles(field: Field, ids: readonly string[], words: Words): string[] {
+	const target = field.target ?? '';
+	const out: string[] = [];
+	for (const id of ids) {
+		const row = words.row(target, id);
+		if (known(row)) out.push(row.title === '' ? words.untitled : row.title);
+	}
+	return out;
 }
 
 /** What `field` holds for `row`: the title as a text, the creator or last editor as people, a stored value as its
@@ -237,6 +293,7 @@ export function shown(property: Field, row: Row, words: Words): string {
 	if ('check' in v) return '✓';
 	if ('options' in v) return optionNames(property, v.options).join(', ');
 	if ('date' in v) return formatDate(v, words);
+	if ('rows' in v) return relatedTitles(property, v.rows, words).join(', ');
 	return v.people.map((id) => words.member(id)).join(', ');
 }
 
@@ -309,7 +366,8 @@ function optionNamed(property: Property, name: string): string | undefined {
 export function parseValue(property: Property, text: string, words: ReadWords): Parsed | 'unreadable' {
 	const t = text.trim();
 	if (t === '') return { value: null, newOptions: [] };
-	if (COMPUTED_TYPES.has(property.type)) return 'unreadable';
+	// a relation names rows by id, which typed text does not carry yet
+	if (COMPUTED_TYPES.has(property.type) || property.type === 'relation') return 'unreadable';
 	switch (property.type) {
 		case 'text':
 		case 'url':

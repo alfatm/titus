@@ -8,12 +8,13 @@
 import { dateText } from '#lib/editor/model/date';
 import { exportName } from '#lib/editor/model/markdown';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedDate, typedNumber } from './values';
+import { NO, YES, momentOf, numberIn, parseValue, relatedTitles, rowValue, typedDate, typedNumber } from './values';
 import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
- * range's end after an arrow, options and people by name, a moment as the server sent it. */
+ * range's end after an arrow, options and people by name, a moment as the server sent it; a relation's rows by their
+ * titles, which do not read back in yet. */
 function csvText(field: Field, row: Row, words: Words): string {
 	const moment = momentOf(field, row);
 	if (moment !== undefined) return moment;
@@ -28,6 +29,7 @@ function csvText(field: Field, row: Row, words: Words): string {
 		return v.options.map((id) => names.get(id) ?? '').join(', ');
 	}
 	if ('date' in v) return v.end === undefined ? dateText(v.date) : `${dateText(v.date)} → ${dateText(v.end)}`;
+	if ('rows' in v) return relatedTitles(field, v.rows, words).join(', ');
 	return v.people.map((id) => words.member(id)).join(', ');
 }
 
@@ -193,7 +195,8 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 			own.find((p) => !used.has(p.id) && p.name.toLocaleLowerCase() === cut.toLocaleLowerCase());
 		if (match !== undefined) {
 			used.add(match.id);
-			if (COMPUTED_TYPES.has(match.type)) {
+			// the other side of a relation is read from the rows that hold it, never written (D-055)
+			if (COMPUTED_TYPES.has(match.type) || match.mirror !== undefined) {
 				targets.set(col, { why: 'computed' });
 				return;
 			}

@@ -13,34 +13,47 @@
 -->
 <script lang="ts" module>
 	import { observeDatabase, readDatabase } from '#lib/database/read';
+	import { RelatedDatabases } from '#lib/database/related.svelte';
+	import { PageRows } from '#lib/database/ui/DatabaseView.svelte';
 	import type { Database } from '#lib/database/types';
 	import { LivePage } from './live-page.svelte';
 	import type { LivePageDeps } from './live-page.svelte';
 
-	/** The database's document joined beside a row's page, and what it reads, kept live. */
+	/** The database's document joined beside a row's page, and what it reads, kept live; and the databases its relations
+	 * name, read beside it (D-055). */
 	export class RowDatabase {
 		readonly id: string;
 		readonly live: LivePage;
+		readonly related: RelatedDatabases;
 		database = $state.raw<Database>({ titleName: '', properties: [], views: [] });
 		readonly #stop: () => void;
 
 		constructor(id: string, deps?: LivePageDeps) {
 			this.id = id;
 			this.live = new LivePage(id, deps);
+			this.related = new RelatedDatabases(id, {
+				page: (target) => new LivePage(target, deps),
+				rows: (target) => new PageRows(target),
+				own: { page: this.live }
+			});
 			const doc = this.live.doc;
 			this.database = readDatabase(doc);
+			this.related.follow(this.database);
 			this.#stop = observeDatabase(doc, () => {
 				this.database = readDatabase(doc);
+				this.related.follow(this.database);
 			});
 		}
 
-		/** An edit of the database made in this tab is not stored, or the room refused what the tab holds. */
+		/** An edit of the database made in this tab is not stored, or the room refused what the tab holds; or something typed
+		 * into a related database is not stored. */
 		unsaved(): boolean {
-			return this.live.unsaved();
+			return this.live.unsaved() || this.related.unsaved();
 		}
 
 		destroy(): void {
 			this.#stop();
+			this.related.destroy();
 			this.live.destroy();
 		}
 	}
@@ -55,6 +68,8 @@
 	import type { Page } from '#lib/api/generated';
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
+	import { withRelated } from '#lib/database/related';
+	import { cellsRouter, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
 	import type { Field, Row, Value } from '#lib/database/types';
 	import { Deletions } from '#lib/database/ui/deleted';
 	import { wordsOf } from '#lib/database/ui/labels';
@@ -63,6 +78,7 @@
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { toast } from '#lib/ui/toast.svelte';
 
 	/** How long the database's document may keep a row's properties away before a line says they are being read: the
 	 * page's own status line says *Connecting…* at once, so a wait a member would notice. */
@@ -103,9 +119,11 @@
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
-	const words = $derived(wordsOf(members, today, getLocale()));
+	const related = rowDb.related;
+	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
-	const row = $derived<Row>({
+	/** The row as its document holds it; `row` is as every reader sees it (D-055). */
+	const held = $derived<Row>({
 		id: live.id,
 		title: live.title,
 		icon: live.icon,
@@ -116,6 +134,7 @@
 		editedAt: page?.edited_at ?? '',
 		values
 	});
+	const row = $derived(withRelated([held], rowDb.id, rowDb.database, (target) => related.source(target), (target, id) => related.row(target, id)).rows[0] ?? held);
 
 	const dbEdit = new DatabaseEdit(rowDb.live.doc);
 	const deletions = new Deletions(rowDb.live.doc);
@@ -124,15 +143,35 @@
 		!readonly && rowDb.live.ready && rowDb.live.look.locked !== true && rowDb.live.status.kind !== 'gone' && rowDb.live.status.kind !== 'refused'
 	);
 
-	/** A value written into the row's document, one step of the page's undo; a refused or unchanged one makes none. */
+	/** A value written into the row's document, one step of the page's undo; a refused or unchanged one makes none. The
+	 * other side of a relation writes into the rows that hold it instead, nothing of this page: no step of its undo, a
+	 * toast says what changed, with *Undo*. */
 	function onset(field: Field, value: Value | null): boolean {
+		if (field.type === 'relation' && field.mirror !== undefined) return readonly ? false : setMirror(field, value);
 		const undo = live.undo;
 		if (readonly || locked || undo === null) return false;
 		let written = false;
 		undo.structural(null, () => {
-			written = writeRowValue(doc, field, value, LOCAL);
+			written = writeRowValue(doc, field, value, LOCAL, (target, id) => related.row(target, id));
 		});
 		return written;
+	}
+
+	/** The row's other side `field` set to `value` in the rows that hold the relation; false when nothing can be written. */
+	function setMirror(field: Field, value: Value | null): boolean {
+		const set = writeMirror(related, live.id, field, value);
+		if (set === null) return false;
+		const target = field.target ?? '';
+		for (const one of set.full) {
+			const title = related.row(target, one.row)?.title ?? '';
+			toast(m.db_mirror_full({ title: title === '' ? words.untitled : title }));
+		}
+		if (set.changes.length > 0) {
+			const back = undoOnce(cellsRouter(null, related), set.changes);
+			const name = field.name === '' ? m.db_type_relation() : field.name;
+			toast(m.db_mirror_changed({ name, n: set.changes.length }), { action: { label: m.toast_undo(), run: () => void back() } });
+		}
+		return true;
 	}
 
 	/** The wait for the database's document came round. */

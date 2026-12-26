@@ -12,7 +12,7 @@
 -->
 <script lang="ts">
 	import { Database as DatabaseIcon } from '@lucide/svelte';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 
 	import type { ShownDatabase } from '#lib/collab/page-databases.svelte';
 	import { openHref } from '#lib/editor/link';
@@ -96,6 +96,18 @@
 	/** The database takes edits of its name and its views: it is here, not locked, not gone. */
 	const shaping = $derived(ready && live !== null && live.look.locked !== true);
 
+	/** The lock as drawn. The view is made afresh for a lock and for an unlock: what its open editor holds is written
+	 * first, and one holding what is no value stays, the lock drawn once it closes. */
+	let drawnLocked = $state(false);
+	$effect.pre(() => {
+		const next = live !== null && live.look.locked === true;
+		if (next === drawnLocked) return;
+		const editing = view?.editing() === true;
+		const written = untrack(() => view?.settle() !== false);
+		if (editing && !written) return;
+		drawnLocked = next;
+	});
+
 	const name = $derived(live !== null && live.ready ? live.title : (known?.title ?? ''));
 	const icon = $derived(live !== null && live.ready ? live.icon : (known?.icon ?? null));
 	const kept = $derived(shown !== null && shown.height > 0 ? shown.height : KEPT_HEIGHT);
@@ -168,8 +180,8 @@
 	{:else if refused !== null}
 		<p class="dbb-line" role="status" data-db-block-refused>{m.db_block_refused({ code: refused })}</p>
 	{:else if ready && shown !== null && live !== null}
-		{#key live.look.locked === true}
-			<DatabaseView bind:this={view} doc={live.doc} {id} rows={shown.rows} locked={live.look.locked === true} {today} host={nav.pageId} {set} panel={shelf.panel} />
+		{#key drawnLocked}
+			<DatabaseView bind:this={view} doc={live.doc} {id} rows={shown.rows} related={shown.related} locked={drawnLocked} {today} host={nav.pageId} {set} panel={shelf.panel} />
 		{/key}
 	{:else}
 		<div class="dbb-quiet" aria-busy="true" data-db-block-reading><span class="sr">{m.db_block_reading()}</span></div>

@@ -5,9 +5,10 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ALICE, BOB, prop, row, words } from './test-rows';
-import { parseValue, readValue, rowValue, sameValue, shown, toStore, valueFor } from './values';
-import type { Property } from './types';
+import { ALICE, BOB, prop, row, unknownRows, words } from './test-rows';
+import { parseValue, readValue, rowValue, sameValue, shown, toStore, unseenRows, valueFor } from './values';
+import type { Property, Words } from './types';
+import cases from './rows-value-cases.json';
 
 const status: Property = prop('st', 'status', {
 	options: [
@@ -101,13 +102,13 @@ describe('toStore', () => {
 	// a live option taken off put back; the value past its limit.
 	it('keeps the deleted options a row holds unseen', () => {
 		const stored = { options: ['gone', 't1', 't2'] };
-		expect(toStore(tags, stored, { options: ['t2'] })).toEqual({ options: ['t2', 'gone'] });
-		expect(toStore(tags, stored, null)).toEqual({ options: ['gone'] });
-		expect(toStore(tags, { options: ['t1'] }, null)).toBeNull();
-		expect(toStore(tags, undefined, { options: ['t1'] })).toEqual({ options: ['t1'] });
-		expect(toStore(status, { options: ['gone'] }, { options: ['o1'] })).toEqual({ options: ['o1'] });
+		expect(toStore(tags, stored, { options: ['t2'] }, unknownRows)).toEqual({ options: ['t2', 'gone'] });
+		expect(toStore(tags, stored, null, unknownRows)).toEqual({ options: ['gone'] });
+		expect(toStore(tags, { options: ['t1'] }, null, unknownRows)).toBeNull();
+		expect(toStore(tags, undefined, { options: ['t1'] }, unknownRows)).toEqual({ options: ['t1'] });
+		expect(toStore(status, { options: ['gone'] }, { options: ['o1'] }, unknownRows)).toEqual({ options: ['o1'] });
 		const full = Array.from({ length: 99 }, (_, i) => `gone${i}`);
-		expect(toStore(tags, { options: full }, { options: ['t1', 't2'] })).toEqual({ options: ['t1', 't2', ...full.slice(0, 98)] });
+		expect(toStore(tags, { options: full }, { options: ['t1', 't2'] }, unknownRows)).toEqual({ options: ['t1', 't2', ...full.slice(0, 98)] });
 	});
 });
 
@@ -182,5 +183,81 @@ describe('parseValue', () => {
 		expect(parseValue(prop('p', 'person'), 'Carol', w)).toBe('unreadable');
 		expect(parseValue(prop('c', 'created_at'), '2026-12-25', w)).toBe('unreadable');
 		expect(parseValue(prop('t', 'text'), 'x'.repeat(20_001), w)).toBe('unreadable');
+	});
+});
+
+describe('a relation', () => {
+	const target = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+	const [r1, r2, r3, r4] = ['1', '2', '3', '4'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+	const related = prop('rl', 'relation', { target });
+	const mirror = prop('mr', 'relation', { target, mirror: 'rl' });
+	/** Words knowing `r1` titled `Alpha`, `r2` untitled, `r3` in the trash, nothing of `r4`. */
+	const known = (): Words => ({
+		...words(),
+		row: (t, id) => {
+			if (t !== target) return undefined;
+			if (id === r1) return { title: 'Alpha', icon: null };
+			if (id === r2) return { title: '', icon: '🌱' };
+			return id === r3 ? null : undefined;
+		}
+	});
+
+	// Mutation: either side of the shape checked apart from the other: an id in another spelling, one named twice, an
+	// empty list or a field beside `rows` read here and not on the server, or the other way round.
+	it('reads its value as the server does, by the one list of cases', () => {
+		expect(cases.good.length).toBeGreaterThan(0);
+		expect(cases.bad.length).toBeGreaterThan(0);
+		for (const good of cases.good) expect(readValue(good)).toEqual(good);
+		for (const bad of cases.bad) expect(readValue(bad)).toBeUndefined();
+	});
+
+	// Mutation: the limit of people (100) or none applied to rows, or the 500th row refused.
+	it('names at most 500 rows', () => {
+		const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+		expect(readValue({ rows: ids(500) })).toBeDefined();
+		expect(readValue({ rows: ids(501) })).toBeUndefined();
+	});
+
+	// Mutation: a related row in the trash or not yet read dropped from what the relation reads; another kind read as
+	// rows; rows read by a type that is no relation.
+	it('reads its rows whole, and only a relation reads them', () => {
+		const value = { rows: [r3, r1, r4] };
+		expect(valueFor(related, value)).toEqual(value);
+		expect(valueFor(related, { people: [ALICE] })).toBeUndefined();
+		expect(valueFor(prop('t', 'text'), value)).toBeUndefined();
+		expect(valueFor(tags, value)).toBeUndefined();
+	});
+
+	// Mutation: ids shown instead of titles, an empty title shown as nothing, a row in the trash or not yet read shown.
+	it('is shown by the titles of the rows that stand', () => {
+		const r = row('x', { rl: { rows: [r3, r1, r2, r4] } });
+		expect(shown(related, r, known())).toBe('Alpha, Untitled');
+		expect(shown(related, r, words())).toBe('');
+	});
+
+	// Mutation: a row in the trash, or of a database not read yet, dropped by a pick or a clearing, so it does not come
+	// back with the row; a row the editor showed and took off put back.
+	it('keeps the rows the editor could not show', () => {
+		const stored = { rows: [r1, r3, r2, r4] };
+		const w = known();
+		expect(toStore(related, stored, { rows: [r2] }, w.row)).toEqual({ rows: [r2, r3, r4] });
+		expect(toStore(related, stored, null, w.row)).toEqual({ rows: [r3, r4] });
+		expect(toStore(related, { rows: [r1] }, null, w.row)).toBeNull();
+		expect(toStore(related, undefined, { rows: [r1] }, w.row)).toEqual({ rows: [r1] });
+		expect(toStore(related, { rows: [r1] }, null, unknownRows)).toEqual({ rows: [r1] });
+		expect(unseenRows(related, stored, w.row)).toEqual([r3, r4]);
+	});
+
+	// Mutation: the unseen rows cut off by the limit instead of the chosen ones, so a row in the trash is lost by a pick.
+	it('gives way with the chosen rows past the limit, never with the unseen', () => {
+		const trashed = Array.from({ length: 499 }, (_, i) => `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+		const inTrash: Words['row'] = (_t, id) => (id === r1 || id === r2 ? { title: 'x', icon: null } : null);
+		expect(toStore(related, { rows: trashed }, { rows: [r1, r2] }, inTrash)).toEqual({ rows: [r1, ...trashed] });
+	});
+
+	// Mutation: typed text read as a relation's rows before it names them.
+	it('reads no typed text yet', () => {
+		expect(parseValue(related, 'Alpha', words())).toBe('unreadable');
+		expect(parseValue(mirror, r1, words())).toBe('unreadable');
 	});
 });

@@ -10,7 +10,6 @@ import type * as Y from 'yjs';
 import { CellChanges, STEPS_MAX } from './changes';
 import type { CellChange, CellNow } from './changes';
 import { databaseUndo } from './edit';
-import { sameValue } from './values';
 
 /** A step of cells, of Yjs, or of both: Yjs's last `docs` steps and, when `cells`, the last step of cells. */
 type Kind = 'cell' | 'doc' | { docs: number; cells: boolean };
@@ -19,6 +18,8 @@ type Kind = 'cell' | 'doc' | { docs: number; cells: boolean };
 export interface UndoRows {
 	stored: CellNow;
 	write(changes: readonly CellChange[]): void;
+	/** Whether what `row` holds is not known yet, its database still being read: a step over it waits, never passed over. */
+	reading?(row: string): boolean;
 }
 
 /** Ctrl+Z over a database: this member's cell changes and changes of properties and views, in the order they were made
@@ -49,9 +50,8 @@ export class DatabaseUndo {
 
 	/** Remember a step of cells: what `DatabaseRows.set` answered. */
 	record(changes: readonly CellChange[]): void {
-		// A change that changed nothing is no step, as `CellChanges` leaves it out.
-		if (changes.every((c) => sameValue(c.was, c.now))) return;
-		this.cells.record(changes);
+		const step = this.cells.record(changes);
+		if (!step) return;
 		this.yundo.clear(false, true);
 		this.redos = [];
 		if (this.gathering !== null) this.gathering.cells = true;
@@ -77,7 +77,8 @@ export class DatabaseUndo {
 		else if (step.docs > 0) this.push(step);
 	}
 
-	/** Take back the last step that still changes something; false: nothing left to take back. */
+	/** Take back the last step that still changes something; false: nothing left to take back, or the step is over rows
+	 * still being read, and is kept for the next press. */
 	undo(): boolean {
 		return this.move(this.undos, this.redos, 'undo');
 	}
@@ -93,7 +94,9 @@ export class DatabaseUndo {
 	}
 
 	private move(from: Kind[], to: Kind[], way: 'undo' | 'redo'): boolean {
-		for (let kind = from.pop(); kind !== undefined; kind = from.pop()) {
+		while (from.length > 0) {
+			if (this.waits(from[from.length - 1], way)) return false;
+			const kind = from.pop() as Kind;
 			if (kind === 'cell' || kind === 'doc') {
 				const moved = kind === 'cell' ? this.cellStep(way) : this.yjsStep(way);
 				if (!moved) continue;
@@ -114,6 +117,12 @@ export class DatabaseUndo {
 			return true;
 		}
 		return false;
+	}
+
+	/** Whether the step `kind`, next to move, has cells of rows still being read. */
+	private waits(kind: Kind, way: 'undo' | 'redo'): boolean {
+		if (kind === 'doc' || (kind !== 'cell' && !kind.cells)) return false;
+		return this.cells.next(way)?.some((c) => this.rows.reading?.(c.row) === true) === true;
 	}
 
 	/** Take back (or make again) the last step of cells; false when it changes nothing any more. */

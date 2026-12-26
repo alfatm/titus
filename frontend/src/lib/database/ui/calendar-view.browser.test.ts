@@ -22,6 +22,7 @@ import { readDatabase } from '../read';
 import type { NewRow, RowsCalls } from '../rows-api';
 import type { Row, Value } from '../types';
 import DatabaseView, { PageRows } from './DatabaseView.svelte';
+import { RelatedDatabases } from '../related.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn(async (_url: string | URL) => {}));
 vi.mock('$app/navigation', () => ({ goto: gotoStub, replaceState: vi.fn(), beforeNavigate: vi.fn() }));
@@ -86,9 +87,18 @@ function mountCalendar(rowsOf: (due: string) => Row[]): { container: HTMLElement
 	}));
 	const rows = new PageRows(ID, calls);
 	rows.store.ask(null);
+	// a database with no relation joins nothing
+	const related = new RelatedDatabases(ID, {
+		page: () => {
+			throw new Error('no related page');
+		},
+		rows: () => {
+			throw new Error('no related rows');
+		}
+	});
 	const container = document.createElement('div');
 	document.body.append(container);
-	const app = mount(frame, { target: container, props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, today: new Date(2026, 11, 25, 12) } } });
+	const app = mount(frame, { target: container, props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, related, today: new Date(2026, 11, 25, 12) } } });
 	close = async () => {
 		await unmount(app);
 		container.remove();

@@ -195,3 +195,25 @@ describe('observeDatabase', () => {
 		expect(calls).toBe(2);
 	});
 });
+
+describe('a relation', () => {
+	const TARGET = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+
+	// Mutation: a relation read without its target, or with a target or a mirror the shape does not write (it would
+	// point at nothing, or take values though it is another's other side); a target read on a property of another type.
+	it('reads what it points at, and is skipped when that is malformed', () => {
+		const doc = docOf({
+			rel: entry({ name: 'Projects', type: 'relation', pos: 'a0', target: TARGET }),
+			back: entry({ name: 'Tasks', type: 'relation', pos: 'a1', target: TARGET, mirror: 'rel' }),
+			none: entry({ name: 'x', type: 'relation', pos: 'a2' }),
+			upper: entry({ name: 'x', type: 'relation', pos: 'a3', target: TARGET.toUpperCase() }),
+			odd: entry({ name: 'x', type: 'relation', pos: 'a4', target: TARGET, mirror: 'bad id' }),
+			text: entry({ name: 'Notes', type: 'text', pos: 'a5', target: TARGET, mirror: 'rel' })
+		});
+		expect(readDatabase(doc).properties).toEqual([
+			{ id: 'rel', name: 'Projects', type: 'relation', options: [], target: TARGET },
+			{ id: 'back', name: 'Tasks', type: 'relation', options: [], target: TARGET, mirror: 'rel' },
+			{ id: 'text', name: 'Notes', type: 'text', options: [] }
+		]);
+	});
+});

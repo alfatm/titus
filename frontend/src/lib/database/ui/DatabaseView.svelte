@@ -21,9 +21,14 @@
 	Shown in a block of another page (`host`, D-056), it shows the views of the block's place (`set`, the database's own
 	without one) and changes only those; the view last opened is kept for that place, never taken from the address nor
 	written there, and a row opens in the side panel beside that page, whose previous and next walk this view.
+
+	Rows ticked in a table or a list are this tab's, kept here by id until another view is shown or Escape clears them:
+	`RowsBar` stands over the view and acts on the ticked rows shown alone, one the filter hides counted apart. A value
+	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
 -->
 <script lang="ts" module>
 	import { DatabaseRows } from '../rows.svelte';
+	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
 	import type { Fault, RowsCalls } from '../rows-api';
 	import { toast } from '#lib/ui/toast.svelte';
@@ -72,6 +77,15 @@
 		}
 	}
 
+	/** What a refused act on many rows says: how many, and each reason, with how many it stopped when there are more. */
+	export function refusedManyText(what: 'trash' | 'restore' | 'copy', refused: readonly RowRefused[]): string {
+		const by = new Map<Fault, number>();
+		for (const one of refused) by.set(one.fault, (by.get(one.fault) ?? 0) + 1);
+		const reasons = [...by].map(([fault, n]) => (by.size === 1 ? faultText(fault) : msg.db_refused_reason({ fault: faultText(fault), n }))).join('; ');
+		const said = { n: refused.length, reasons };
+		return what === 'trash' ? msg.db_refused_trash_many(said) : what === 'restore' ? msg.db_refused_restore_many(said) : msg.db_refused_copy_many(said);
+	}
+
 	/** Rows whose creation was refused: what was typed into them lives only in `again`. */
 	export interface Refusal {
 		id: number;
@@ -83,7 +97,9 @@
 	 * The rows of one database's page, for as long as the page stands: the store, and the creations it was refused. A
 	 * refused creation takes its rows away, and what was typed into them lives only in its `again`: a toast says it, and
 	 * a line of the view with *Try again* and *Give up* stands until it is answered, the page holding it as unsaved
-	 * meanwhile. Any other refused act is a toast with *Try again*: the row is back as it was.
+	 * meanwhile. Any other refused act is a toast with *Try again*: the row is back as it was. An act on many rows is
+	 * answered once all of them are, its refusals one toast with their count and reasons, *Try again* for those alone;
+	 * the page holds as unsaved until then.
 	 */
 	export class PageRows {
 		readonly store: DatabaseRows;
@@ -112,6 +128,30 @@
 			one.again();
 		}
 
+		/** Send `ids` to the trash: one toast with their number and *Undo*, which brings all of them back. */
+		trashMany(ids: readonly string[]): void {
+			if (ids.length === 0) return;
+			const all = [...ids];
+			toast(msg.db_rows_trashed({ n: all.length }), { action: { label: msg.toast_undo(), run: () => this.restoreMany(all) } });
+			void this.store.trashMany(all).then((refused) => this.refuseMany('trash', refused, (again) => this.trashMany(again)));
+		}
+
+		/** Bring `ids` back from the trash. */
+		restoreMany(ids: readonly string[]): void {
+			if (ids.length === 0) return;
+			void this.store.restoreMany(ids).then((refused) => this.refuseMany('restore', refused, (again) => this.restoreMany(again)));
+		}
+
+		/** Duplicate `ids`, each copy after its original; the copies are read once made, and their number said. */
+		copyMany(ids: readonly string[]): void {
+			if (ids.length === 0) return;
+			void this.store.copyMany(ids).then(({ copies, refused }) => {
+				if (copies.size > 0) this.store.ask([...copies.values()]);
+				if (refused.length === 0) toast(msg.db_rows_duplicated({ n: copies.size }));
+				this.refuseMany('copy', refused, (again) => this.copyMany(again));
+			});
+		}
+
 		/** Give up the refused rows `id`, and what was typed into them. */
 		giveUp(id: number): void {
 			this.#refusals = this.#refusals.filter((r) => r.id !== id);
@@ -119,6 +159,13 @@
 
 		destroy(): void {
 			this.store.destroy();
+		}
+
+		/** One toast for what an act on many rows was refused, *Try again* doing it anew for those alone. */
+		private refuseMany(what: 'trash' | 'restore' | 'copy', refused: readonly RowRefused[], again: (ids: string[]) => void): void {
+			if (refused.length === 0) return;
+			const ids = refused.map((one) => one.row);
+			toast(refusedManyText(what, refused), { action: { label: msg.db_cell_retry(), run: () => again(ids) } });
 		}
 
 		private refuse(what: Act, fault: Fault, again: () => void): void {
@@ -168,9 +215,15 @@
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { fieldOf, TITLE } from '../types';
-	import type { Database, Row, Sort, Value } from '../types';
+	import { COMPUTED_TYPES, fieldOf, TITLE } from '../types';
+	import type { Database, Field, Row, Sort, Value } from '../types';
+	import { rowValue, sameValue } from '../values';
+	import type { CellAsk } from './cell-ask';
+	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
+	import { withRelated } from '../related';
+	import { cellsRouter, mirrorUnstored, setCells, withRows } from '../related.svelte';
+	import type { RelatedDatabases } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
@@ -180,6 +233,7 @@
 	import { Deletions } from './deleted';
 	import { filterBy } from './filter-edit';
 	import { fieldName, kindLabel, wordsOf } from './labels';
+	import RowsBar from './RowsBar.svelte';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
@@ -188,6 +242,7 @@
 		doc,
 		id,
 		rows,
+		related,
 		locked = false,
 		readonly = false,
 		today,
@@ -200,6 +255,8 @@
 		/** The database page's id. */
 		id: string;
 		rows: PageRows;
+		/** The databases its relations name, kept by the page beside `rows`. */
+		related: RelatedDatabases;
 		/** The page is locked (D-039): its properties and shared views do not change; rows and cells still do. */
 		locked?: boolean;
 		/** The trash's version: nothing is written. */
@@ -231,7 +288,7 @@
 	// svelte-ignore state_referenced_locally
 	const edit = readonly || locked ? null : new DatabaseEdit(source, place);
 	// svelte-ignore state_referenced_locally
-	const undo = readonly ? null : new DatabaseUndo(source, { stored: (row, prop) => rows.store.stored(row, prop), write: (changes) => rows.store.write(changes) });
+	const undo = readonly ? null : new DatabaseUndo(source, cellsRouter(rows.store, related));
 	const store = $derived(rows.store);
 
 	let database = $state.raw(viewsOf(readDatabase(source), place));
@@ -247,7 +304,7 @@
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
-	const words = $derived(wordsOf(members, today, getLocale()));
+	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
@@ -264,6 +321,7 @@
 		const written = settle();
 		if (!written) return;
 		opening = null;
+		if (viewId !== view.id) clearTicks();
 		chosen = viewId;
 		keepSeenView(memberId, seenKey, viewId);
 		if (panel || inBlock) return;
@@ -285,7 +343,13 @@
 	/** Rows made here that show though the filter would hide them, until the focus leaves them. */
 	const made = new SvelteSet<string>();
 
-	const all = $derived(store.rows);
+	// The databases its relations name are read beside it while it stands.
+	$effect(() => {
+		if (!readonly) related.follow(database);
+	});
+	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
+	const seen = $derived(withRelated(store.rows, id, database, (target) => related.source(target), (target, row) => related.row(target, row)));
+	const all = $derived(seen.rows);
 	const searched = $derived(searchRows(all, query, database, words));
 	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
 	const kept = $derived.by(() => {
@@ -336,8 +400,37 @@
 			for (const [prop, cell] of cells) said.set(prop, { fault: cell.fault === null ? null : faultText(cell.fault) });
 			out.set(row, said);
 		}
+		// A cell of the other side wears the fault of the holder's cell behind it, the holder named by its title.
+		for (const field of mirrors) {
+			for (const [row, behind] of mirrorUnstored(related, field)) {
+				const at = behind.holders.find((one) => related.store(field.target ?? '')?.unstored.get(one)?.get(field.mirror ?? '')?.fault === behind.fault);
+				const fault = behind.fault === null ? null : m.db_mirror_fault({ title: relatedTitle(field.target ?? '', at ?? behind.holders[0]), fault: faultText(behind.fault) });
+				const said = out.get(row) ?? new Map<string, { fault: string | null }>();
+				said.set(field.id, { fault });
+				out.set(row, said);
+			}
+		}
 		return out;
 	});
+
+	/** The holders' cells behind `row`'s other sides (`prop` alone, when given): each with its store and relation. */
+	function behind(row: string, prop?: string): Array<{ store: DatabaseRows; holder: string; relation: string }> {
+		const out: Array<{ store: DatabaseRows; holder: string; relation: string }> = [];
+		for (const field of mirrors) {
+			if (prop !== undefined && field.id !== prop) continue;
+			const holders = related.store(field.target ?? '');
+			const cell = mirrorUnstored(related, field).get(row);
+			if (holders === null || cell === undefined) continue;
+			for (const holder of cell.holders) out.push({ store: holders, holder, relation: field.mirror ?? '' });
+		}
+		return out;
+	}
+
+	/** Show what is stored instead of what was typed, in the row and in the holders behind its other sides. */
+	function giveUpCell(row: string, prop?: string): void {
+		for (const one of behind(row, prop)) one.store.giveUp(one.holder, one.relation);
+		store.giveUp(row, prop);
+	}
 
 	// ---- Folds ------------------------------------------------------------------------------------------------------
 
@@ -354,12 +447,23 @@
 
 	// ---- Writing ------------------------------------------------------------------------------------------------------
 
-	/** One step of cells, recorded for Ctrl+Z. */
+	/** One step of cells, recorded for Ctrl+Z: the other side of a relation is written into the rows that hold it, and a
+	 * holder that cannot take one more row is named. */
 	function set(cells: readonly CellSet[]): void {
 		if (readonly) return;
-		const changes = store.set(cells);
+		const { changes, full } = setCells(store, related, cells);
 		undo?.record(changes);
+		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
 	}
+
+	/** A related row's title as it shows, the untitled word for none. */
+	function relatedTitle(target: string, row: string): string {
+		const title = related.row(target, row)?.title ?? '';
+		return title === '' ? words.untitled : title;
+	}
+
+	/** The other sides of relations among the properties. */
+	const mirrors = $derived(database.properties.filter((p) => p.type === 'relation' && p.mirror !== undefined));
 
 	/** A new row with what the filter shown and its group say, and on a calendar its `day`: after the group's last row,
 	 * after the last row, or first from the bar. Its id; null when none is made. */
@@ -475,7 +579,9 @@
 		}
 		// a block in a page shown in the panel opens its row in the panel's place, beside the page behind
 		const beside = inBlock && panel ? (panelShown.database ?? besideOf) : besideOf;
-		if (inBlock) panelRows.claim(beside, owner);
+		// from now on the panel walks this view's rows, whichever block of the page kept them; from a block in the panel the
+		// rows stay those of the page behind
+		if (inBlock && besidePanel) panelRows.claim(besideOf, drawnOrder, backTo, owner);
 		void openInPanel(beside, row, { title });
 	}
 
@@ -636,6 +742,11 @@
 	}
 
 	function onKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape' && ticked.size > 0 && !event.isComposing && !event.defaultPrevented && !typing(event.target)) {
+			event.preventDefault();
+			clearTicks();
+			return;
+		}
 		if (undo === null || event.isComposing || event.defaultPrevented || typing(event.target)) return;
 		if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 		const key = event.key.toLowerCase();
@@ -645,6 +756,141 @@
 		if (key === 'y' || event.shiftKey) undo.redo();
 		else undo.undo();
 	}
+
+	// ---- Rows ticked ---------------------------------------------------------------------------------------------------
+
+	/** The rows ticked in this tab, by id: one the filter hides stays ticked, counted apart, and no act touches it. Another
+	 * view shown clears them; a board and a calendar tick nothing. */
+	let ticked = $state.raw<ReadonlySet<string>>(new Set());
+	/** The row the last tick without Shift was on: a tick with Shift runs from it. */
+	let tickFrom: string | null = null;
+	const ticking = $derived(view.kind === 'table' || view.kind === 'list');
+	/** The ticked rows shown, in their order: what every act touches. */
+	const tickedShown = $derived(ticked.size === 0 ? [] : list.filter((row) => ticked.has(row.id)).map((row) => row.id));
+	/** The ticked rows the filter or the search hides, those gone left out. */
+	const tickedHidden = $derived.by(() => {
+		if (ticked.size === 0) return 0;
+		const ids = new Set(all.map((row) => row.id));
+		let n = 0;
+		for (const id of ticked) if (ids.has(id)) n++;
+		return n - tickedShown.length;
+	});
+	const allTicked = $derived(list.length > 0 && tickedShown.length === list.length);
+
+	/** Tick or untick `row`; `run`: tick every row drawn from the last one ticked without Shift to it. */
+	function tickRow(row: string, run: boolean): void {
+		const next = new Set(ticked);
+		const order = drawnOrder;
+		const from = run && tickFrom !== null ? order.indexOf(tickFrom) : -1;
+		const to = order.indexOf(row);
+		if (from >= 0 && to >= 0) {
+			for (let i = Math.min(from, to); i <= Math.max(from, to); i++) next.add(order[i]);
+		} else {
+			if (next.has(row)) next.delete(row);
+			else next.add(row);
+			tickFrom = row;
+		}
+		ticked = next;
+	}
+
+	/** The header's tick: every row shown ticked, or, when all of them are, none of them; `only`: never untick. */
+	function tickAll(only = false): void {
+		const next = new Set(ticked);
+		const untick = !only && allTicked;
+		for (const row of list) {
+			if (untick) next.delete(row.id);
+			else next.add(row.id);
+		}
+		ticked = next;
+		tickFrom = null;
+	}
+
+	function clearTicks(): void {
+		if (ticked.size > 0) ticked = new Set();
+		tickFrom = null;
+		bulk = null;
+	}
+
+	/** The properties a value may be set in for many rows at once: neither the title nor a computed one. */
+	const writable = $derived(database.properties.filter((p) => !COMPUTED_TYPES.has(p.type)));
+
+	/** *Move to trash* in the bar: the ticked rows shown leave the ticks, those hidden stay. */
+	function trashTicked(): void {
+		const gone = tickedShown;
+		const next = new Set(ticked);
+		for (const id of gone) next.delete(id);
+		ticked = next;
+		rows.trashMany(gone);
+	}
+
+	function copyLinks(): void {
+		const ids = tickedShown;
+		void copyText(ids.map((row) => `${location.origin}/p/${row}`).join('\n'), m.db_rows_links_copied({ n: ids.length }));
+	}
+
+	/** A checkbox ticked or not in every ticked row shown: one step of undo. */
+	function setCheck(field: Field, on: boolean): void {
+		set(tickedShown.map((row) => ({ row, field, value: on ? { check: true } : null })));
+	}
+
+	/** The editor of a property opened from the bar: what it hands goes to every ticked row shown, one step of undo. */
+	let bulk = $state<{ field: Field; anchor: HTMLElement; seq: number } | null>(null);
+	let bulkSeq = 0;
+	/** The value every ticked row shown holds in the property edited; none when they differ. */
+	const bulkValue = $derived.by((): Value | undefined => {
+		const b = bulk;
+		if (b === null) return undefined;
+		const field = fieldOf(database, b.field.id) ?? b.field;
+		const ids = new Set(tickedShown);
+		let first: Value | undefined;
+		let seen = false;
+		for (const row of list) {
+			if (!ids.has(row.id)) continue;
+			const value = rowValue(field, row);
+			if (!seen) {
+				first = value;
+				seen = true;
+			} else if (!sameValue(first, value)) return undefined;
+		}
+		return first;
+	});
+	const bulkAsk = $derived(bulk === null ? null : askMany(bulk.field, bulk.anchor));
+
+	function askMany(first: Field, anchor: HTMLElement): CellAsk {
+		let field = first;
+		return {
+			get field() {
+				field = fieldOf(database, first.id) ?? field;
+				return field;
+			},
+			get value() {
+				return bulkValue;
+			},
+			get words() {
+				return words;
+			},
+			get members() {
+				return members;
+			},
+			get edit() {
+				return edit;
+			},
+			set: (value) => {
+				const now = fieldOf(database, first.id) ?? field;
+				set(tickedShown.map((row) => ({ row, field: now, value })));
+			},
+			close: () => {
+				bulk = null;
+				void tick().then(() => anchor.focus());
+			}
+		};
+	}
+
+	// A property deleted while its editor stands, or no ticked row left shown: the editor closes.
+	$effect(() => {
+		const b = bulk;
+		if (b !== null && (fieldOf(database, b.field.id) === undefined || tickedShown.length === 0)) untrack(() => (bulk = null));
+	});
 
 	// ---- What the page asks ---------------------------------------------------------------------------------------------
 
@@ -672,9 +918,11 @@
 
 	/** Send a kept cell again. One kept for want of a session goes once the page's gate has seen the same member. */
 	function retryCell(row: string, prop?: string): void {
+		const holders = behind(row, prop);
+		for (const one of holders) one.store.retry(one.holder, one.relation);
 		store.retry(row, prop);
-		const cells = store.unstored.get(row);
-		if ([...(cells?.values() ?? [])].some((cell) => cell.fault === 'signed-out')) askAgain();
+		const cells = [...(store.unstored.get(row)?.values() ?? []), ...holders.map((one) => one.store.unstored.get(one.holder)?.get(one.relation))];
+		if (cells.some((cell) => cell?.fault === 'signed-out')) askAgain();
 	}
 
 	/** The focus to the view's first cell, or its first card; false when it holds none. */
@@ -718,9 +966,10 @@
 	const besidePanel = !readonly && !panel;
 	/** This view, as it claims the panel's rows when a row is opened from it. */
 	const owner = {};
+	const backTo = (row: string): boolean => focusRow(row) || focusFirst();
 	// The focus the panel gives back as it closes: to its row, or the view when the row is not shown.
 	$effect(() => {
-		if (besidePanel) panelRows.keep(besideOf, drawnOrder, (row) => focusRow(row) || focusFirst(), inBlock ? owner : null);
+		if (besidePanel) panelRows.keep(besideOf, drawnOrder, backTo, inBlock ? owner : null);
 	});
 
 	let rootEl = $state<HTMLDivElement | undefined>();
@@ -838,6 +1087,23 @@
 		</p>
 	{/if}
 
+	{#if store.loaded && ticking && tickedShown.length + tickedHidden > 0}
+		<RowsBar
+			count={tickedShown.length}
+			hidden={tickedHidden}
+			allShown={allTicked}
+			{readonly}
+			fields={writable}
+			onall={() => tickAll(true)}
+			onfield={(field, anchor) => (bulk = { field, anchor, seq: ++bulkSeq })}
+			oncheck={setCheck}
+			onduplicate={() => rows.copyMany(tickedShown)}
+			onlinks={copyLinks}
+			ontrash={trashTicked}
+			onclear={clearTicks}
+		/>
+	{/if}
+
 	{#if !store.loaded}
 		{#if store.readFault === null}
 			<div class="db-quiet" aria-busy="true" data-rows-reading>
@@ -865,7 +1131,7 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 			ongroup={openSettings}
 		/>
 	{:else if view.kind === 'calendar'}
@@ -888,7 +1154,7 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList
@@ -910,8 +1176,10 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 			onhold={hold}
+			{ticked}
+			ontick={tickRow}
 		/>
 	{:else}
 		<DatabaseTable
@@ -937,12 +1205,21 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 			onsort={sortBy}
 			onfilter={filterOn}
 			ondeleted={deleted}
 			onhold={hold}
+			{ticked}
+			ontick={tickRow}
+			ontickall={() => tickAll()}
+			onrange={clearTicks}
 		/>
+	{/if}
+	{#if bulk !== null && bulkAsk !== null}
+		{#key bulk.seq}
+			<CellEditor ask={bulkAsk} anchor={bulk.anchor} ondeleted={deleted} />
+		{/key}
 	{/if}
 </div>
 
