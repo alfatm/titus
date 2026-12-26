@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { prop } from '../test-rows';
 import type { Field } from '../types';
-import { calcLabel, fieldName, operatorLabel, relativeLabel, wordsOf } from './labels';
+import { calcLabel, fieldName, kindIcon, kindLabel, operatorLabel, relativeLabel, wordsOf } from './labels';
 
 const ANN = '11111111-1111-4111-8111-111111111111';
 const ANN2 = '22222222-2222-4222-8222-222222222222';
@@ -59,5 +59,13 @@ describe('the words of keys', () => {
 		expect(fieldName({ id: 'title', name: '', type: 'title', options: [] })).toBe('Title');
 		expect(fieldName(prop('p', 'phone', { name: ' ' }) as Field)).toBe('Phone');
 		expect(fieldName(prop('p', 'phone', { name: 'Mobile' }) as Field)).toBe('Mobile');
+	});
+});
+
+describe('the kinds of views', () => {
+	it('names and marks a calendar as its own kind', () => {
+		// Mutation caught: a calendar named or marked as another kind, so its tab and *Add a view* say a table.
+		expect(kindLabel('calendar')).toBe('Calendar');
+		expect(new Set(['table', 'board', 'list', 'calendar'] as const).size).toBe(new Set((['table', 'board', 'list', 'calendar'] as const).map(kindIcon)).size);
 	});
 });

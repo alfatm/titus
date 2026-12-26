@@ -120,6 +120,8 @@ Where the database's page differs from offidia, as a member meets it:
 | The rows of an import taken back | not in one step: each row goes to the trash on its own; the new properties and options are one step of Ctrl+Z | the rows are pages made on the server (D-052), which no undo of the view's takes back; the dialog says so before *Import* |
 | A locked database | its rows still come; a column that would be a new property and a cell naming a new option are named among what does not fit | the lock holds the properties, not the rows (D-039) |
 | Rows past 10 000 with those the database holds | named by their count and not made | the server would refuse their whole call |
+| A calendar's month | this member's own, kept for the view while the page stands, opening on today's; never stored | one member turning the month would turn it under the team |
+| A calendar's crowded day | five lines, then *+N more*, which opens its week whole; a range is one bar a week, above the single days | offidia draws every event, so one busy day stretches its whole week off the screen |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 

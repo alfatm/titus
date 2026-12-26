@@ -1,6 +1,6 @@
 <!--
-	A view's settings (offidia's `openViewSettings`, first wave): its name, its kind, the property it groups by and whether
-	empty groups hide, every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
+	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
@@ -50,6 +50,7 @@
 	const view = $derived(database.views.find((v) => v.id === given.id));
 	const fields = $derived(fieldMap(database));
 	const grouped = $derived(database.properties.filter((p) => GROUPED_TYPES.has(p.type)));
+	const dates = $derived(database.properties.filter((p) => p.type === 'date'));
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let list = $state<HTMLDivElement | undefined>(undefined);
 	let closed = false;
@@ -170,20 +171,34 @@
 							</button>
 						{/each}
 					</div>
-					<label class="row">
-						<span class="lb">{m.db_view_group()}</span>
-						<select class="sel" value={view.group ?? ''} onchange={(event) => edit?.setGroup(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)}>
-							<option value="">{m.db_view_group_none()}</option>
-							{#each grouped as p (p.id)}
-								<option value={p.id}>{fieldName(p)}</option>
-							{/each}
-						</select>
-					</label>
-					{#if view.group !== undefined}
+					{#if view.kind === 'calendar'}
 						<label class="row">
-							<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} />
-							<span class="lb">{m.db_view_hide_empty()}</span>
+							<span class="lb">{m.db_view_calendar_by()}</span>
+							<select class="sel" value={view.date ?? ''} disabled={dates.length === 0} onchange={(event) => edit?.setDate(given.id, event.currentTarget.value)} data-calendar-by>
+								{#if dates.length === 0}
+									<option value="">{m.db_view_calendar_none()}</option>
+								{/if}
+								{#each dates as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+							</select>
 						</label>
+					{:else}
+						<label class="row">
+							<span class="lb">{m.db_view_group()}</span>
+							<select class="sel" value={view.group ?? ''} onchange={(event) => edit?.setGroup(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)}>
+								<option value="">{m.db_view_group_none()}</option>
+								{#each grouped as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+							</select>
+						</label>
+						{#if view.group !== undefined}
+							<label class="row">
+								<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} />
+								<span class="lb">{m.db_view_hide_empty()}</span>
+							</label>
+						{/if}
 					{/if}
 					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
 					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
@@ -325,7 +340,7 @@
 
 	.kinds {
 		display: grid;
-		grid-template-columns: repeat(3, 1fr);
+		grid-template-columns: repeat(4, 1fr);
 		gap: 4px;
 	}
 
