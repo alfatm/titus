@@ -3,8 +3,8 @@
 // side read backwards). The page keeps them, since a lock remakes the view and what was typed into a related row must
 // not go with it: every hold the page has on its own rows it has on these. A database a button's steps add rows to or
 // change is joined so too, so a press finds it read (D-071); on a row's page, which reads no database's rows as it opens,
-// once a press needs it, and from then on while the page stands, so the press's *Undo* finds it. A database with neither
-// joins nothing.
+// once a press needs it, and from then on while the page stands, so the press's *Undo* finds it. So is each database
+// further away that a rollup reads there, at most three away (D-061). A database with none of these joins nothing.
 //
 // A cell of the other side holds nothing: setting it writes into the rows that hold the relation, raw, one change each,
 // and the page's one Ctrl+Z takes them back with the step's other cells, a row's id naming the store it is in.
@@ -19,6 +19,7 @@ import type { CellChange } from './changes';
 import { DatabaseEdit } from './edit';
 import { observeDatabase, readDatabase } from './read';
 import { mirrorWrites } from './related';
+import { reachedBy } from './rollup';
 import type { RelatedPick, RelatedTarget, Relations } from './ui/cell-ask';
 import { unseenRows } from './values';
 import type { CellSet, DatabaseRows } from './rows.svelte';
@@ -79,7 +80,7 @@ class Joined {
 	#edit: DatabaseEdit | null = null;
 	readonly #stop: () => void;
 
-	constructor(target: string, page: RelatedPage, rows: RelatedRows, ownsPage: boolean, ownsRows: boolean) {
+	constructor(target: string, page: RelatedPage, rows: RelatedRows, ownsPage: boolean, ownsRows: boolean, onChange: () => void) {
 		this.target = target;
 		this.page = page;
 		this.rows = rows;
@@ -89,6 +90,7 @@ class Joined {
 		this.database = readDatabase(doc);
 		this.#stop = observeDatabase(doc, () => {
 			this.database = readDatabase(doc);
+			onChange();
 		});
 	}
 
@@ -129,6 +131,9 @@ export class RelatedDatabases {
 	readonly id: string;
 	#joined = $state.raw<ReadonlyMap<string, Joined>>(new Map());
 	#named: ReadonlySet<string> = new Set();
+	/** The properties last followed, followed again when a database joined changes its own. */
+	#followed: Database | null = null;
+	#again = false;
 	/** The databases a press held read: kept while the page stands. */
 	readonly #held = new Set<string>();
 	readonly #deps: RelatedDeps;
@@ -144,15 +149,22 @@ export class RelatedDatabases {
 	 * no property names any more is left once nothing typed into it here is unstored. */
 	follow(database: Database): void {
 		if (this.#destroyed) return;
+		this.#followed = database;
+		this.#named = this.namedBy(database);
+		this.joinAll(this.#named);
+		this.leave();
+	}
+
+	/** The databases `database`'s properties name: its relations', its buttons' (D-071), and those further away that a
+	 * rollup reads, as far as the databases joined are read (D-061). */
+	private namedBy(database: Database): Set<string> {
 		const named = new Set<string>();
 		for (const property of database.properties) {
 			if (property.type === 'relation' && property.target !== undefined) named.add(property.target);
 		}
-		// the databases a button's steps add rows to or change, read before a press (D-071)
 		if (this.#deps.buttonsOnPress !== true) for (const target of buttonDatabases(database, this.id)) named.add(target);
-		this.#named = named;
-		this.joinAll(named);
-		this.leave();
+		for (const target of reachedBy(this.id, database, (t) => this.database(t))) named.add(target);
+		return named;
 	}
 
 	/** Hold `targets` read, each joined once, while the page stands: what a press reads beside what the properties name. */
@@ -339,15 +351,30 @@ export class RelatedDatabases {
 		this.#joined = new Map();
 	}
 
+	/** A database joined changed its properties: the databases further away a rollup reads may be more, joined once the
+	 * change is over. None is left here: the properties followed may be older than the page's, which follows them anew. */
+	private followAgain(): void {
+		if (this.#again) return;
+		this.#again = true;
+		queueMicrotask(() => {
+			this.#again = false;
+			const database = this.#followed;
+			if (this.#destroyed || database === null) return;
+			this.#named = new Set([...this.#named, ...this.namedBy(database)]);
+			this.joinAll(this.#named);
+		});
+	}
+
 	private join(target: string): Joined {
 		const own = this.#deps.own;
+		const changed = (): void => this.followAgain();
 		if (target === this.id && own !== undefined) {
 			const rows = own.rows ?? this.#deps.rows(target);
-			const joined = new Joined(target, own.page, rows, false, own.rows === undefined);
+			const joined = new Joined(target, own.page, rows, false, own.rows === undefined, changed);
 			if (own.rows === undefined) this.listen(joined);
 			return joined;
 		}
-		const joined = new Joined(target, this.#deps.page(target), this.#deps.rows(target), true, true);
+		const joined = new Joined(target, this.#deps.page(target), this.#deps.rows(target), true, true, changed);
 		this.listen(joined);
 		return joined;
 	}

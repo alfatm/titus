@@ -664,6 +664,39 @@ pub enum NumberFormat {
     /// As a percent: `0.5` is `50%`.
     #[serde(rename = "percent")]
     Percent,
+    /// Russian rubles, as the reader's language writes an amount: two decimals where it has any, none where it is whole.
+    #[serde(rename = "rub")]
+    Rub,
+    /// US dollars, as `rub` is written.
+    #[serde(rename = "usd")]
+    Usd,
+    /// Euros, as `rub` is written.
+    #[serde(rename = "eur")]
+    Eur,
+    /// Pounds sterling, as `rub` is written.
+    #[serde(rename = "gbp")]
+    Gbp,
+    /// Japanese yen, as `rub` is written but never with decimals.
+    #[serde(rename = "jpy")]
+    Jpy,
+    /// Chinese yuan, as `rub` is written.
+    #[serde(rename = "cny")]
+    Cny,
+    /// South Korean won, as `rub` is written but never with decimals.
+    #[serde(rename = "krw")]
+    Krw,
+    /// Kazakhstani tenge, as `rub` is written.
+    #[serde(rename = "kzt")]
+    Kzt,
+    /// Turkish lira, as `rub` is written.
+    #[serde(rename = "try")]
+    Try,
+    /// Indian rupees, as `rub` is written.
+    #[serde(rename = "inr")]
+    Inr,
+    /// Swiss francs, as `rub` is written.
+    #[serde(rename = "chf")]
+    Chf,
 }
 
 /// A page: one node of the workspace tree.

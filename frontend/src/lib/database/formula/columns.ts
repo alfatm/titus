@@ -376,7 +376,8 @@ function fitted(view: View, database: Database, fields: ReadonlyMap<string, Fiel
 export type ResultColumn = FormulaColumn | RollupColumn;
 
 /** `p` as its readers see it when it is worked out: a formula or a rollup bearing its column's type (a blank one, or one
- * that cannot be worked out, a text) and `computed`; a rollup also its related options, and a share's format. Any other
+ * that cannot be worked out, a text) and `computed`; a rollup also its related options, a share's format, and the database
+ * of the related rows' relation it shows. Any other
  * property as it stands. */
 export function seenAs(p: Property, column: ResultColumn | undefined): Property {
 	if (p.type !== 'formula' && p.type !== 'rollup') return p;
@@ -384,6 +385,7 @@ export function seenAs(p: Property, column: ResultColumn | undefined): Property 
 	const seen: Property = { ...p, type: column.type, computed: true };
 	if ('options' in column && column.options !== undefined) seen.options = column.options;
 	if ('format' in column && column.format !== undefined) seen.format = column.format;
+	if ('target' in column && column.target !== undefined) seen.target = column.target;
 	return seen;
 }
 

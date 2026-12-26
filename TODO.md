@@ -232,7 +232,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/list/ListLine.svelte:79: a line's ⋯ is no Tab stop; the menu is reached by Shift+F10 or the context-menu key, and Alt+↑ ↓ moves the row, which nothing on screen tells.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:702: a column moved by Alt+Shift+← → steps over hidden columns (it lands beside the next one shown), and a hidden column keeps its place among all.
 - frontend/src/lib/import/run.ts:473: one row the server refuses (a value past one edit's limit) costs the whole call of up to 200 rows, named with how many; the call is not cut down to find the row.
-- frontend/src/lib/database/csv.ts:120: a column of sums with a currency sign becomes a number and its sign is lost unsaid: a number has no currency format yet.
 - frontend/src/lib/import/read.ts:249: a table's file name past 500 characters (a zip entry's, never a file system's) makes the database's title cut unsaid: a database holds no paragraph to keep it whole in.
 - frontend/src/lib/import/html.ts:31: Notion's HTML export of a table is read as a page holding a simple table, not as a database: only its "Markdown & CSV" export brings databases.
 - frontend/src/lib/database/ui/DatabaseView.svelte:118: a refused creation (its line kept until answered, the page held unsaved meanwhile, *Try again* making the rows anew with what was typed) has no browser test; only the store's own tests hold it.
@@ -296,8 +295,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseGallery.svelte: a card takes no drop of files, as a board's card; and the wiring of the previews into `DatabaseView` has no browser test of its own (the store and the gallery are tested apart).
 - frontend/src/lib/collab/RowHead.svelte: the row's page works its values out (`DatabaseWork`, the clock) with no browser test of its own; the row's properties are tested over the same chain run by the test.
 - frontend/src/lib/database/ui/RowProperties.svelte: a locked database's rollup, as its formula, shows no menu on a row's page, so its choices are not shown there read only; the table's header shows them.
-- frontend/src/lib/database/rollup.ts (`Related.index`): a rollup over a formula of the related database that reads `now()` or `today()` is not worked out again as the clock moves: the clock follows this database's own formulas only.
-- frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of a related database's rows, even one no rollup reads, so every row's rollups are worked out again then.
 - frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
 - frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.
 - backend/crates/seed/src/database.rs: the demo's databases have no sub-items; offidia's tasks could stand as a tree once the seed writes a relation to itself with the role of parent (D-064).
@@ -360,3 +357,12 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/press.svelte.ts:112: a press asks past 50 rows once, on the first working out; worked out again after one of its own questions it is refused past 500 but not asked again past 50.
 - frontend/src/lib/database/ui/press.svelte.ts:86: a press works out the steps the button held when pressed: steps edited while one of its questions stands are read at the next press.
 - frontend/src/lib/collab/RowHead.svelte:340: a press in the panel beside a view has no browser test of its own (it is the row's page's press, opening beside the view as a sub-item does).
+- frontend/src/lib/database/csv.ts (`guessFormat`): a column of sums in several currencies becomes a plain number and each cell's sign is lost unsaid.
+- frontend/src/lib/database/rollup.ts (`Related`): a rollup over a formula of the related database that reads `now()` or `today()` is not worked out again as the clock moves: the clock follows this database's own formulas only.
+- frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of the rows of any database a rollup reads, even a change no rollup reads, so every row's rollups are worked out again then.
+- frontend/src/lib/database/rollup.ts (`Related`): each rollup works out what it reads of its related database on its own, so two rollups over one database work its rows out twice a pass.
+- frontend/src/lib/database/rollup.ts (`Related.fault`): an other side further away whose relation is deleted reads as nothing related, not as *unlinked*: only the shown database's other sides are told apart so.
+- frontend/src/lib/database/related.svelte.ts (`followAgain`): a database further away that no rollup reads any more after a related database's properties changed is left only when the page follows its own properties again.
+- frontend/src/lib/export/database.ts (`ExportWorld`): a related database in the trash is read and worked out as one that stands, where the app marks its relation's cells and faults the rollups over it (*in the trash*): the export's reads do not say a page is in the trash.
+- frontend/src/lib/export/archive.svelte.ts (`relatedAsks`): every database a relation of the export names is read whole, document and rows (up to 10,000), even where no rollup reads it and its titles alone are written; a related database whose document cannot be read is named *Untitled* among what could not be read.
+- frontend/src/lib/export/archive.svelte.ts (`leadOf`): each row's page works its rollups out on its own, indexing the related rows again for each row; 200 rows over a related database of 10,000 index two million rows in all.

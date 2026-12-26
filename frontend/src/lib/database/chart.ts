@@ -14,7 +14,7 @@ import type { DateUnit } from './group';
 import { collator } from './sort';
 import { formatNumber, rowNumberLabel, rowValue } from './values';
 import { OPTION_TYPES, STATUS_GROUPS, validId } from './types';
-import type { Database, Field, Row, Words } from './types';
+import type { Database, Field, NumberFormat, Row, Words } from './types';
 
 export type ChartKind = 'bar' | 'hbar' | 'line' | 'donut';
 export const CHART_KINDS: readonly ChartKind[] = ['bar', 'hbar', 'line', 'donut'];
@@ -557,11 +557,13 @@ export function niceTicks(min: number, max: number, n = 5): number[] {
 	return out;
 }
 
-/** A tick's words: grouped, two decimals at most, from ten thousand compact (`12K`). */
-export function tickLabel(v: number, locale: string): string {
+/** A tick's words: grouped, two decimals at most, from ten thousand compact (`12K`); an amount of money with its
+ * currency's sign, as `format` names it. */
+export function tickLabel(v: number, locale: string, format?: NumberFormat): string {
+	const money = format === undefined || format === 'comma' || format === 'percent' ? {} : { style: 'currency', currency: format.toUpperCase(), currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 } as const;
 	return Math.abs(v) >= 10_000
-		? v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })
-		: v.toLocaleString(locale, { maximumFractionDigits: 2 });
+		? v.toLocaleString(locale, { ...money, notation: 'compact', maximumFractionDigits: 1 })
+		: v.toLocaleString(locale, { ...money, maximumFractionDigits: 2 });
 }
 
 /** A figure's words: a count grouped, any other number in its property's format, two decimals at most. Empty for

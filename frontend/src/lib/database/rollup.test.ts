@@ -16,7 +16,7 @@ import { withResults } from './formula/columns';
 import { groupRows } from './group';
 import { readDatabase } from './read';
 import { writeRowValue } from './row-doc';
-import { RollupMemo, rollupCalcs, withRollups } from './rollup';
+import { RollupMemo, reachedBy, relatedFields, rollupCalcs, withRollups } from './rollup';
 import type { RollupColumn, RollupSource } from './rollup';
 import { applySorts } from './sort';
 import { ALICE, BOB, database, prop, row, words } from './test-rows';
@@ -264,15 +264,16 @@ describe('withRollups', () => {
 		expect(r.get('sum')?.[0]).toEqual({ number: 11 });
 	});
 
-	// Mutation: a formula reading relations of its own worked out over databases that are not read, or one leaning on it
-	// let through.
-	it('refuses a formula there that reads relations, or leans on one that does', () => {
-		const db = projectsWith(rollup('a', 'fxr', 'show'), rollup('b', 'fxl', 'sum'), rollup('c', 'proj', 'count_values'));
-		const out = withRollups(projectRows(), db, source(), said('ready'));
-		expect(out.columns.get('a')).toEqual({ fault: 'of_relations' });
-		expect(out.columns.get('b')).toEqual({ fault: 'of_relations' });
-		expect(out.columns.get('c')).toEqual({ fault: 'of_relations' });
-		expect(out.rows[0].values.has('a')).toBe(false);
+	// Mutation: a relation of the related database, a formula there reading one or leaning on one, refused or read as
+	// nothing (D-061 amended).
+	it('reads a relation there, and a formula reading one or leaning on one', () => {
+		const db = projectsWith(rollup('a', 'fxr', 'sum'), rollup('b', 'fxl', 'sum'), rollup('c', 'proj', 'count_values'));
+		const known: Words = { ...said('ready'), row: (_target, id) => ({ title: id, icon: null }) };
+		const out = withRollups(projectRows(), db, source(), known);
+		expect(out.columns.get('a')).toEqual({ type: 'number' });
+		expect(out.rows[0].values.get('a')).toEqual({ number: 2 });
+		expect(out.rows[0].values.get('b')).toEqual({ number: 5 });
+		expect(out.rows[0].values.get('c')).toEqual({ number: 2 });
 	});
 
 	// Mutation: a fault missed (a value shown where a setting names nothing), or said as another.
@@ -283,7 +284,6 @@ describe('withRollups', () => {
 			rollup('notrel', 'hours', 'sum', { relation: 'plain' }),
 			rollup('noof', undefined, 'sum'),
 			rollup('ofgone', 'deleted', 'sum'),
-			rollup('nest', 'own', 'show'),
 			rollup('broken', 'bad', 'show'),
 			rollup('unfit', 'note', 'sum')
 		);
@@ -296,7 +296,6 @@ describe('withRollups', () => {
 			notrel: { fault: 'relation_gone' },
 			noof: { fault: 'choose_of' },
 			ofgone: { fault: 'of_gone' },
-			nest: { fault: 'of_rollup' },
 			broken: { fault: 'of_broken' },
 			unfit: { fault: 'calc' }
 		});
@@ -412,6 +411,198 @@ describe('DatabaseWork', () => {
 	});
 });
 
+describe('a rollup reaching further (D-061)', () => {
+	// Five databases in a line, each row of one related to rows of the next: A → B → C → D → E.
+	const [A, B, C, D, E] = ['a', 'b', 'c', 'd', 'e'].map((k) => `${k.repeat(8)}-${k.repeat(4)}-4${k.repeat(3)}-8${k.repeat(3)}-${k.repeat(12)}`);
+	const id = (k: string, n: number): string => `${k}0000000-0000-4000-8000-00000000000${n}`;
+	const rel = (prop: string, target: string, over: Partial<Property> = {}): Property => ({ id: prop, name: prop, type: 'relation', options: [], target, ...over });
+	const roll = (prop: string, relation: string, of: string, calc: RollupCalc): Property => ({ id: prop, name: prop, type: 'rollup', options: [], relation, of, rollup: calc });
+
+	interface World {
+		databases: Map<string, Database>;
+		rows: Map<string, Row[]>;
+		/** Databases not read yet. */
+		reading?: Set<string>;
+	}
+
+	/** Each database by its rows: the first two rows of one name the first and the second of the next, both the second. */
+	function line(props: Record<string, Property[]>): World {
+		const databases = new Map<string, Database>();
+		const rows = new Map<string, Row[]>();
+		const order = [A, B, C, D, E];
+		order.forEach((db, i) => {
+			const k = 'abcde'[i];
+			databases.set(db, database([prop('hours', 'number'), ...(props[db] ?? [])]));
+			const next = i < 4 ? `to${'abcde'[i + 1]}` : undefined;
+			const values = (n: number): Record<string, Value> => ({
+				hours: { number: n },
+				...(next === undefined ? {} : { [next]: { rows: n === 1 ? [id('abcde'[i + 1], 1), id('abcde'[i + 1], 2)] : [id('abcde'[i + 1], 2)] } })
+			});
+			rows.set(db, [row(id(k, 1), values(1), { title: `${k}1` }), row(id(k, 2), values(2), { title: `${k}2` })]);
+		});
+		return { databases, rows };
+	}
+
+	function work(world: World, at = A) {
+		const source: RollupSource = (target) => {
+			const db = world.databases.get(target);
+			const rows = world.rows.get(target);
+			return db === undefined || rows === undefined || world.reading?.has(target) === true ? undefined : { database: db, rows };
+		};
+		const titles = new Map([...world.rows.values()].flat().map((r) => [r.id, r.title]));
+		const w: Words = {
+			...words(),
+			row: (_target, row) => {
+				const title = titles.get(row);
+				return title === undefined ? null : { title, icon: null };
+			},
+			related: (field) => (source(field.target ?? '') === undefined ? 'reading' : 'ready')
+		};
+		return new DatabaseWork<Words>().work({
+			id: at,
+			database: world.databases.get(at) ?? database([]),
+			rows: world.rows.get(at) ?? [],
+			source,
+			row: w.row,
+			words: () => w
+		});
+	}
+
+	// Mutation: a rollup of a rollup refused, read as what the related rows hold under its id, or worked out over the
+	// related database's rows before its own rollup is.
+	it('works out a rollup of a rollup', () => {
+		const world = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'rb', 'sum')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'hours', 'sum')],
+			[C]: [rel('tod', D)]
+		});
+		const out = work(world);
+		// b1 sums c1 and c2 (3), b2 sums c2 (2): a1 names both (5), a2 names b2 (2)
+		expect(out.rows.map((r) => r.values.get('r'))).toEqual([{ number: 5 }, { number: 2 }]);
+		expect(out.columns.get('r')).toEqual({ type: 'number' });
+	});
+
+	// Mutation: a relation there shown as text, its rows shown twice when two related rows name one, or a count over
+	// it refused.
+	it("shows a relation's rows there, each once, and counts them", () => {
+		const world = line({
+			[A]: [rel('tob', B), roll('s', 'tob', 'toc', 'show'), roll('n', 'tob', 'toc', 'count_values')],
+			[B]: [rel('toc', C)]
+		});
+		const out = work(world);
+		expect(out.columns.get('s')).toEqual({ type: 'relation', target: C });
+		expect(out.rows[0].values.get('s')).toEqual({ rows: [id('c', 1), id('c', 2)] });
+		expect(out.database.properties.find((p) => p.id === 's')).toMatchObject({ type: 'relation', target: C, computed: true });
+		// the values of the related rows' relation: c1 and c2 of b1, c2 of b2
+		expect(out.rows[0].values.get('n')).toEqual({ number: 3 });
+	});
+
+	// Mutation: an other side there read as what its rows hold (nothing), not backwards from the database holding it.
+	it('reads an other side there backwards', () => {
+		const world = line({
+			[A]: [rel('tob', B), roll('s', 'tob', 'fromc', 'show')],
+			[B]: [rel('fromc', C, { mirror: 'back' })],
+			[C]: [rel('back', B)]
+		});
+		// c2 names b1
+		world.rows.set(C, (world.rows.get(C) ?? []).map((r) => (r.id === id('c', 2) ? { ...r, values: new Map([...r.values, ['back', { rows: [id('b', 1)] }]]) } : r)));
+		const out = work(world);
+		expect(out.rows[0].values.get('s')).toEqual({ rows: [id('c', 2)] });
+		expect(out.rows[1].values.has('s')).toBe(false);
+	});
+
+	// Mutation: a formula of the related database reading a rollup there worked out before that rollup, or refused.
+	it('works out a formula there that reads a rollup there', () => {
+		const world = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'fx', 'sum')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'hours', 'sum'), prop('fx', 'formula', { expr: 'prop("#rb") * 10' })]
+		});
+		expect(work(world).rows[0].values.get('r')).toEqual({ number: 50 });
+	});
+
+	// Mutation: a ring through two databases worked out without end, or said as another fault; a rollup leaning on the
+	// ring shown with a value.
+	it('says a ring through two databases, never hangs', () => {
+		const world = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'rb', 'sum'), roll('lean', 'tob', 'hours', 'sum')],
+			[B]: [rel('toa', A), roll('rb', 'toa', 'r', 'sum')]
+		});
+		world.rows.set(B, (world.rows.get(B) ?? []).map((r) => ({ ...r, values: new Map([...r.values, ['toa', { rows: [id('a', 1)] }]]) })));
+		const out = work(world);
+		expect(out.columns.get('r')).toEqual({ fault: 'cycle' });
+		expect(out.rows[0].values.has('r')).toBe(false);
+		// a rollup beside the ring is worked out
+		expect(out.rows[0].values.get('lean')).toEqual({ number: 3 });
+		// and seen from the other database, the ring is its own
+		expect(work(world, B).columns.get('rb')).toEqual({ fault: 'cycle' });
+	});
+
+	// Mutation: a database four away read, or one three away refused; the fault not said for what reads it.
+	it('reads three databases away, and says a fault past them', () => {
+		const three = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'rb', 'sum')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'rc', 'sum')],
+			[C]: [rel('tod', D), roll('rc', 'tod', 'hours', 'sum')]
+		});
+		// c1 sums d1, d2 (3), c2 d2 (2); b1 sums c1, c2 (5), b2 c2 (2); a1 sums b1, b2 (7)
+		expect(work(three).rows[0].values.get('r')).toEqual({ number: 7 });
+		const four = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'rb', 'sum')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'rc', 'sum')],
+			[C]: [rel('tod', D), roll('rc', 'tod', 'rd', 'sum')],
+			[D]: [rel('toe', E), roll('rd', 'toe', 'hours', 'sum')]
+		});
+		const out = work(four);
+		expect(out.columns.get('r')).toEqual({ fault: 'too_far' });
+		expect(out.rows[0].values.has('r')).toBe(false);
+		// a relation three away names a fourth: its rows are past the reach
+		const shown = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'rb', 'show')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'rc', 'show')],
+			[C]: [rel('tod', D), roll('rc', 'tod', 'toe', 'show')],
+			[D]: [rel('toe', E)]
+		});
+		expect(work(shown).columns.get('r')).toEqual({ fault: 'too_far' });
+	});
+
+	// Mutation: a database further away still being read said as a fault, or worked out over nothing as a value.
+	it('waits, with no fault, while a database further away is read', () => {
+		const world = line({
+			[A]: [rel('tob', B), roll('r', 'tob', 'rb', 'sum')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'hours', 'sum')]
+		});
+		world.reading = new Set([C]);
+		const out = work(world);
+		expect(out.columns.get('r')).toEqual({ type: 'number' });
+		expect(out.rows[0].values.has('r')).toBe(false);
+	});
+
+	// Mutation: a database the rollups do not read joined, one they read past the reach joined, or one further away
+	// missed.
+	it('names the databases a rollup reads, at most three away', () => {
+		const world = line({
+			[A]: [rel('tob', B), rel('toe', E), roll('r', 'tob', 'rb', 'sum')],
+			[B]: [rel('toc', C), roll('rb', 'toc', 'rc', 'sum'), rel('tox', E)],
+			[C]: [rel('tod', D), roll('rc', 'tod', 'rd', 'sum')],
+			[D]: [rel('toe', E), roll('rd', 'toe', 'hours', 'sum')]
+		});
+		expect([...reachedBy(A, world.databases.get(A) ?? database([]), (t) => world.databases.get(t))].sort()).toEqual([B, C, D].sort());
+		expect([...reachedBy(A, database([rel('tob', B)]), (t) => world.databases.get(t))]).toEqual([]);
+	});
+
+	// Mutation: the menu offering no rollup, relation or formula there, or a button, or a rollup there under its own type
+	// rather than its result's.
+	it('offers every property there but a button, each as its readers see it', () => {
+		const world = line({
+			[B]: [rel('toc', C), roll('rb', 'toc', 'hours', 'sum'), prop('fx', 'formula', { expr: 'prop("#rb") + 1' }), prop('go', 'button')]
+		});
+		const fields = relatedFields(B, (t) => world.databases.get(t), words());
+		expect([...(fields?.keys() ?? [])]).toEqual(['title', 'hours', 'toc', 'rb', 'fx']);
+		expect(fields?.get('rb')).toMatchObject({ type: 'number', computed: true });
+		expect(fields?.get('fx')).toMatchObject({ type: 'number', computed: true });
+	});
+});
+
 describe('stored settings', () => {
 	function doc(): { doc: Y.Doc; edit: DatabaseEdit; id: string } {
 		const d = new Y.Doc();
@@ -514,5 +705,26 @@ describe('speed', () => {
 		expect(second.rows[4999]).toBe(first.rows[4999]);
 		expect(pass).toBeLessThan(3000);
 		expect(one).toBeLessThan(200);
+	});
+
+	// Mutation: the database between worked out again for each row (no index there), or each of its rows' own rollup
+	// worked out once for every row naming it.
+	it('works ten thousand rows over a rollup of a rollup, each database of ten thousand, in one pass', () => {
+		const many = 10_000;
+		const MIDDLE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+		const id = (n: number, k: string): string => `${k}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+		const three = (n: number, k: string): Value => ({ rows: [id(n, k), id((n + 1) % many, k), id((n + 2) % many, k)] });
+		const far = Array.from({ length: many }, (_, i) => row(id(i, 'c'), { hours: { number: i % 7 } }));
+		const middle = Array.from({ length: many }, (_, i) => row(id(i, 'e'), { rel: three(i, 'c') }));
+		const rows = Array.from({ length: many }, (_, i) => row(id(i, 'd'), { mid: three(i, 'e') }));
+		const middleDb = database([prop('rel', 'relation', { target: TASKS }), rollup('sum', 'hours', 'sum')]);
+		const db = database([prop('mid', 'relation', { target: MIDDLE }), rollup('total', 'sum', 'sum', { relation: 'mid' })]);
+		const src: RollupSource = (target) => (target === TASKS ? { database: tasks, rows: far } : target === MIDDLE ? { database: middleDb, rows: middle } : undefined);
+		const at = performance.now();
+		const out = new RollupMemo().work(db, rows, src, said('ready'), { id: PROJECTS, depth: 0, chain: [] });
+		const pass = performance.now() - at;
+		// e0 sums c0..c2 (0+1+2), e1 c1..c3 (6), e2 c2..c4 (9): d0 comes to 18
+		expect(out.rows[0].values.get('total')).toEqual({ number: 18 });
+		expect(pass).toBeLessThan(3000);
 	});
 });

@@ -26,7 +26,7 @@
 	import { applyFilter, cleanFilter } from '../filter';
 	import { fieldsOf } from '../formula/columns';
 	import { toStored, toTyped } from '../formula/names';
-	import { TITLE, fieldMap, fieldOf } from '../types';
+	import { TITLE, fieldMap, fieldOf, isRelation } from '../types';
 	import type { Database, Field, Filter, ReadWords } from '../types';
 	import { kindOf } from '../values';
 	import { buttonSetWords, faultWords, kindWords, setsDatabase } from './button-words';
@@ -75,7 +75,7 @@
 	const world = $derived({ id: selfId, database, other: (db: string) => relations?.database(db) ?? relations?.state(db) ?? 'reading' });
 	/** The other databases a step may name. */
 	const others = $derived((relations?.databases() ?? []).filter((one) => one.id !== selfId));
-	const relationsHere = $derived(database.properties.filter((p) => p.type === 'relation' && p.target !== undefined));
+	const relationsHere = $derived(database.properties.filter((p) => isRelation(p) && p.target !== undefined));
 	const COLOR_WORDS: Readonly<Record<string, () => string>> = {
 		gray: m.db_color_gray,
 		brown: m.db_color_brown,

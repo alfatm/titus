@@ -46,7 +46,7 @@
 	import type { DatabaseEdit } from '../edit';
 	import { fieldsOf } from '../formula/columns';
 	import { toTyped } from '../formula/names';
-	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf, holdsNothing } from '../types';
+	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf, holdsNothing, isRelation } from '../types';
 	import type { Database, Field, NumberFormat, Option, PropertyType, ReadWords, RollupCalc, Row, Sort, StatusGroup, View } from '../types';
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
@@ -55,6 +55,7 @@
 	import ButtonEditor from './ButtonEditor.svelte';
 	import { relatedFields, rollupCalcs } from '../rollup';
 	import { rollupCalcLabel } from './rollup-words';
+	import NumberFormatOptions from './NumberFormatOptions.svelte';
 	import { fieldName, madeAs, statusGroupLabel, typeIcon, typeLabel } from './labels';
 	import { statusNames } from './status-names';
 	import OptionEdit from './OptionEdit.svelte';
@@ -105,12 +106,6 @@
 		/** The members a button's step may set as a person. */
 		members?: readonly { id: string; name: string }[];
 	} = $props();
-
-	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
-		plain: m.db_format_plain,
-		comma: m.db_format_comma,
-		percent: m.db_format_percent
-	};
 
 	const id = $props.id();
 	const field = $derived(fieldOf(database, given.id));
@@ -253,7 +248,7 @@
 	}
 
 	/** The other side of this relation on its database: null none, undefined not read yet. */
-	const other = $derived(field?.type === 'relation' && field.mirror === undefined && field.target !== undefined ? relations?.otherSide(field.target, field.id) : undefined);
+	const other = $derived(field !== undefined && isRelation(field) && field.mirror === undefined && field.target !== undefined ? relations?.otherSide(field.target, field.id) : undefined);
 	/** The relation this other side reads. */
 	const sideOf = $derived(field?.type === 'relation' && field.mirror !== undefined ? relations?.sideOf(field) : undefined);
 	let showing = $state(false);
@@ -287,19 +282,23 @@
 	// ---- A rollup ---------------------------------------------------------------------------------------------------
 
 	/** This database's relations, which a rollup may read. */
-	const relationsHere = $derived(database.properties.filter((p) => p.type === 'relation'));
+	const relationsHere = $derived(database.properties.filter(isRelation));
 	/** The relation the rollup reads, while it stands. */
 	const rollupRelation = $derived(relationsHere.find((p) => p.id === field?.relation));
-	/** What the rollup may read of the related database; undefined while it is not here. */
+	/** What is known of a related database's properties, here or further away. */
+	const databaseOf = (target: string): Database | undefined => relations?.database(target);
+	/** What the rollup may read of the related database, each field as its readers see it; undefined while it is not here. */
 	const rollupRead = $derived.by(() => {
 		const target = rollupRelation?.target;
-		const held = target === undefined ? undefined : relations?.database(target);
-		return held === undefined ? undefined : relatedFields(held, words);
+		return target === undefined ? undefined : relatedFields(target, databaseOf, words);
 	});
-	/** The related fields offered: the title and every property a rollup can read there. */
-	const rollupOffered = $derived(rollupRead === undefined ? [] : [...rollupRead.fields.values()].filter((f) => !rollupRead.relational.has(f.id)));
+	/** The related fields offered: the title and every property a rollup can read there (D-061), but the rollup itself
+	 * over a relation of its database to itself, which would come back to itself at once. */
+	const rollupOffered = $derived(
+		rollupRead === undefined ? [] : [...rollupRead.values()].filter((f) => f.id !== given.id || rollupRelation?.target !== relations?.self)
+	);
 	/** The related property the rollup reads, while it stands. */
-	const rollupOf = $derived(field?.of === undefined ? undefined : rollupRead?.fields.get(field.of));
+	const rollupOf = $derived(field?.of === undefined ? undefined : rollupRead?.get(field.of));
 	const rollupCalc = $derived<RollupCalc>(field?.rollup ?? 'show');
 	/** What it may work out over that property; what it holds kept among them though it no longer fits. */
 	const rollupCalcsShown = $derived.by(() => {
@@ -313,11 +312,10 @@
 		const f = field;
 		const target = relationsHere.find((p) => p.id === relation)?.target;
 		if (f === undefined || edit === null || target === undefined) return;
-		const held = relations?.database(target);
-		const read = held === undefined ? undefined : relatedFields(held, words);
-		const keep = f.of !== undefined && read !== undefined && read.fields.has(f.of) && !read.relational.has(f.of);
+		const read = relatedFields(target, databaseOf, words);
+		const keep = f.of !== undefined && read !== undefined && read.has(f.of);
 		const of = keep && f.of !== undefined ? f.of : TITLE;
-		const next = read?.fields.get(of);
+		const next = read?.get(of);
 		const fits = next !== undefined && rollupCalcs(next).includes(rollupCalc);
 		edit.setRollup(f.id, fits ? { relation, of } : { relation, of, rollup: 'show' });
 	}
@@ -325,7 +323,7 @@
 	/** Read the related property `of`; a calculation that does not fit its type gives way to *Show original*. */
 	function setRollupOf(of: string): void {
 		const f = field;
-		const next = rollupRead?.fields.get(of);
+		const next = rollupRead?.get(of);
 		if (f === undefined || edit === null || next === undefined) return;
 		edit.setRollup(f.id, rollupCalcs(next).includes(rollupCalc) ? { of } : { of, rollup: 'show' });
 	}
@@ -413,7 +411,7 @@
 							<span class="hd">{fieldName(field)}</span>
 						{/if}
 					</div>
-					{#if field.type === 'relation'}
+					{#if type === 'relation'}
 						<div class="row" data-relation-of>
 							<span class="lb">{field.mirror === undefined ? m.db_relation_names() : m.db_relation_side_of({ name: sideOf === undefined ? '…' : fieldName(sideOf) })}</span>
 							{#if field.target !== undefined}
@@ -463,9 +461,7 @@
 										edit?.setFormat(given.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
 									}}
 								>
-									{#each ['plain', ...NUMBER_FORMATS] as const as f (f)}
-										<option value={f}>{FORMAT_WORDS[f]()}</option>
-									{/each}
+									<NumberFormatOptions locale={words.locale} />
 								</select>
 							</label>
 						{/if}
@@ -604,9 +600,6 @@
 					data-rollup-of
 				>
 					{#if rollupOf === undefined}<option value="">{rollupRead === undefined ? '…' : m.db_rollup_pick()}</option>{/if}
-					{#if rollupOf !== undefined && rollupRead?.relational.has(rollupOf.id) === true}
-						<option value={rollupOf.id}>{fieldName(rollupOf)}</option>
-					{/if}
 					{#each rollupOffered as p (p.id)}
 						<option value={p.id}>{fieldName(p)}</option>
 					{/each}
@@ -638,9 +631,7 @@
 						edit?.setFormat(f.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
 					}}
 				>
-					{#each ['plain', ...NUMBER_FORMATS] as const as one (one)}
-						<option value={one}>{FORMAT_WORDS[one]()}</option>
-					{/each}
+					<NumberFormatOptions locale={words.locale} />
 				</select>
 			</label>
 		{/if}

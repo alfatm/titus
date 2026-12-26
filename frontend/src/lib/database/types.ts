@@ -74,6 +74,12 @@ export function isComputed(field: Pick<Field, 'type' | 'computed'>): boolean {
 	return field.computed === true || field.type === 'formula' || field.type === 'rollup' || OWN_FACTS.has(field.type) || holdsNothing(field);
 }
 
+/** Whether `field` is a relation of its database, its other side too, and not a rollup showing a relation's rows, which
+ * its readers see under that type (D-061): what a rollup may read through, a button's step name, a role be given to. */
+export function isRelation(field: Pick<Field, 'type' | 'computed'>): boolean {
+	return field.type === 'relation' && field.computed !== true;
+}
+
 // A button (D-071) holds no value in a row: nothing is written into it, nor read from it by a filter, a sort, a group,
 // a calculation, a CSV, a paste, a formula or a rollup.
 /** Whether `field` holds no value at all: a button. */
@@ -115,9 +121,13 @@ export const CARD_SIZES: readonly CardSize[] = ['small', 'large'];
 /** A gallery's cards shown without a preview (D-062). */
 export const NO_COVER = 'none';
 
+/** The currencies a number may be shown in, each stored as its ISO code in lower case, in the menu's order (D-053). */
+export const CURRENCIES = ['rub', 'usd', 'eur', 'gbp', 'jpy', 'cny', 'krw', 'kzt', 'try', 'inr', 'chf'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
 /** A number's format; absent: plain. */
-export type NumberFormat = 'comma' | 'percent';
-export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent'];
+export type NumberFormat = 'comma' | 'percent' | Currency;
+export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent', ...CURRENCIES];
 
 /** The group of a status option; anything else stored reads `todo`. */
 export type StatusGroup = 'todo' | 'doing' | 'done';

@@ -23,6 +23,7 @@
 	import type { Suggestion } from './formula-edit';
 	import { FUNCTION_HELP, faultText, functionsByGroup, groupLabel, signature } from './formula-words';
 	import { fieldName, madeAs, typeIcon, typeLabel } from './labels';
+	import NumberFormatOptions from './NumberFormatOptions.svelte';
 
 	let {
 		field,
@@ -46,11 +47,6 @@
 	} = $props();
 
 	const id = $props.id();
-	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
-		plain: m.db_format_plain,
-		comma: m.db_format_comma,
-		percent: m.db_format_percent
-	};
 
 	let area = $state<HTMLTextAreaElement | undefined>(undefined);
 	// svelte-ignore state_referenced_locally
@@ -285,9 +281,7 @@
 						edit?.setFormat(field.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
 					}}
 				>
-					{#each ['plain', ...NUMBER_FORMATS] as const as f (f)}
-						<option value={f}>{FORMAT_WORDS[f]()}</option>
-					{/each}
+					<NumberFormatOptions locale={words.locale} />
 				</select>
 			</label>
 		{/if}

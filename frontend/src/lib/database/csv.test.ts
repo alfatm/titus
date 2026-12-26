@@ -165,6 +165,40 @@ describe('fromCsv', () => {
 	});
 });
 
+describe('a column of money', () => {
+	// Mutation: a column whose cells all bear one sign left plain, its sign kept in the values, `¥` taken for the yuan,
+	// a column of mixed signs given the first cell's currency, or a percent column no longer guessed.
+	it('takes the currency every cell bears, and none from mixed signs', () => {
+		const out = fromCsv(
+			[
+				['Name', 'Price', 'Yen', 'Mixed', 'Share'],
+				['a', '$1,200.50', '¥300', '$5', '10%'],
+				['b', '-$3', '¥1,000', '€5', '20%'],
+				['c', '', '', '5', '']
+			],
+			null,
+			words()
+		);
+		expect(out.properties.map((p) => [p.name, p.type, p.format])).toEqual([
+			['Price', 'number', 'usd'],
+			['Yen', 'number', 'jpy'],
+			['Mixed', 'number', undefined],
+			['Share', 'number', 'percent']
+		]);
+		const [price] = out.properties;
+		expect(out.rows.map((r) => r.values.get(price.id))).toEqual([{ number: 1200.5 }, { number: -3 }, undefined]);
+		expect(out.left).toEqual([]);
+	});
+
+	// Mutation: the export writing the amount with its sign or the language's grouping, which does not read back as
+	// the bare number.
+	it('goes out as the bare number', () => {
+		const money = database([prop('n', 'number', { format: 'eur' })]);
+		const view: View = { ...tableView(), columns: [{ prop: 'title', hidden: false, wrap: false }, { prop: 'n', hidden: false, wrap: false }] };
+		expect(toCsv([row('a', { n: { number: 1234.5 } }, { title: 'A' })], view, money, words())).toBe('﻿Name,n\r\nA,1234.5');
+	});
+});
+
 describe('CellChanges', () => {
 	// Mutation: a cell another member changed since taken back over their value, or a stale step kept for redo.
 	it('takes back only the cells that still hold what this member wrote', () => {

@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { workspaceLinks } from '#lib/editor/model/export-links';
 import * as m from '#lib/paraglide/messages.js';
 import type { Database, Row } from '#lib/database/types';
-import { SHOWN_ROWS_MAX, databaseCsv, databaseHtml, databaseMarkdown, exportFields, rowHtml, rowMarkdown, shownHtml, shownMarkdown, shownTable } from './database';
-import { DATABASE, FIRST_VALUES, WORDS, row } from './test-database';
+import { ExportWorld, SHOWN_ROWS_MAX, databaseCsv, databaseHtml, databaseMarkdown, exportFields, rowHtml, rowMarkdown, shownHtml, shownMarkdown, shownTable } from './database';
+import type { RelatedRead } from './database';
+import { DATABASE, FIRST_VALUES, PROJECTS, PROJECT_ROWS, READ_WORDS, WORDS, WORK, WORK_ROWS, row } from './test-database';
 
 const ORIGIN = 'https://titus.test';
 const LINKS = workspaceLinks(ORIGIN, 'Picture');
@@ -184,3 +185,54 @@ describe('a database shown in a page (D-073)', () => {
 	});
 });
 
+
+describe('worked-out values written out (D-057, D-061)', () => {
+	/** Projects and Work as the export read them; Work deleted for good when `gone`. */
+	const read =
+		(gone = false) =>
+		(target: string): RelatedRead | undefined => {
+			if (target === 'WK') return gone ? 'gone' : { database: WORK, rows: WORK_ROWS };
+			if (target === 'PR') return { database: PROJECTS, rows: PROJECT_ROWS };
+			return undefined;
+		};
+
+	it('writes a formula, a rollup and a relation’s titles as the app shows them, a fault as an empty cell', () => {
+		// Catches: a formula or a rollup written empty (the database written as stored, nothing worked out); a relation's
+		// rows left untitled (the related database not read); a fault written in its words, or as a zero.
+		const worked = new ExportWorld(read(), READ_WORDS).work('PR', PROJECTS, PROJECT_ROWS);
+		expect(databaseMarkdown(worked.database, worked.rows, worked.words, LINKS).split('\n')).toEqual([
+			'| Project | Tasks | Total | Double | Broken |',
+			'| --- | --- | --- | --- | --- |',
+			`| [Alpha](${ORIGIN}/p/p1) | Draw, Build | 5 | 10 |  |`,
+			`| [Beta](${ORIGIN}/p/p2) | Build | 3 | 6 |  |`
+		]);
+		expect(databaseCsv(worked.database, worked.rows, worked.words)).toBe('﻿Project,Tasks,Total,Double,Broken\r\nAlpha,"Draw, Build",5,10,\r\nBeta,Build,3,6,');
+	});
+
+	it('writes the other side of a relation, in the table and in a row’s properties', () => {
+		// Catches: the other side written empty (not read back from the rows of the database holding the relation).
+		const world = new ExportWorld(read(), READ_WORDS);
+		const worked = world.work('WK', WORK, WORK_ROWS);
+		expect(databaseMarkdown(worked.database, worked.rows, worked.words, LINKS)).toContain(`| [Build](${ORIGIN}/p/w2) | 3 | Alpha, Beta |`);
+		const one = world.work('WK', WORK, WORK_ROWS.slice(0, 1));
+		expect(rowMarkdown(one.database, one.rows[0]!, one.words, LINKS)).toBe('Hours: 2\nProjects: Alpha');
+	});
+
+	it('a database shown in a page passes and sorts its rows by what is worked out', () => {
+		// Catches: the view's filter or sort on a formula dropped as fitting no stored type, so Beta (Double 6) is
+		// shown, or the rows stay in their own order.
+		const worked = new ExportWorld(read(), READ_WORDS).work('PR', PROJECTS, PROJECT_ROWS);
+		expect(shownTable(worked.database, worked.rows, undefined, worked.words)?.rows.map((one) => one.id)).toEqual(['p1']);
+		const [view] = PROJECTS.views;
+		const sorted: typeof PROJECTS = { ...PROJECTS, views: [{ ...view!, filter: null, sorts: [{ prop: 'double' }] }] };
+		const again = new ExportWorld(read(), READ_WORDS).work('PR', sorted, PROJECT_ROWS);
+		expect(shownTable(again.database, again.rows, undefined, again.words)?.rows.map((one) => one.id)).toEqual(['p2', 'p1']);
+	});
+
+	it('a related database deleted for good reads as nothing related', () => {
+		// Catches: a deleted database's rows kept as rows not yet read, or its rollup written as a sum of nothing.
+		const worked = new ExportWorld(read(true), READ_WORDS).work('PR', PROJECTS, PROJECT_ROWS);
+		expect(databaseMarkdown(worked.database, worked.rows, worked.words, LINKS).split('\n')[2]).toBe(`| [Alpha](${ORIGIN}/p/p1) |  |  |  |  |`);
+		expect(worked.rows[0]?.values.get('rel')).toBeUndefined();
+	});
+});
