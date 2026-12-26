@@ -345,3 +345,6 @@ removed in the commit that fixes them.
 - backend/crates/seed/src/database.rs: the demo's databases have no layout of their rows' pages; offidia's layouts (pinned, sections, hidden, at the side, full width) are left out of the seed and not counted among what it leaves (D-070).
 - frontend/src/lib/collab/RowHead.svelte: the groups kept under the title while the comments stand open at the page's right, in the panel beside a view and in print have no browser test; the side's width rule is pinned at 1200 and 800 px only.
 - frontend/src/lib/database/ui/RowLayoutDialog.svelte: a section's order cannot be changed (sections stand in the order made); offidia moves them up and down.
+- frontend/src/lib/database/group.ts (`levelKeys`): a row naming only related rows in the trash stands in the group of no value; moved into a group it gains that row and keeps the trashed ones, unseen, as a cell keeps them (D-055).
+- frontend/src/lib/database/ui/GroupSettings.svelte: the groups listed with their counts are those of the rows this member sees now (their search and own filter applied), as offidia lists the view's rows; a group no row of theirs holds is not offered for hiding.
+- frontend/src/lib/database/ui/DatabaseView.svelte: the words shown while a related database grouped by is read, or cannot be, have no browser test; `groupWait` is pinned by no node test either.

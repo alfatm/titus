@@ -22,12 +22,14 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
 	import { GROUPED_TYPES } from '../group';
+	import type { Group } from '../group';
 	import { CARD_SIZES, NO_COVER, TIMELINE_SCALES, TITLE, VIEW_KINDS, fieldMap } from '../types';
 	import type { CardSize, Database, TimelineScale, View } from '../types';
 	import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf } from '../sub-items';
 	import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, blockingProperty, depDates, depSettings } from '../dependencies';
 	import type { DepShift } from '../dependencies';
 	import ChartSettings from './chart/ChartSettings.svelte';
+	import GroupSettings from './GroupSettings.svelte';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -44,7 +46,8 @@
 		self,
 		onopenall,
 		ownViews,
-		onlayout
+		onlayout,
+		groups = []
 	}: {
 		database: Database;
 		view: View;
@@ -69,6 +72,8 @@
 		ownViews?: readonly View[];
 		/** *Layout of rows' pages* (D-070): the owner opens its dialog; absent, not offered. */
 		onlayout?: () => void;
+		/** Every group of the rows the member sees, hidden and empty ones too, with their counts (D-072). */
+		groups?: readonly Group[];
 	} = $props();
 
 	const id = $props.id();
@@ -357,8 +362,13 @@
 							</select>
 						</label>
 						{#if view.group !== undefined}
+							{@const groupField = fields.get(view.group)}
+							{#if groupField !== undefined && edit !== null}
+								<!-- how the groups are made (D-072) -->
+								<GroupSettings viewId={given.id} field={groupField} settings={view.grouping} {edit} {groups} />
+							{/if}
 							<label class="row">
-								<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} />
+								<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} data-hide-empty />
 								<span class="lb">{m.db_view_hide_empty()}</span>
 							</label>
 						{/if}

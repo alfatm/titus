@@ -21,7 +21,8 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { cardColumns, cardMetrics, cardPreview, galleryLines, keyAt, placeOf, readsPages, rowsOf, walk } from '../gallery';
 	import type { Card, GalleryLine, PagePreview, WalkKey } from '../gallery';
-	import { movedValue } from '../group';
+	import { levelOf } from '../group';
+	import { movedValue } from '../group-move';
 	import type { Group } from '../group';
 	import { TITLE, fieldOf } from '../types';
 	import type { Database, Field, ReadWords, Row, Value, View } from '../types';
@@ -117,7 +118,8 @@
 
 	const fields = $derived(rowFields(database, view, view.cover));
 	const titleField = $derived(fieldOf(database, TITLE) as Field);
-	const groupField = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
+	const groupLevel = $derived(levelOf(view, database, words));
+	const groupField = $derived(groupLevel?.field);
 	const metrics = $derived(cardMetrics(view.card));
 	const columns = $derived(cardColumns(width, view.card));
 	const cache: LineCache = new Map();
@@ -256,7 +258,7 @@
 		void tick().then(() => (said = text));
 	}
 
-	const moveScope = $derived<MoveScope>({ rows, groups, field: groupField, sorted });
+	const moveScope = $derived<MoveScope>({ rows, groups, level: groupLevel, sorted });
 	/** Cards are dragged: not in the trash, nor where a sort stands and nothing is grouped. */
 	const movable = $derived(!readonly && (groups.length > 0 || !sorted));
 	/** The row being dragged and its group, once the drag has begun. */
@@ -267,7 +269,7 @@
 
 	/** Whether `row` of group `from` may land in group `to`. */
 	function takes(row: Row, from: string | null, to: string): boolean {
-		return groupField !== undefined && (to === from || movedValue(groupField, row, from ?? '', to) !== undefined);
+		return groupLevel !== undefined && (to === from || movedValue(groupLevel, row, from ?? '', to) !== undefined);
 	}
 
 	/** Hand the owner what moving `row` from `from` to `to` at `index` writes; answers what came of it. */
@@ -321,13 +323,13 @@
 		const step = rowStep(moveScope, card.row, card.group, dir);
 		if (step === null) return;
 		const done = moveRow(card.row, card.group, step.to, step.index);
-		if (done === 'refused' && groupField !== undefined) say(refusal(groupField, 'row'));
+		if (done === 'refused' && groupLevel !== undefined) say(refusal(groupLevel, 'row'));
 		if (done !== 'moved') return;
 		pending = { row: card.row.id, group: step.to };
 		const group = step.to === null ? undefined : groups.find((g) => g.key === step.to);
 		if (group === undefined) say(m.db_row_moved_place({ n: (step.index ?? 0) + 1, count: rows.length }));
-		else if (step.to !== card.group) say(m.db_board_moved({ group: groupLabel(group, groupField, words) }));
-		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField, words) }));
+		else if (step.to !== card.group) say(m.db_board_moved({ group: groupLabel(group, groupField) }));
+		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField) }));
 	}
 
 	function openRowMenu(row: string, anchor: HTMLElement | { x: number; y: number }): void {
@@ -438,7 +440,7 @@
 					data-chunk={item.chunk}
 					data-key={item.key}
 					data-refuses={refuses ? '' : undefined}
-					title={refuses && groupField !== undefined ? refusal(groupField, 'row') : undefined}
+					title={refuses && groupLevel !== undefined ? refusal(groupLevel, 'row') : undefined}
 				>
 					{#if line.kind === 'cards'}
 						<div role="row" class="grid" aria-rowindex={item.index + 1} style:grid-template-columns={`repeat(${columns}, minmax(0, 1fr))`} style:gap={`${metrics.gap}px`}>
@@ -471,7 +473,7 @@
 										<button
 											type="button"
 											tabindex="-1"
-											aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField, words) })}
+											aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField) })}
 											onclick={() => add(group)}>+ {m.db_new()}</button
 										>
 									</div>

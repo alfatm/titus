@@ -1,7 +1,6 @@
 <!--
 	A group's heading (offidia's `groupHead`): the button that folds it, telling whether it is open, then what the group
-	stands for (an option's pill, ticked or not in words, a month, a member, or no value of the property) and how many
-	rows it holds. It spans the columns as one cell of the grid; Enter or Space on it folds, as the button does.
+	stands for (an option's pill, else its words, or no value of the property) and how many rows it holds. It spans the columns as one cell of the grid; Enter or Space on it folds, as the button does.
 -->
 <script lang="ts">
 	import { ChevronDown, ChevronRight } from '@lucide/svelte';
@@ -37,7 +36,7 @@
 
 	const group = $derived(line.group);
 	/** What the group stands for, in words: a screen reader's name of the fold button too. */
-	const label = $derived(groupLabel(group, field, words));
+	const label = $derived(groupLabel(group, field));
 	const count = $derived(new Intl.NumberFormat(words.locale).format(group.rows.length));
 </script>
 

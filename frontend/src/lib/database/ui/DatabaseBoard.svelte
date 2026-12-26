@@ -29,7 +29,8 @@
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import type { DatabaseEdit } from '../edit';
-	import { movedValue } from '../group';
+	import { levelOf } from '../group';
+	import { movedValue } from '../group-move';
 	import type { Group } from '../group';
 	import { TITLE, fieldOf } from '../types';
 	import type { Database, Field, Row, Value, View, Words } from '../types';
@@ -96,7 +97,8 @@
 		subOf = () => null
 	}: Props = $props();
 
-	const field = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
+	const level = $derived(levelOf(view, database, words));
+	const field = $derived(level?.field);
 	const titleField = $derived(fieldOf(database, TITLE) as Field);
 	const fields = $derived(cardFields(database, view));
 	/** The rows the board shows: where a card lands is told among them. */
@@ -130,7 +132,7 @@
 			const items = cards.map((r) => cardKey(group.key, r.id));
 			if (left > 0) items.push(moreKey(group.key));
 			if (!readonly) items.push(newKey(group.key));
-			return { group, name: groupLabel(group, f, words), cards, left, items };
+			return { group, name: groupLabel(group, f), cards, left, items };
 		});
 	});
 
@@ -189,7 +191,7 @@
 
 	/** Whether a card of column `from` can be dropped into column `to`. */
 	function takes(row: Row, from: string, to: string): boolean {
-		return field !== undefined && (from === to || movedValue(field, row, from, to) !== undefined);
+		return level !== undefined && (from === to || movedValue(level, row, from, to) !== undefined);
 	}
 
 	function say(text: string): void {
@@ -204,9 +206,9 @@
 	 * Answers whether anything was handed to the owner.
 	 */
 	function moveCard(row: Row, from: string, to: string, index: number): boolean {
-		const f = field;
+		const l = level;
 		const column = columns.find((c) => c.group.key === to);
-		if (f === undefined || column === undefined) return false;
+		if (l === undefined || column === undefined) return false;
 		const others = column.cards.filter((r) => r.id !== row.id);
 		if (from === to) {
 			if (sorted || column.cards.findIndex((r) => r.id === row.id) === index) return false;
@@ -215,10 +217,10 @@
 			onplace(row.id, after);
 			return true;
 		}
-		const value = movedValue(f, row, from, to);
+		const value = movedValue(l, row, from, to);
 		if (value === undefined) return false;
 		pinned.add(row.id);
-		onset([{ row: row.id, field: f, value }]);
+		onset([{ row: row.id, field: l.field, value }]);
 		if (!sorted) {
 			const after = placeAfter(allRows, row.id, others, Math.min(index, others.length));
 			if (after !== undefined) onplace(row.id, after);
@@ -320,7 +322,7 @@
 	/** Alt+arrow on a card: up and down within its column where no sort stands, left and right to the next one. */
 	function keyMove(row: Row, ci: number, key: string): void {
 		const column = columns[ci];
-		if (column === undefined || field === undefined) return;
+		if (column === undefined || level === undefined) return;
 		const from = column.group.key;
 		const at = column.cards.findIndex((r) => r.id === row.id);
 		if (key === 'ArrowUp' || key === 'ArrowDown') {
@@ -334,7 +336,7 @@
 		const next = columns[key === 'ArrowLeft' ? ci - 1 : ci + 1];
 		if (next === undefined) return;
 		if (!takes(row, from, next.group.key)) {
-			say(refusal(field, 'card'));
+			say(refusal(level, 'card'));
 			return;
 		}
 		if (!moveCard(row, from, next.group.key, Math.max(0, at))) return;
@@ -425,7 +427,7 @@
 				class="col"
 				data-col={key}
 				data-refuses={refuses ? '' : undefined}
-				title={refuses ? refusal(field, 'card') : undefined}
+				title={refuses && level !== undefined ? refusal(level, 'card') : undefined}
 				aria-label={m.db_board_column({ name: column.name, n: column.group.rows.length })}
 			>
 				<div class="ch">

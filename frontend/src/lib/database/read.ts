@@ -21,7 +21,7 @@ import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
-import { GROUPED_TYPES } from './group';
+import { GROUPED_TYPES, readGrouping } from './group';
 import { ROLES, SUB_MODES } from './sub-items';
 import type { Role, SubMode } from './sub-items';
 import { readPrefix, validPageId } from './values';
@@ -274,6 +274,9 @@ export function readDatabase(doc: Y.Doc): Database {
 			};
 			const group = groupOf(map.get('group'), kind, properties);
 			if (group !== undefined) view.group = group;
+			// how the groups are made (D-072): each setting its own key, read against the property by `levelOf`
+			const grouping = readGrouping(map.entries(), 'group');
+			if (grouping !== undefined) view.grouping = grouping;
 			const date = dateOf(map.get('date'), properties);
 			if (date !== undefined) view.date = date;
 			const cover = cardCoverOf(map.get('cover'), properties);

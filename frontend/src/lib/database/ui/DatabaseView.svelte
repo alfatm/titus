@@ -227,8 +227,9 @@
 	import type { CsvChoices, CsvPlan } from '../csv-merge';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
-	import { groupRows, presetValues } from '../group';
-	import type { Group } from '../group';
+	import { allGroups, groupRows, groupWait, levelOf } from '../group';
+	import type { Group, Level } from '../group';
+	import { presetValues } from '../group-move';
 	import { OwnView } from '../own-view.svelte';
 	import { RowPreviews } from '../previews.svelte';
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
@@ -527,6 +528,18 @@
 	// kind stays stored and groups nothing here.
 	const grouped = $derived(view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
+	// ---- How the view groups (D-072) ----
+	/** The level the view groups by, as it reads against the database. */
+	const groupLevel = $derived(grouped ? levelOf(view, database, words) : undefined);
+	/** Where the related database grouped by stands while it is not read: the view says so in place of its groups. */
+	const groupWaits = $derived(groupWait(groupLevel, database, words));
+	/** Every group of the rows this member sees, hidden and empty ones too, with their counts: the view's settings list
+	 * them. Worked out only while the settings are open. */
+	const groupsAll = $derived(groupLevel === undefined ? [] : allGroups(list, groupLevel, words, view.kind === 'board'));
+	/** What a row made in `group` is given by the view's levels. */
+	function groupPresets(group: Group | null): Array<{ level: Level; key: string }> {
+		return group === null || groupLevel === undefined ? [] : [{ level: groupLevel, key: group.key }];
+	}
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
 	function holdPlace(rowsNow: Row[], row: string | null, order: string[] | null): Row[] {
@@ -877,8 +890,7 @@
 	 * standing over the template's (D-060). Its id; null when none is made. */
 	function addRow(group: Group | null, first: boolean, day?: string, from: string | null = defaultTemplate, under?: { parent: string; after: string }): string | null {
 		if (readonly) return null;
-		const groupBy = view.group;
-		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const values = presetValues(shown.filter, groupPresets(group), database);
 		if (under !== undefined && parentField !== undefined) values.set(parentField.id, { rows: [under.parent] });
 		const dated = view.date === undefined ? undefined : fieldOf(database, view.date);
 		// a date worked out (a formula's) is nobody's to write: the row is made with nothing of it
@@ -898,8 +910,7 @@
 	 * was pasted. */
 	function addRows(group: Group | null, made: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>): void {
 		if (readonly || made.length === 0) return;
-		const groupBy = view.group;
-		const preset = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const preset = presetValues(shown.filter, groupPresets(group), database);
 		const after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		store.create(
 			after,
@@ -1817,6 +1828,18 @@
 			onopen={(row) => openRow(row, 'panel')}
 			ondeleted={deleted}
 		/>
+	{:else if groupWaits !== undefined}
+		<!-- the related database grouped by is not read: no group of *No …* stands for a moment in its place (D-072) -->
+		{#if groupWaits === 'reading'}
+			<div class="db-quiet" aria-busy="true" data-groups-reading>
+				<span class="sr">{m.db_related_reading()}</span>
+				<i></i><i></i><i></i>
+			</div>
+		{:else}
+			<p class="db-unread" data-groups-unread>
+				{groupWaits === 'trashed' ? m.db_related_trashed() : groupWaits === 'gone' ? m.db_related_gone() : m.db_related_refused()}
+			</p>
+		{/if}
 	{:else if view.kind === 'board'}
 		<DatabaseBoard
 			{database}
@@ -2072,6 +2095,7 @@
 		onopenall={nesting ? openAll : undefined}
 		{ownViews}
 		onlayout={() => (layoutOpen = true)}
+		groups={groupsAll}
 	/>
 {/if}
 
@@ -2284,6 +2308,12 @@
 		color: var(--fg);
 		font: inherit;
 		cursor: pointer;
+	}
+
+	.db-unread {
+		margin: 0;
+		padding: 14px 8px;
+		color: var(--muted);
 	}
 
 	/* offidia's quiet lines while the rows are on their way: faint bars where rows will stand, nothing to read. */

@@ -44,7 +44,8 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import type { DatabaseEdit } from '../edit';
-	import { movedValue } from '../group';
+	import { levelOf } from '../group';
+	import { movedValue } from '../group-move';
 	import type { Group } from '../group';
 	import { WIDTH_MAX, WIDTH_MIN, fieldOf, isComputed } from '../types';
 	import type { Database, Field, Option, Property, ReadWords, Row, Sort, Value, View } from '../types';
@@ -185,7 +186,8 @@
 	/** Properties may be added and columns resized: not in the trash, not on a locked database. */
 	const shaping = $derived(!readonly && edit !== null);
 	const anyCalc = $derived(columns.some((c) => c.calc !== undefined));
-	const groupField = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
+	const groupLevel = $derived(levelOf(view, database, words));
+	const groupField = $derived(groupLevel?.field);
 	const cache: LineCache = new Map();
 	const lines = $derived(
 		viewLines(rows, groups, folded, { add: !readonly, groupFoot: anyCalc, foot: anyCalc || shaping }, cache, sub?.lines)
@@ -874,7 +876,7 @@
 		void tick().then(() => (said = text));
 	}
 
-	const moveScope = $derived<MoveScope>({ rows, groups, field: groupField, sorted });
+	const moveScope = $derived<MoveScope>({ rows, groups, level: groupLevel, sorted });
 	/** Rows are dragged by their handle: not in the trash, nor where a sort stands and nothing is grouped. */
 	const rowsMove = $derived(!readonly && (groups.length > 0 || !sorted || sub !== null));
 	/** The row being dragged and its group, once the drag has begun. */
@@ -885,7 +887,7 @@
 
 	/** Whether `row` of group `from` may land in group `to`. */
 	function takes(row: Row, from: string | null, to: string): boolean {
-		return groupField !== undefined && (to === from || movedValue(groupField, row, from ?? '', to) !== undefined);
+		return groupLevel !== undefined && (to === from || movedValue(groupLevel, row, from ?? '', to) !== undefined);
 	}
 
 	/** Hand the owner what moving `row` from `from` to `to` at `index` writes, nested under `parent` (null: the top level;
@@ -956,13 +958,13 @@
 		const step = rowStep(moveScope, line.row, line.group, dir);
 		if (step === null) return;
 		const done = moveRow(line.row, line.group, step.to, step.index);
-		if (done === 'refused' && groupField !== undefined) say(refusal(groupField, 'row'));
+		if (done === 'refused' && groupLevel !== undefined) say(refusal(groupLevel, 'row'));
 		if (done !== 'moved') return;
 		pendingRow = { row: line.row.id, group: step.to, col };
 		const group = step.to === null ? undefined : groups.find((g) => g.key === step.to);
 		if (group === undefined) say(m.db_row_moved_place({ n: (step.index ?? 0) + 1, count: rows.length }));
-		else if (step.to !== line.group) say(m.db_board_moved({ group: groupLabel(group, groupField, words) }));
-		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField, words) }));
+		else if (step.to !== line.group) say(m.db_board_moved({ group: groupLabel(group, groupField) }));
+		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField) }));
 	}
 
 	/** Columns move by their header: not in the trash, not on a locked database. */
@@ -1426,7 +1428,7 @@
 						data-chunk={item.chunk}
 						data-key={item.key}
 						data-refuses={refuses || subRefuses ? '' : undefined}
-						title={refuses && groupField !== undefined ? refusal(groupField, 'row') : subRefuses ? m.db_sub_refused() : undefined}
+						title={refuses && groupLevel !== undefined ? refusal(groupLevel, 'row') : subRefuses ? m.db_sub_refused() : undefined}
 					>
 						{#if line.kind === 'row'}
 							<TableRow
@@ -1487,7 +1489,7 @@
 											type="button"
 											class="add"
 											tabindex="-1"
-											aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField, words) })}
+											aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField) })}
 											onclick={() => add(group)}>+ {m.db_new()}</button
 										>
 									{/if}

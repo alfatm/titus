@@ -3,19 +3,21 @@
 // keyboard writes: its new value in the group it lands in, its place among the rows.
 
 import * as m from '#lib/paraglide/messages.js';
-import { movedValue } from '../group';
-import type { Group } from '../group';
+import type { Group, Level } from '../group';
+import { movedValue } from '../group-move';
 import { byPosition } from '../sort';
 import { TITLE, fieldOf } from '../types';
 import type { Database, Field, Row, Value, View } from '../types';
 import { momentOf, rowValue } from '../values';
 import { fieldName } from './labels';
 
-/** Why no row can be dropped into a group of `field` (`movedValue` says nothing for it): a board's card or a row. */
-export function refusal(field: Field, what: 'card' | 'row'): string {
-	if (field.type === 'date') return what === 'card' ? m.db_board_drop_date() : m.db_row_drop_date();
+/** Why no row can be dropped into a group of `level` (`movedValue` says nothing for it): a board's card or a row. */
+export function refusal(level: Level, what: 'card' | 'row'): string {
+	const field = level.field;
 	if (field.type === 'created_at' || field.type === 'created_by' || field.type === 'edited_at' || field.type === 'edited_by')
 		return m.db_board_drop_own({ name: fieldName(field) });
+	if (field.computed !== true && level.by === 'alpha') return what === 'card' ? m.db_board_drop_letter() : m.db_row_drop_letter();
+	if (field.computed !== true && level.step !== undefined) return what === 'card' ? m.db_board_drop_range() : m.db_row_drop_range();
 	return what === 'card' ? m.db_board_drop_none() : m.db_row_drop_none();
 }
 
@@ -84,8 +86,8 @@ export interface MoveScope {
 	rows: readonly Row[];
 	/** `groupRows` of them; empty: not grouped. */
 	groups: readonly Group[];
-	/** The property grouped by. */
-	field: Field | undefined;
+	/** The level grouped by. */
+	level: Level | undefined;
 	/** A sort stands: no place is chosen. */
 	sorted: boolean;
 }
@@ -110,14 +112,14 @@ export function rowMove(scope: MoveScope, row: Row, from: string | null, to: str
 		return after === undefined ? null : { after };
 	}
 	const group = scope.groups.find((g) => g.key === to);
-	if (group === undefined || scope.field === undefined) return null;
+	if (group === undefined || scope.level === undefined) return null;
 	const others = group.rows.filter((r) => r.id !== row.id);
 	if (from === to) {
 		if (scope.sorted || index === null || group.rows.findIndex((r) => r.id === row.id) === index) return null;
 		const after = placeAfter(scope.rows, row.id, others, index);
 		return after === undefined ? null : { after };
 	}
-	const value = movedValue(scope.field, row, from ?? '', to);
+	const value = movedValue(scope.level, row, from ?? '', to);
 	if (value === undefined) return 'refused';
 	if (scope.sorted || index === null) return { value };
 	const after = placeAfter(scope.rows, row.id, others, Math.min(index, others.length));
