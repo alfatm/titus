@@ -123,6 +123,26 @@
 				return m.import_why_maybe_cut_short();
 			case 'not_made':
 				return m.import_why_not_made();
+			case 'rows_over':
+				return m.import_why_rows_over({ n: problem.count ?? 0 });
+			case 'column_over':
+				return m.import_why_column_over({ column: problem.column ?? '', n: problem.count ?? 0 });
+			case 'cells_unreadable':
+				return m.import_why_cells_unreadable({ column: problem.column ?? '', n: problem.count ?? 0 });
+			case 'cells_options':
+				return m.import_why_cells_options({ column: problem.column ?? '', n: problem.count ?? 0 });
+			case 'column_name_cut':
+				return m.import_why_column_name_cut({ column: problem.column ?? '' });
+			case 'cells_cut':
+				return m.import_why_cells_cut({ column: problem.column ?? '', n: problem.count ?? 0 });
+			case 'rows_refused':
+				return m.import_why_rows_refused({ code: problem.code ?? '', n: problem.count ?? 0 });
+			case 'rows_no_parent':
+				return m.import_why_rows_no_parent({ n: problem.count ?? 0 });
+			case 'rows_not_made':
+				return m.import_why_rows_not_made({ n: problem.count ?? 0 });
+			case 'values_refused':
+				return m.import_why_values_refused({ code: problem.code ?? '' });
 		}
 	}
 
