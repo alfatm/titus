@@ -43,7 +43,7 @@
 	import { templateOf } from '#lib/templates/templates';
 	import { rowTemplateIn } from '#lib/database/row-templates';
 	import { theme } from '#lib/theme/theme.svelte';
-	import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
+	import { menuState } from '#lib/ui/menu-state.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Breadcrumbs from './Breadcrumbs.svelte';
@@ -55,7 +55,7 @@
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
 	import { inboxPanel } from './inbox.svelte';
 	import { newPageFromKeys } from './new-page';
-	import { pageMenu } from './page-menu.svelte';
+	import { openPageMenu, pageMenu } from './page-menu.svelte';
 	import { pageLock } from './page-lock.svelte';
 	import { placeOutside } from './places.svelte';
 	import RowPanel from './RowPanel.svelte';
@@ -346,11 +346,11 @@
 	}
 
 	/** The topbar's ⋯: the open page's entries, built now, under the button. */
-	function openPageMenu(event: MouseEvent): void {
+	function onPageMore(event: MouseEvent): void {
 		const entries = pageMenu.entries;
 		const anchor = event.currentTarget;
 		if (entries === null || !(anchor instanceof HTMLElement)) return;
-		openMenu(anchor, entries());
+		openPageMenu(anchor, entries());
 	}
 </script>
 
@@ -406,7 +406,7 @@
 			{#if pageMenu.entries !== null}
 				<Button
 					class={!starred && pageLock.badge === null ? `ml-auto ${topbarButton}` : topbarButton}
-					onclick={openPageMenu}
+					onclick={onPageMore}
 					title={m.shell_page_more()}
 					aria-label={m.shell_page_more()}
 					aria-haspopup="menu"

@@ -30,6 +30,12 @@
 	transform-origin: var(--transform-origin);
 }
 
+/* The page's ⋯ (offidia's `.more-menu`, page-look.css): as tall as its rows on most screens, so none is hidden. */
+.menu.more-menu[data-slot='menu-content'] {
+	min-width: 270px;
+	max-height: min(86vh, 680px);
+}
+
 .menu .sec {
 	padding: 8px 14px 4px;
 	font-size: 12px;
