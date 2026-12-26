@@ -1144,6 +1144,39 @@ fn a_databases_automations_go_with_its_copy() -> erris::Result<()> {
     Ok(())
 }
 
+/// The sections of a database's rows' pages (D-070) go with its copy under their ids, which its properties name, a
+/// deleted one left behind.
+/// Mutation this catches: `sections` not copied (every property of the copy falling to the first group of its rows'
+/// pages); a deleted section carried.
+#[test]
+fn a_databases_sections_go_with_its_copy() -> erris::Result<()> {
+    let doc = Doc::new();
+    let sections = doc.get_or_insert_map("sections");
+    {
+        let mut txn = doc.transact_mut();
+        let live = sections.insert(&mut txn, "s1", MapPrelim::default());
+        live.insert(&mut txn, "name", "Money");
+        live.insert(&mut txn, "pos", "a0");
+        let gone = sections.insert(&mut txn, "s2", MapPrelim::default());
+        gone.insert(&mut txn, "deleted", true);
+    }
+    let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let blocks = own_ids(&state)?;
+    let remap = HashMap::from([(PAGE, Uuid::from_u128(0x9b9e))]);
+    let spec =
+        CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
+    let copied = copy_update(&state, &spec)?;
+    let update = be::some!(copied.update, "a database with sections copies to an update")?;
+    let copy = load(&update)?;
+    let txn = copy.transact();
+    let sections = be::some!(txn.get_map("sections"), "the copy holds the sections")?;
+    let keys: HashSet<String> = sections.keys(&txn).map(str::to_owned).collect();
+    be::eq!(keys, HashSet::from(["s1".to_owned()]), "the live section under its id, the deleted left")?;
+    let live = be::some!(map_at(&sections, &txn, "s1"), "the section")?;
+    be::eq!(live.get(&txn, "name"), Some(Out::Any(Any::from("Money"))), "its name")?;
+    Ok(())
+}
+
 /// A row copied alone, related to itself and to a page under it that goes with it: its copy names the row it was made
 /// from, as every other related row, and the copy of the page under it.
 /// Mutation this catches: the page copied re-pointed at its own copy, so that the copy is related to itself and no more

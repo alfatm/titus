@@ -481,6 +481,19 @@ describe('a button’s editor', () => {
 		expect(editor()).toBe(box);
 	});
 
+	it('leaves the page where it is scrolled when a step is written', async () => {
+		// Mutation: the view's tabs scrolled into sight again at each write of the database, which closes the picker open.
+		const t = tasks();
+		const step = t.buttons.addStep(t.act, { kind: 'open', target: { of: 'this' } }) as string;
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		await openEditor(v, t);
+		const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+		t.buttons.setStep(t.act, step, { kind: 'open', target: { of: 'page', page: PLAN } });
+		await expect.poll(() => editor()?.querySelector('[data-btn-page]')?.textContent).toContain('Plan');
+		const tabs = scrolled.mock.instances.filter((el) => (el as unknown as Element).getAttribute('role') === 'tab');
+		expect(tabs).toHaveLength(0);
+	});
+
 	it('moves a step dragged by its grip, and by ↑/↓ on the grip', async () => {
 		// Mutation: a drop not written (the order unchanged), written one place off, or the grip's arrows moving nothing.
 		const t = tasks();

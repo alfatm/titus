@@ -40,9 +40,12 @@
 		return list?.querySelector<HTMLElement>(`[data-view="${CSS.escape(viewId)}"]`) ?? null;
 	}
 
-	// The tab shown stays in sight when the tabs scroll sideways.
+	// The tab shown stays in sight when the tabs scroll sideways: brought there when another view is shown, never at a
+	// write of the database, whose scroll would close the menu or picker standing open. Derived, so that a view read
+	// again under the same id is no change.
+	const shownId = $derived(current);
 	$effect(() => {
-		const tab = tabOf(current);
+		const tab = tabOf(shownId);
 		tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 	});
 

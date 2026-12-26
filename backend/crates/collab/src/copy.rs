@@ -102,6 +102,8 @@ const VIEWS: &str = "views";
 const VALUES: &str = "values";
 /// A database's automations (D-069).
 const AUTOMATIONS: &str = "automations";
+/// The sections of its rows' pages (D-070), which its properties name.
+const SECTIONS: &str = "sections";
 
 /// What a copy needs to know of an original before any copy is built.
 #[derive(Debug)]
@@ -211,7 +213,7 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
     let copy_blocks = copy.get_or_insert_map(BLOCKS);
     // A database's and a row's roots, read only where the original holds them: a page without them gains none.
     let mut database_roots: Vec<(&str, MapRef, MapRef)> = Vec::new();
-    for name in [PROPS, VIEWS, VALUES, AUTOMATIONS] {
+    for name in [PROPS, VIEWS, VALUES, AUTOMATIONS, SECTIONS] {
         let held = original.transact().get_map(name);
         if let Some(source) = held {
             database_roots.push((name, source, copy.get_or_insert_map(name)));
@@ -277,7 +279,8 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             written = true;
         }
 
-        // 6. A database's properties, views and automations and a row's values, as they stand under their own ids.
+        // 6. A database's properties, views, automations and sections and a row's values, as they stand under their
+        // own ids.
         for (name, source, target) in &database_roots {
             let maps = *name != VALUES;
             let carried = copy_database_root(source, &read, target, &mut txn, name, maps, spec)?;
