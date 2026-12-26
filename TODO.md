@@ -293,6 +293,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte: a page under a row template (a sub-page) gets no ☆ and no hint, but no line saying it is part of a template either; only the template's own page says so.
 - frontend/src/lib/shell/RowPanel.svelte: the panel has no ⋯ of its own, so *Save as template* for a row open in the panel is reached from the row's ⋯ in the view.
 - frontend/src/lib/database/ui/DatabaseView.svelte: the list of row templates is read again only when the list opens or a default is named; a template made, renamed or trashed by someone else shows at the next opening.
-- frontend/src/lib/database/ui/DatabaseView.svelte: *Add rows*, a CSV's rows and *Duplicate* make rows without the default template; only *New*, *+ New* and a board's, list's or calendar's *+* use it.
 - frontend/src/lib/database/ui/row-templates.browser.test.ts: Edit, Duplicate and Move to trash (with Undo) in a template's ⋯ have no browser test; their calls are thin wrappers in `row-template-acts.ts`.
 - frontend/src/lib/shell/Breadcrumbs.svelte, Shell.svelte: the trail through the database and the missing ☆ on a row template have no test of their own.

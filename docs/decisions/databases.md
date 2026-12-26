@@ -6,8 +6,8 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055 to D-059): a database also shows inside another page, as a
-block made or linked from the slash menu.
+database. The second wave is being built (D-053, D-055 to D-060): a database also shows inside another page, as a
+block made or linked from the slash menu, and a row can start from one of its database's templates.
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -162,6 +162,10 @@ Where the database's page differs from offidia, as a member meets it:
 | 100 files a value | a drop or an upload past it is refused and said | a row's value is read by every view in every browser (D-052) |
 | Text pasted into files | `http(s)` addresses, each a link named by its path; anything else is unreadable and said | an address is the only text that names a file |
 | Files in a filter, a sort, a calculation | *contains* and *does not contain* over the names, empty or not; sorted by the first name; the counts; never grouped by | a name is what a member reads in the cell |
+| A row template | a page template that names its database, outside the rows (D-060); offidia keeps it as a marked row among them | no reader of rows has to skip it |
+| A template moved to the trash | from its ⋯, with *Undo*, restored from the trash; offidia deletes it and the pages under it for good | a template is a page, and a page is trashed, never deleted at a press |
+| A row made from a template | shown at once, the view's values over the template's; refused when the template is gone meanwhile, with *Try again* and *Empty row* | it is a copy made on the server, which can refuse it; offidia, with one document, cannot be refused |
+| *Save as template* | in a row's ⋯ and its page's: a copy of the row with the pages under it becomes a template of its database; offidia's row saves only as a page template | a row's values mean nothing outside its database |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -399,3 +403,56 @@ elsewhere by their address. The bytes stay where uploads stay; the value names t
   not a value a filter or a sort can read.
 - Files in a table of their own on the server: a second store beside the document to keep in step through undo,
   versions, copies and offline edits (D-052 keeps all of a row in its document for this).
+
+## D-060. A row template is a page template that names its database (2026-12-26)
+
+**Problem:** a team makes the same kind of row again and again (a bug with its steps to reproduce, a meeting with its
+agenda) and wants each to start with its values and its text filled in. offidia keeps a database's templates as
+marked rows among its rows, in its one document. In Titus every row is a page of its own (D-052), and a page template
+already is a page outside the tree (D-050).
+
+**Decision:** a row template is a page template that names the database it is for. It is no row: it stands at no
+parent, has no number, and is in no view, no search, no export of the rows and no calculation. Everything a page has
+(the editor, co-editing, history, comments, the trash) it has.
+
+| What | The contract |
+|---|---|
+| Its values | in its own document, under the database's property ids, as a row's; its page shows the properties under its title, edited the same way, save the other side of a relation (D-055) and the *ID*, which a template does not hold |
+| The list | ▾ beside the bar's *New*: each template with its icon, its title and *Default*, a ⋯ of its own; *Empty row*; *New template*; with none, a sentence saying what a template is. Read again each time it opens |
+| The default | one of them or none, everyone's, kept in the database's document; one that names no standing template of this database is none; set and cleared from a template's ⋯, one step of the view's Ctrl+Z |
+| From the default | *New*, a table's *+ New*, a board's, a list's and a calendar's *+*, without asking |
+| Not from the default | a paste (its rows past the last too), a CSV, a duplicate, the rows a new database starts with, *Create «title»* in a relation's picker, a row made through the API's `createRows` |
+| Made | *New template*: empty, opened beside the database, its title to type. *Save as template* in a row's ⋯ and its page's ⋯: a copy of the row with the pages under it, titled as the row; the toast's *Edit* opens it |
+| Used | the row has the template's icon, text, pages under it and values; **not** its title: the row starts untitled. The values the view gives (a filter's, a group's, a calendar's day) stand over the template's. The row shows at once, as an empty one does |
+| Used, on the server | one transaction: the copy of the template with the pages under it (D-030's limits, links re-pointed, unlocked), placed as a row with its number (D-058), the view's values and the empty title in its first edit, made by the caller; a caller-drawn id, so a call sent again makes one row |
+| Its template gone meanwhile | the row's line says so, with *Try again* and *Empty row*; the row is made empty only when asked |
+| A relation in a template | the row is related to the same rows |
+| A template's ⋯ | *Edit* (opened beside the database), *Duplicate*, *Set as default* or *Not the default*, *Move to trash* with *Undo* |
+| A template's page | above its title: *A template of «database»…*, the name a link; the breadcrumbs lead through the database; no ☆, no *Save as template*, no blank-page hint |
+| An empty row's page | the blank-page hint (D-050) offers this database's templates, not the page templates; a pick fills the text and the values the row has not; with none, no hint |
+| The trash | a template restored comes back a template of its database; the trash says *Template* |
+| The database trashed, purged, copied | its templates are not listed while it is in the trash; purged with it; copied with it, counted in the copy's limits, the default naming the copy's own |
+| Moved under a page | an ordinary page there; under its own database, a row |
+| *Page templates* (D-050) | its dialog, the blank page's hint on a page that is no row, and its list leave row templates out |
+| The database's lock (D-039) | no template made, no default changed; using one works, as adding a row does |
+| Export | a database's export, and a page's with its sub-pages, leaves them out: they stand under no page |
+
+**Why:**
+- A page template already is everything a row template needs: an editor for the text, live co-editing, history,
+  comments, the trash, and a copy (D-030) that makes the row whole or not at all.
+- `template_of` names the database instead of the template standing under it, so no reader of a database's rows
+  (views, counts, calculations, numbers, the CSV, relations, the export) has to know of templates; they are not there.
+- The default is the team's, kept beside the views in the database's document, so a member's change reaches everyone
+  at once and Ctrl+Z takes it back as it takes back a view's change.
+- A row made from a template shows at once and waits for the server as any new row does, so a template costs no wait
+  before typing; its title is left empty because a template's title is its name, not the row's.
+- The cost: a template is found only through the list, its page and the trash; the list is not told when another
+  member makes, renames or trashes a template, and shows it at its next opening; a row from a template is a copy on the
+  server, slower to land than an empty row; a template saved from a row does not follow the row.
+
+**Rejected:**
+- offidia's marked row among the rows: every reader of rows would have to skip it, and one that forgot would count,
+  number, export or relate a template as a row.
+- The values and the blocks kept in the database's document: a second editor and a second history for what a page
+  already is, and a database's document, read by every view in every browser, growing with each template.
+- A template as a child page of the database: it would stand among the rows wherever rows are read by their parent.
