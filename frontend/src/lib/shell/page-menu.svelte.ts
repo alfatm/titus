@@ -13,8 +13,10 @@ interface Offer {
 }
 
 class PageMenu {
-	/** The standing offers, in the order they were made; replaced whole on each change, never mutated. */
-	private offers: Offer[] = $state.raw([]);
+	/** The standing offers, in the order they were made; replaced whole on each change, never mutated. Plain, not a
+	 * state: a page opened offers while it is drawn, and the page it replaces takes its offers back before that drawing
+	 * is through, when a state still reads as it stood before it and the new page's offers would go with the old's. */
+	private offers: Offer[] = [];
 
 	/** What the topbar reads: null while no page offers, else a builder of every offer's entries, by rank. */
 	entries: (() => MenuEntry[]) | null = $state.raw(null);
