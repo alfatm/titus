@@ -1,7 +1,9 @@
 // What a database's readers see, worked out in one order wherever it is shown: the relations first (each other side
 // read backwards, the related rows a member does not see left out, D-055), then the rollups over them (D-061), then the
 // formulas, which may read both (D-057). A view and a row's page each keep one of these and give it what they hold;
-// neither spells the order. Between two calls what did not change is kept: a cell typed works out its one row.
+// neither spells the order. A rollup works out what it reads of a related database through one too, so a database
+// further away is worked out in the same order (D-061). Between two calls what did not change is kept: a cell typed
+// works out its one row.
 
 import { seenAs, withResults } from './formula/columns';
 import type { FormulaColumn, ResultColumn } from './formula/columns';
@@ -29,6 +31,8 @@ export interface WorkAsk<W extends Words> {
 	words: (faults: ReadonlyMap<string, MirrorFault>) => W;
 	/** The moment formulas read as now, when one reads the clock; absent, the words' own. */
 	now?: Date;
+	/** Where this database stands among those a rollup reads (`Reach`); absent: it is the one shown. */
+	reach?: { depth: number; chain: readonly string[] };
 }
 
 /** What a database's readers see. */
@@ -73,7 +77,8 @@ export class DatabaseWork<W extends Words> {
 			this.#words = words;
 		}
 		const read = this.timed(words, ask.now);
-		const rollups = this.#rollups.work(ask.database, related.rows, ask.source, read);
+		const reach = { id: ask.id, depth: ask.reach?.depth ?? 0, chain: ask.reach?.chain ?? [] };
+		const rollups = this.#rollups.work(ask.database, related.rows, ask.source, read, reach);
 		const rolled = this.rolled(ask.database, rollups.columns);
 		const formulas = this.#formulas.work(rolled, rollups.rows, read);
 		const seen = this.seen(ask.database, rollups.columns, formulas.columns);

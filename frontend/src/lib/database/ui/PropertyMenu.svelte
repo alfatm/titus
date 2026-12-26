@@ -284,16 +284,20 @@
 	const relationsHere = $derived(database.properties.filter((p) => p.type === 'relation'));
 	/** The relation the rollup reads, while it stands. */
 	const rollupRelation = $derived(relationsHere.find((p) => p.id === field?.relation));
-	/** What the rollup may read of the related database; undefined while it is not here. */
+	/** What is known of a related database's properties, here or further away. */
+	const databaseOf = (target: string): Database | undefined => relations?.database(target);
+	/** What the rollup may read of the related database, each field as its readers see it; undefined while it is not here. */
 	const rollupRead = $derived.by(() => {
 		const target = rollupRelation?.target;
-		const held = target === undefined ? undefined : relations?.database(target);
-		return held === undefined ? undefined : relatedFields(held, words);
+		return target === undefined ? undefined : relatedFields(target, databaseOf, words);
 	});
-	/** The related fields offered: the title and every property a rollup can read there. */
-	const rollupOffered = $derived(rollupRead === undefined ? [] : [...rollupRead.fields.values()].filter((f) => !rollupRead.relational.has(f.id)));
+	/** The related fields offered: the title and every property a rollup can read there (D-061), but the rollup itself
+	 * over a relation of its database to itself, which would come back to itself at once. */
+	const rollupOffered = $derived(
+		rollupRead === undefined ? [] : [...rollupRead.values()].filter((f) => f.id !== given.id || rollupRelation?.target !== relations?.self)
+	);
 	/** The related property the rollup reads, while it stands. */
-	const rollupOf = $derived(field?.of === undefined ? undefined : rollupRead?.fields.get(field.of));
+	const rollupOf = $derived(field?.of === undefined ? undefined : rollupRead?.get(field.of));
 	const rollupCalc = $derived<RollupCalc>(field?.rollup ?? 'show');
 	/** What it may work out over that property; what it holds kept among them though it no longer fits. */
 	const rollupCalcsShown = $derived.by(() => {
@@ -307,11 +311,10 @@
 		const f = field;
 		const target = relationsHere.find((p) => p.id === relation)?.target;
 		if (f === undefined || edit === null || target === undefined) return;
-		const held = relations?.database(target);
-		const read = held === undefined ? undefined : relatedFields(held, words);
-		const keep = f.of !== undefined && read !== undefined && read.fields.has(f.of) && !read.relational.has(f.of);
+		const read = relatedFields(target, databaseOf, words);
+		const keep = f.of !== undefined && read !== undefined && read.has(f.of);
 		const of = keep && f.of !== undefined ? f.of : TITLE;
-		const next = read?.fields.get(of);
+		const next = read?.get(of);
 		const fits = next !== undefined && rollupCalcs(next).includes(rollupCalc);
 		edit.setRollup(f.id, fits ? { relation, of } : { relation, of, rollup: 'show' });
 	}
@@ -319,7 +322,7 @@
 	/** Read the related property `of`; a calculation that does not fit its type gives way to *Show original*. */
 	function setRollupOf(of: string): void {
 		const f = field;
-		const next = rollupRead?.fields.get(of);
+		const next = rollupRead?.get(of);
 		if (f === undefined || edit === null || next === undefined) return;
 		edit.setRollup(f.id, rollupCalcs(next).includes(rollupCalc) ? { of } : { of, rollup: 'show' });
 	}
@@ -588,9 +591,6 @@
 					data-rollup-of
 				>
 					{#if rollupOf === undefined}<option value="">{rollupRead === undefined ? '…' : m.db_rollup_pick()}</option>{/if}
-					{#if rollupOf !== undefined && rollupRead?.relational.has(rollupOf.id) === true}
-						<option value={rollupOf.id}>{fieldName(rollupOf)}</option>
-					{/if}
 					{#each rollupOffered as p (p.id)}
 						<option value={p.id}>{fieldName(p)}</option>
 					{/each}

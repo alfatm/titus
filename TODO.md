@@ -296,8 +296,11 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseGallery.svelte: a card takes no drop of files, as a board's card; and the wiring of the previews into `DatabaseView` has no browser test of its own (the store and the gallery are tested apart).
 - frontend/src/lib/collab/RowHead.svelte: the row's page works its values out (`DatabaseWork`, the clock) with no browser test of its own; the row's properties are tested over the same chain run by the test.
 - frontend/src/lib/database/ui/RowProperties.svelte: a locked database's rollup, as its formula, shows no menu on a row's page, so its choices are not shown there read only; the table's header shows them.
-- frontend/src/lib/database/rollup.ts (`Related.index`): a rollup over a formula of the related database that reads `now()` or `today()` is not worked out again as the clock moves: the clock follows this database's own formulas only.
-- frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of a related database's rows, even one no rollup reads, so every row's rollups are worked out again then.
+- frontend/src/lib/database/rollup.ts (`Related`): a rollup over a formula of the related database that reads `now()` or `today()` is not worked out again as the clock moves: the clock follows this database's own formulas only.
+- frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of the rows of any database a rollup reads, even a change no rollup reads, so every row's rollups are worked out again then.
+- frontend/src/lib/database/rollup.ts (`Related`): each rollup works out what it reads of its related database on its own, so two rollups over one database work its rows out twice a pass.
+- frontend/src/lib/database/rollup.ts (`Related.fault`): an other side further away whose relation is deleted reads as nothing related, not as *unlinked*: only the shown database's other sides are told apart so.
+- frontend/src/lib/database/related.svelte.ts (`followAgain`): a database further away that no rollup reads any more after a related database's properties changed is left only when the page follows its own properties again.
 - frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
 - frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.
 - backend/crates/seed/src/database.rs: the demo's databases have no sub-items; offidia's tasks could stand as a tree once the seed writes a relation to itself with the role of parent (D-064).
