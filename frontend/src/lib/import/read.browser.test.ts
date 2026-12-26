@@ -326,6 +326,19 @@ describe('readImport', () => {
 		}
 	});
 
+	it('makes one database of a CSV and the page beside it that repeats it, and two pages when that page says more', async () => {
+		// Mutation caught: any page beside a table taken for its copy (its text lost), or the copy made a second page.
+		const csv = 'Name,Kind\nPen,tool\nCup,ware\n';
+		const table = '| Name | Kind |\n| --- | --- |\n| Pen | tool |\n| Cup | ware |\n';
+		const copy = await readImport(folder({ 'Things.csv': csv, 'Things.md': `# Things & co\n\n${table}` }));
+		expect(copy.pages.map((page) => [page.key, page.title, page.database?.rows.length])).toEqual([['Things', 'Things & co', 2]]);
+		expect(copy.skipped).toEqual([]);
+		for (const more of [`# Things\n\n${table}\nA word of its own.\n`, `# Things\n\n${table}| Jug | ware |\n`]) {
+			const both = await readImport(folder({ 'Things.csv': csv, 'Things.md': more }));
+			expect(both.pages.map((page) => page.key).sort()).toEqual(['Things', 'Things.md']);
+		}
+	});
+
 	it('reads a table as a database: types guessed, the titles from the column named so, a header alone, an empty file', async () => {
 		// catches: a column's type not guessed (every value a text); the first column taken for the titles when another is
 		// named so; a header alone read as no database; an empty file read as a database with no properties

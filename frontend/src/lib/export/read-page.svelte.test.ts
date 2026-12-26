@@ -58,7 +58,7 @@ describe('a page as an export reads it', () => {
 		const get = vi.fn(async () => stored(pageDoc('Stored', 'old'), 3));
 		const model = new PageModel(pageDoc('Live', 'typed just now'));
 		const read = await readPage(ID, undefined, deps({ list, get }, { id: ID, model }));
-		expect(read).toEqual({ id: ID, title: 'Live', blocks: model.blocks(), look: {}, tags: [] });
+		expect(read).toMatchObject({ id: ID, title: 'Live', blocks: model.blocks(), look: {}, tags: [] });
 		expect(read.blocks[0]?.html).toBe('typed just now');
 		expect(list).not.toHaveBeenCalled();
 		expect(get).not.toHaveBeenCalled();
@@ -111,6 +111,26 @@ describe('a page as an export reads it', () => {
 		const read = await readPage(ID, undefined, deps({ list: async () => versions(), get }));
 		expect(read).toEqual({ id: ID, title: '', blocks: [] });
 		expect(get).not.toHaveBeenCalled();
+	});
+
+	it("carries a database's properties and a row's values, the open page's and a stored one's alike", async () => {
+		// Catches: the properties or the values not read off the document (a database exported with its title alone, a
+		// row with no properties); read from the live page only, or from the stored one only.
+		const doc = pageDoc('Tasks', '');
+		doc.transact(() => {
+			const prop = new Y.Map<unknown>();
+			prop.set('name', 'Due');
+			prop.set('type', 'date');
+			prop.set('pos', 'a0');
+			doc.getMap('props').set('due', prop);
+			doc.getMap('values').set('due', { date: '2026-12-25' });
+		});
+		const live = await readPage(ID, undefined, deps({ list: vi.fn(), get: vi.fn() }, { id: ID, model: new PageModel(doc) }));
+		const read = await readPage(ID, undefined, deps({ list: async () => versions(2), get: async () => stored(doc, 2) }));
+		for (const one of [live, read]) {
+			expect(one.database?.properties.map((p) => [p.id, p.name, p.type])).toEqual([['due', 'Due', 'date']]);
+			expect([...(one.values ?? new Map())]).toEqual([['due', { date: '2026-12-25' }]]);
+		}
 	});
 
 	it('a failed read throws', async () => {

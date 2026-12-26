@@ -11,7 +11,7 @@ import { parseCsv } from './csv';
 import { decodeText } from './decode';
 import { fitBlocks, fitTags, fitTitle, TITLE_MAX_CHARS } from './fit';
 import { readHtml } from './html';
-import { extOf } from './links';
+import { extOf, stemOf } from './links';
 import { readMarkdown } from './markdown';
 import type { PageRead } from './markdown';
 import { relink } from './relink';
@@ -91,6 +91,28 @@ interface TableRead {
 	database: ImportDatabase;
 	/** A row's page by the row's index among the file's rows. */
 	pages: Map<number, string>;
+}
+
+/** A value as a property line writes it: its line breaks as spaces. */
+function oneLine(text: string): string {
+	return text.replace(/\s+/g, ' ').trim();
+}
+
+/** The text of a cell's inline HTML. */
+function cellText(html: string): string {
+	return (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').trim();
+}
+
+/** Whether a page read beside the table `table`, under its name, is that table written out as a page, as an export of a
+ * database writes one (D-037): one table of as many rows, under the same names, and nothing else. */
+function repeats(read: PageRead, table: readonly string[][]): boolean {
+	const [only] = read.blocks;
+	if (read.blocks.length !== 1 || read.tags.length > 0 || only?.type !== 'table' || only.table === undefined) return false;
+	const [head] = only.table.rows;
+	const names = table[0] ?? [];
+	if (head === undefined || only.table.rows.length !== table.length || head.cells.length !== names.length) return false;
+	// a property with no name is written there under its type's word
+	return names.every((name, i) => name.trim() === '' || name.trim() === cellText(head.cells[i]?.html ?? ''));
 }
 
 /** What `databasesOf` answers. */
@@ -194,7 +216,7 @@ function databasesOf(
 /**
  * The pages the files make (see `buildTree` for which, and under which), read in the member's browser: Markdown and
  * text by `readMarkdown`, HTML by `readHtml`, a CSV or TSV with at least its line of names as a database
- * (`databasesOf`); a folder's page, the page of a file that could not be read and of an empty table stand empty. A row's
+ * (`databasesOf`), the page beside it that only repeats it (`repeats`) giving it its title and icon; a folder's page, the page of a file that could not be read and of an empty table stand empty. A row's
  * page keeps the property lines that repeat its row only where the row's cell says otherwise, and a page under a table
  * that is no row of it keeps them all. Then the links and files each page names inside the import are read (`relink`),
  * and each page held to what one made with its content takes (`fitTitle`, `fitTags`, `fitBlocks`). `on` is told after
@@ -227,6 +249,18 @@ export async function readImport(
 		on?.(++done, reading.length);
 	}
 	signal?.throwIfAborted();
+	// a table's own page beside it says nothing more than its title, as it was before a file's name took it, and its icon
+	const repeated: string[] = [];
+	for (const node of [...tree.nodes.values()]) {
+		const key = node.path === null || node.path !== node.key ? null : stemOf(node.path);
+		const table = key === null ? undefined : tables.get(key);
+		const read = reads.get(node.key);
+		if (key === null || table === undefined || read === undefined || !repeats(read, table)) continue;
+		reads.set(key, { ...read, blocks: [], props: [] });
+		reads.delete(node.key);
+		tree.nodes.delete(node.key);
+		repeated.push(node.key);
+	}
 	const titleOf = (n: TreeNode): string => reads.get(n.key)?.title ?? n.title;
 	const { databases, cells, out } = databasesOf(tables, tree, reads, titleOf, skipped);
 	const shown = new Map<string, ImportFile>();
@@ -235,7 +269,7 @@ export async function readImport(
 		const node = tree.nodes.get(key);
 		if (node === undefined || out.has(key)) continue;
 		const row = cells.get(key);
-		const kept = read.props.filter((line) => row?.get(line.name) !== line.value).flatMap((line) => line.blocks);
+		const kept = read.props.filter((line) => row === undefined || oneLine(row.get(line.name) ?? '') !== oneLine(line.value)).flatMap((line) => line.blocks);
 		blocksOf.set(key, relink([...kept, ...read.blocks], tree, node, shown, skipped));
 	}
 	const titles = new Map<string, string>();
@@ -253,7 +287,7 @@ export async function readImport(
 		if (database !== undefined) page.database = database;
 		pages.push(page);
 	}
-	const used = new Set<string>([...shown.keys(), ...skipped.map((s) => s.path)]);
+	const used = new Set<string>([...shown.keys(), ...skipped.map((s) => s.path), ...repeated]);
 	for (const node of tree.nodes.values()) if (node.path !== null) used.add(node.path);
 	for (const path of tree.files.keys()) if (!used.has(path)) skipped.push({ path, why: 'type' });
 	const said = new Set<string>();

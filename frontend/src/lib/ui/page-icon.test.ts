@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { iconNames, searchIcons } from './icon-index';
 import { EMOJI_DATA } from './emoji-data';
-import { drawableIcon, iconValue, loadIcon, parseIcon } from './page-icon';
+import { drawableIcon, iconText, iconValue, loadIcon, parseIcon } from './page-icon';
 
 describe('page icon values', () => {
 	it('parses icon spellings with a known colour', () => {
@@ -21,6 +21,12 @@ describe('page icon values', () => {
 		for (const [emoji] of EMOJI_DATA) expect(drawableIcon(emoji), emoji).toBe(emoji);
 		for (const one of ['🇫🇷', '1️⃣', '👍🏽', '👩‍💻', '🏳️‍🌈', 'icon:rocket:red']) expect(drawableIcon(one)).toBe(one);
 		for (const junk of ['\u0001\u0002', 'hello', '12', '#', '🔥 hot', '', null, undefined]) expect(drawableIcon(junk)).toBeNull();
+	});
+
+	it('reads as text only where it is an emoji', () => {
+		// Mutation: a named icon's spelling (`icon:rocket:red`) written into an exported text.
+		expect(iconText('🙂')).toBe('🙂');
+		for (const one of ['icon:rocket:red', 'hello', '', null, undefined]) expect(iconText(one)).toBe('');
 	});
 
 	it('round trips values within the document limit', () => {

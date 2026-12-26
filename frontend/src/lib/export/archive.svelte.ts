@@ -3,10 +3,15 @@
 // offidia's (`place`, `relPath`), compared as Windows and macOS compare them, and cut to what their file systems hold.
 
 import { api } from '#lib/api';
-import type { Page } from '#lib/api/generated';
+import { RpcError } from '#lib/api/generated';
+import type { Page, PagesUnder } from '#lib/api/generated';
+import { rowOf } from '#lib/database/rows-api';
+import type { Database, Row } from '#lib/database/types';
+import { wordsOf } from '#lib/database/ui/labels';
 import { crumbsOf, trailOf } from '#lib/editor/breadcrumb';
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { anchoredLinks, anchorIds, workspaceLinks } from '#lib/editor/model/export-links';
+import type { PageExtra } from '#lib/editor/model/html';
 import { linkedBlocks, pageToHtml } from '#lib/editor/model/html';
 import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
 import { typeExt, unnamedStem } from '#lib/editor/media/files';
@@ -19,6 +24,8 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { TreePage } from '#lib/shell/page-tree';
 import { subtreeIds, treeRows } from '#lib/shell/page-tree';
+import { iconText } from '#lib/ui/page-icon';
+import { NO_DATABASE, databaseCsv, databaseHtml, databaseMarkdown, rowHtml, rowMarkdown } from './database';
 import { download } from './download';
 import type { ExportFormat } from './export-dialog.svelte';
 import { PrintFailed, endPrint, printDocument, printHtml } from './print';
@@ -61,16 +68,18 @@ function fit(base: string, tail: string): string {
 }
 
 /**
- * The first of `base`, `base (2)`, `base (3)` … free in `folder`, taken: its name with `.ext`, and for a page its
- * name alone too, the folder its sub-pages and files go in. Each try names a different entry, so one of the first
- * `taken.size + 1` is free.
+ * The first of `base`, `base (2)`, `base (3)` … free in `folder`, taken: its name with each of `exts` (`''`: none),
+ * and for a page its name alone too, the folder its sub-pages and files go in. Each try names a different entry, so
+ * one of the first `taken.size + 1` is free.
  */
-function claim(taken: Set<string>, folder: string, base: string, ext: string, folderToo: boolean): string {
-	const dot = ext === '' ? '' : '.' + ext;
+function claim(taken: Set<string>, folder: string, base: string, exts: readonly string[], folderToo: boolean): string {
+	const dots = exts.map((ext) => (ext === '' ? '' : '.' + ext));
+	const longest = dots.reduce((a, b) => (encoder.encode(b).length > encoder.encode(a).length ? b : a), '');
 	for (let n = 1; n <= taken.size + 1; n++) {
 		const number = n === 1 ? '' : ` (${n})`;
-		const stem = fit(base, number + dot) + number;
-		const keys = (folderToo ? [stem, stem + dot] : [stem + dot]).map((key) => fold(folder + key));
+		const stem = fit(base, number + longest) + number;
+		const names = dots.map((dot) => stem + dot);
+		const keys = (folderToo ? [stem, ...names] : names).map((key) => fold(folder + key));
 		if (keys.some((key) => taken.has(key))) continue;
 		for (const key of keys) taken.add(key);
 		return stem;
@@ -87,15 +96,19 @@ export interface Placed {
 	path: string;
 	/** `A/B/`: where its sub-pages and files go. */
 	folder: string;
+	/** `A/B.csv`, beside a database's file: its rows as a CSV (D-037). */
+	csv?: string;
 }
 
-/** Where each page of the export goes; empty when the root does not stand in the tree. */
+/** Where each page of the export goes; empty when the root is not among `pages`. A page of `databases` takes the name
+ * of its CSV too. */
 export function placePages(
 	pages: readonly TreePage[],
 	rootId: string,
 	subpages: boolean,
 	ext: 'md' | 'html',
-	untitled: string
+	untitled: string,
+	databases: ReadonlySet<string> = new Set()
 ): Placed[] {
 	const list = [...pages];
 	const rows = treeRows(list, new Set(list.map((page) => page.id)));
@@ -109,9 +122,12 @@ export function placePages(
 		if (!held.has(page.id)) continue;
 		// Depth first, so a parent is placed before its children; the root's parent is outside the export.
 		const dir = page.id === rootId ? '' : (folderOf.get(page.parentId ?? '') ?? '');
-		const stem = claim(taken, dir, exportName(page.title, untitled), ext, true);
+		const database = databases.has(page.id);
+		const stem = claim(taken, dir, exportName(page.title, untitled), database ? [ext, 'csv'] : [ext], true);
 		folderOf.set(page.id, dir + stem + '/');
-		placed.push({ id: page.id, path: dir + stem + '.' + ext, folder: dir + stem + '/' });
+		const one: Placed = { id: page.id, path: dir + stem + '.' + ext, folder: dir + stem + '/' };
+		if (database) one.csv = dir + stem + '.csv';
+		placed.push(one);
 	}
 	return placed;
 }
@@ -196,19 +212,21 @@ export function fileName(src: string, name: string, type: string, folder: string
 	const stem = exportName(named === null ? name : (named[1] ?? ''), '');
 	if (stem !== '') {
 		const ext = named === null ? (typeExt(type) ?? '') : (named[2] ?? '');
-		const base = claim(taken, folder, stem, ext, false);
+		const base = claim(taken, folder, stem, [ext], false);
 		return ext === '' ? base : base + '.' + ext;
 	}
 	const ext = typeExt(type) ?? 'bin';
-	return claim(taken, folder, unnamedStem(src), ext, false) + '.' + ext;
+	return claim(taken, folder, unnamedStem(src), [ext], false) + '.' + ext;
 }
 
-/** Every name the placed pages took: each page's file and its folder, folded as `placePages` compares them. */
+/** Every name the placed pages took: each page's file, its folder and a database's CSV, folded as `placePages`
+ * compares them. */
 export function takenBy(placed: readonly Placed[]): Set<string> {
 	const taken = new Set<string>();
 	for (const one of placed) {
 		taken.add(fold(one.path));
 		taken.add(fold(one.folder.slice(0, -1)));
+		if (one.csv !== undefined) taken.add(fold(one.csv));
 	}
 	return taken;
 }
@@ -253,7 +271,8 @@ export type ExportStep = 'read' | 'draw';
 export type ExportOutcome =
 	| { kind: 'done'; name: string }
 	| { kind: 'printed' }
-	| { kind: 'too-many' }
+	/** `total`: the pages the export would take. */
+	| { kind: 'too-many'; total: number }
 	| { kind: 'too-large' }
 	| { kind: 'gone' }
 	| {
@@ -266,9 +285,14 @@ export type ExportOutcome =
 
 /** What a run reads and writes through; tests hand in fakes. */
 export interface RunDeps {
-	/** The tree as the server holds it now; throws when it cannot be read. */
-	tree(signal: AbortSignal): Promise<Page[]>;
+	/** The page, the pages above it and the pages under it, rows included, as the server holds them now (`under`);
+	 * throws when they cannot be read, `not_found` for a page that does not stand. */
+	under(id: string, signal: AbortSignal): Promise<PagesUnder>;
 	readPage(id: string, signal: AbortSignal): Promise<ReadPage>;
+	/** A database's rows as the server holds them now, in their own order. */
+	rows(database: string, signal: AbortSignal): Promise<Row[]>;
+	/** Every member: the names a person's value is written with. */
+	members(signal: AbortSignal): Promise<{ id: string; name: string }[]>;
 	fetch(url: string, init: RequestInit): Promise<Response>;
 	/** The file this tab still uploads (`running`), or failed to upload, for block `blockId`; undefined for none. */
 	uploading(blockId: string): { name: string; running: boolean } | undefined;
@@ -276,8 +300,10 @@ export interface RunDeps {
 }
 
 const DEPS: RunDeps = {
-	tree: (signal) => api.pagesservice.tree.call({ signal }),
+	under: (id, signal) => api.pagesservice.under.call({ id }, { signal }),
 	readPage: (id, signal) => readPage(id, signal),
+	rows: async (database, signal) => (await api.databasesservice.rows.call({ database_id: database }, { signal })).map(rowOf),
+	members: (signal) => api.membersservice.list.call({ signal }),
 	// Looked up at the call, so the page's own `fetch` is the one used.
 	fetch: (url, init) => fetch(url, init),
 	uploading: (blockId) => {
@@ -457,18 +483,45 @@ function unloaded(
 	return out;
 }
 
-/** The whole run (D-037): the tree read fresh; the root not in it → `gone`; more than 200 pages → `too-many`
- * before any read; every page read (`readPage`, four at a time); with files, every wanted file fetched
+/** A page of the server's answer as the tree's helpers take it. */
+function treePage(page: Page): TreePage {
+	return { id: page.id, parentId: page.parent_id ?? null, title: page.title };
+}
+
+/** A row's page read for the export as a database's table reads a row: its title as read, its values from its own
+ * document, who made and edited it and when from the server's answer `page`. */
+function rowOfPage(read: ReadPage, page: Page | undefined): Row {
+	const icon = page?.icon ?? '';
+	return {
+		id: read.id,
+		title: read.title,
+		icon: icon === '' ? null : icon,
+		position: page?.position ?? '',
+		createdBy: page?.created_by.id ?? '',
+		createdAt: page?.created_at ?? '',
+		editedBy: page?.edited_by.id ?? '',
+		editedAt: page?.edited_at ?? '',
+		values: read.values ?? new Map()
+	};
+}
+
+/** The whole run (D-037): the page and the pages under it read fresh (`under`, a database's rows and the pages under
+ * them included); a page that does not stand → `gone`; with sub-pages, more than 200 pages → `too-many` with their
+ * number, before any read; every page read (`readPage`, four at a time); each database's rows read (`rows`), and the
+ * document of a row's database that the export does not hold (`readPage`), each counted as a page, a failure naming
+ * the database; with files, every wanted file fetched
  * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
  * 1 GiB in all, counted as the bytes arrive (a `Content-Length` before them) → `too-large` at once, the reads under
  * way stopped; any page or file not read → `failed` naming all of them, nothing downloaded:
  * a file this tab failed to upload is one not read, files asked for or not, and one it still uploads is named apart,
- * to be waited for: its block holds nothing yet, as a cover still uploading; else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
+ * to be waited for: its block holds nothing yet, as a cover still uploading; else one file (one page, nothing fetched,
+ * no database) or `zipStored` of every page, CSV and file, downloaded. A database's page is its icon, its title and
+ * its table, its CSV beside it; a row's page carries its properties under its title. A PDF fetches no file:
  * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and an uploaded
  * picture that did not load is a file not read, named with its page. In HTML a block some link leads to carries its id
  * (`linkedBlocks`), and the link lands at it. `progress` hears each page and file read, then each diagram drawn;
- * `signal` aborts every call and the print's wait for its pictures. Throws when the tree cannot be read, when the
- * archive is past what a zip holds, and when aborted. */
+ * `signal` aborts every call and the print's wait for its pictures. Throws when the pages or the members cannot
+ * be read, when the archive is past what a zip holds, and when aborted. */
 export async function runExport(
 	opts: {
 		pageId: string;
@@ -487,11 +540,21 @@ export async function runExport(
 	const picture = m.export_picture();
 	const origin = location.origin;
 
-	const wire = await run.tree(signal);
-	const pages: TreePage[] = wire.map((one) => ({ id: one.id, parentId: one.parent_id ?? null, title: one.title }));
-	const placed = placePages(pages, opts.pageId, opts.subpages, format === 'md' ? 'md' : 'html', untitled);
-	if (placed.length === 0) return { kind: 'gone' };
-	if (placed.length > MAX_PAGES) return { kind: 'too-many' };
+	let found: PagesUnder;
+	try {
+		found = await run.under(opts.pageId, signal);
+	} catch (error) {
+		if (error instanceof RpcError && error.is('not_found')) return { kind: 'gone' };
+		throw error;
+	}
+	if (opts.subpages && found.total + 1 > MAX_PAGES) return { kind: 'too-many', total: found.total + 1 };
+	const wire = [...found.above, found.page, ...found.pages];
+	const byId = new Map(wire.map((one) => [one.id, one]));
+	const pages: TreePage[] = wire.map(treePage);
+	// The root stands at the top of what is placed: the pages above it are outside the export.
+	const held: TreePage[] = [{ ...treePage(found.page), parentId: null }, ...(opts.subpages ? found.pages.map(treePage) : [])];
+	const databases = new Set(wire.filter((one) => one.database).map((one) => one.id));
+	const placed = placePages(held, found.page.id, opts.subpages, format === 'md' ? 'md' : 'html', untitled, databases);
 	const titles = new Map(pages.map((one) => [one.id, one.title]));
 	const titleOf = (id: string): string | null => titles.get(id) ?? null;
 	const shownTitle = (id: string): string => {
@@ -505,7 +568,9 @@ export async function runExport(
 	const read: (ReadPage | null)[] = placed.map(() => null);
 	await eachLimited(placed, async (one, index) => {
 		try {
-			read[index] = await run.readPage(one.id, signal);
+			const page = await run.readPage(one.id, signal);
+			// A database's page shows no blocks (D-052): its table stands in their place.
+			read[index] = databases.has(one.id) ? { ...page, blocks: [] } : page;
 		} catch (error) {
 			if (!signal.aborted) console.warn('could not read a page to export', one.id, error);
 		}
@@ -514,6 +579,38 @@ export async function runExport(
 	});
 	signal.throwIfAborted();
 	const readPages = read.filter((one): one is ReadPage => one !== null);
+
+	// Each database of the export with its rows, and for a row of the export the document of its database, read once
+	// for all its rows: from the export's own read when the database is in it, else read apart.
+	const databaseOf = (id: string): string | null => {
+		const parent = byId.get(id)?.parent_id ?? null;
+		return parent !== null && databases.has(parent) ? parent : null;
+	};
+	const placedIds = new Set(placed.map((one) => one.id));
+	const tables = placed.filter((one) => databases.has(one.id)).map((one) => one.id);
+	const rowIds = placed.map((one) => one.id).filter((id) => databaseOf(id) !== null);
+	const apart = [...new Set(rowIds.flatMap((id) => databaseOf(id) ?? []))].filter((id) => !placedIds.has(id));
+	const schemaOf = new Map<string, Database>();
+	for (const page of readPages) if (databases.has(page.id)) schemaOf.set(page.id, page.database ?? NO_DATABASE);
+	const rowsOf = new Map<string, Row[]>();
+	const unread = new Set<string>();
+	const asks = [...tables.map((id) => ({ id, rows: true })), ...apart.map((id) => ({ id, rows: false }))];
+	if (asks.length > 0) {
+		total += asks.length;
+		opts.progress(done, total, 'read');
+	}
+	await eachLimited(asks, async (ask) => {
+		try {
+			if (ask.rows) rowsOf.set(ask.id, await run.rows(ask.id, signal));
+			else schemaOf.set(ask.id, (await run.readPage(ask.id, signal)).database ?? NO_DATABASE);
+		} catch (error) {
+			if (!signal.aborted) console.warn('could not read a database to export', ask.id, error);
+			unread.add(ask.id);
+		}
+		done += 1;
+		opts.progress(done, total, 'read');
+	});
+	signal.throwIfAborted();
 
 	const fetched: Fetched[] = [];
 	const failedFiles: { name: string; page: string }[] = [];
@@ -571,7 +668,8 @@ export async function runExport(
 		});
 	}
 
-	const failedPages = placed.filter((_, index) => read[index] === null).map((one) => shownTitle(one.id));
+	const failedIds = new Set([...placed.filter((_, index) => read[index] === null).map((one) => one.id), ...unread]);
+	const failedPages = [...failedIds].map(shownTitle);
 	if (failedPages.length > 0 || failedFiles.length > 0 || uploading.length > 0) {
 		return { kind: 'failed', pages: failedPages, files: failedFiles, uploading };
 	}
@@ -581,6 +679,27 @@ export async function runExport(
 	const [root] = placed;
 	const [rootPage] = readPages;
 	if (root === undefined || rootPage === undefined) return { kind: 'gone' };
+	const members = tables.length > 0 || rowIds.length > 0 ? await run.members(signal) : [];
+	const words = wordsOf(members, new Date(), getLocale());
+	/** What a page of the export holds beside its blocks, in Markdown or HTML: a database's table, a row's properties
+	 * read from its own document and from its database's; nothing for any other page. */
+	const leadOf = (page: ReadPage, links: ExportLinks, md: boolean): string => {
+		if (databases.has(page.id)) {
+			const database = schemaOf.get(page.id) ?? NO_DATABASE;
+			const rows = rowsOf.get(page.id) ?? [];
+			return md ? databaseMarkdown(database, rows, words, links) : databaseHtml(database, rows, words, links);
+		}
+		const parent = databaseOf(page.id);
+		const database = parent === null ? undefined : schemaOf.get(parent);
+		if (database === undefined) return '';
+		const row = rowOfPage(page, byId.get(page.id));
+		return md ? rowMarkdown(database, row, words) : rowHtml(database, row, words, links);
+	};
+	/** A page's HTML beside its blocks: a database's icon above its title, then its lead. */
+	const extraOf = (page: ReadPage, links: ExportLinks): PageExtra => {
+		const icon = databases.has(page.id) ? iconText(byId.get(page.id)?.icon) : '';
+		return icon === '' ? { lead: leadOf(page, links, false) } : { icon, lead: leadOf(page, links, false) };
+	};
 	// An equation is written as its MathML, so the library comes first; a load that fails writes the sources, and the
 	// export goes on (D-040).
 	if (format !== 'md' && readPages.some(holdsTex)) await loadTex().catch(() => undefined);
@@ -594,7 +713,7 @@ export async function runExport(
 	if (format === 'pdf') {
 		// Read inside the app, where an uploaded picture loads with the session.
 		const links = workspaceLinks(origin, picture, true);
-		const html = printDocument(readPages, untitled, titleOf, pathOf, getLocale(), links);
+		const html = printDocument(readPages, untitled, titleOf, pathOf, getLocale(), links, extraOf);
 		try {
 			await printHtml(html, rootPage.title === '' ? untitled : rootPage.title, { picture, signal });
 		} catch (error) {
@@ -606,14 +725,15 @@ export async function runExport(
 	}
 	const write = (page: ReadPage, links: ExportLinks): string =>
 		format === 'md'
-			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, pathOf(page))
-			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page), page.look, page.tags);
+			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, pathOf(page), leadOf(page, links, true))
+			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page), page.look, page.tags, extraOf(page, links));
 	// Markdown has no anchors: a link to a block lands at its page's top there.
 	const anchors =
 		format === 'html'
 			? anchorIds(linkedBlocks(readPages, workspaceLinks(origin, picture)), (_, blockId) => blockId)
 			: new Map<string, Map<string, string>>();
-	if (placed.length === 1 && fetched.length === 0) {
+	// A database is an archive even alone: its CSV goes beside its page.
+	if (placed.length === 1 && fetched.length === 0 && root.csv === undefined) {
 		const type = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
 		const links = anchoredLinks(workspaceLinks(origin, picture), root.id, anchors.get(root.id) ?? new Map());
 		run.download(new Blob([write(rootPage, links)], { type }), root.path);
@@ -624,6 +744,9 @@ export async function runExport(
 		const page = read[index] ?? null;
 		if (page === null) throw new Error(`export: the page ${one.id} was not read`);
 		entries.push({ path: one.path, data: write(page, archiveLinks(origin, one, placed, fetched, picture, anchors)) });
+		if (one.csv === undefined) return;
+		const csv = databaseCsv(schemaOf.get(one.id) ?? NO_DATABASE, rowsOf.get(one.id) ?? [], words);
+		entries.push({ path: one.csv, data: csv });
 	});
 	for (const one of fetched) entries.push({ path: one.path, data: one.data });
 	const zip = await zipStored(entries, new Date());

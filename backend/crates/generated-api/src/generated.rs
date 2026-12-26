@@ -532,6 +532,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
 
     /// Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. A template and the pages under it stand outside the tree and are not here: `templates` answers them.
     async fn tree(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<PagesServiceTreeCodes>>;
+
+    /// A page with every page that stands under it, at any depth, as an export takes them (D-037): a database's rows and the pages under them too, which `tree` leaves out (D-052), and the pages under a template's page as under any. Level by level: the pages right under it, then those under them, and so on, each level in its parents' order and siblings in theirs; the first 200 are answered, so the page's own sub-pages come before anything deeper, and `total` counts them all. A page in the trash, or under one, is left out with everything under it. The page itself is answered with the pages above it from the top, as `places` answers them. A page that does not stand, or never was, is `not_found`.
+    async fn under(&self, ctx: &Self::Ctx, input: PageUnderInput) -> Result<::treat::ApiResponse<PagesUnder>, ::treat::ApiError<PagesServiceUnderCodes>>;
 }
 
 /// Axum router for the `PagesService` service.
@@ -557,6 +560,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/templates", ::axum::routing::post(pages_service_templates::<S>))
         .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
         .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
+        .route("/v1/api/pages/under", ::axum::routing::post(pages_service_under::<S>))
         .with_state(service)
 }
 
@@ -677,6 +681,12 @@ async fn pages_service_trash<S: PagesServiceService>(::axum::extract::State(serv
 async fn pages_service_tree<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     Rt::no_input(request).await?;
     let result = service.tree(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_under<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.under(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

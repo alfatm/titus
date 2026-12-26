@@ -5,7 +5,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Page } from '#lib/api/generated';
+import { RpcError } from '#lib/api/generated';
+import type { Page, PagesUnder } from '#lib/api/generated';
+import type { Row } from '#lib/database/types';
 import { workspaceLinks } from '#lib/editor/model/export-links';
 import { pageToHtml } from '#lib/editor/model/html';
 import { pageToMarkdown } from '#lib/editor/model/markdown';
@@ -15,6 +17,7 @@ import type { TreePage } from '#lib/shell/page-tree';
 import type { Fetched, RunDeps } from './archive.svelte';
 import { archiveLinks, fileName, placePages, relPath, runExport, takenBy, wantedFiles } from './archive.svelte';
 import type { ReadPage } from './read-page.svelte';
+import { DATABASE, FIRST_VALUES, MEMBERS, row } from './test-database';
 
 const UNTITLED = 'Untitled';
 const ORIGIN = location.origin;
@@ -31,9 +34,52 @@ function media(type: 'image' | 'file' | 'video' | 'audio' | 'pdf', src: string, 
 	return { id: `blk-${blockCount}`, type, pos: `a${blockCount}`, indent: 0, src, name };
 }
 
-/** The tree as the server answers it. */
-function wire(pages: TreePage[]): Page[] {
-	return pages.map((one) => ({ id: one.id, parent_id: one.parentId, title: one.title }) as Page);
+/** The pages as the server answers them, those of `databases` marked as databases, with the icons `icons` gives. */
+function wire(pages: TreePage[], databases: readonly string[] = [], icons: Record<string, string> = {}): Page[] {
+	return pages.map(
+		(one) =>
+			({
+				id: one.id,
+				parent_id: one.parentId,
+				title: one.title,
+				icon: icons[one.id] ?? null,
+				database: databases.includes(one.id),
+				position: `p-${one.id}`,
+				created_by: { id: 'm1', name: 'Ada' },
+				edited_by: { id: 'm2', name: 'Grace' },
+				created_at: '2026-12-01T10:00:00.000Z',
+				edited_at: '2026-12-02T10:00:00.000Z'
+			}) as Page
+	);
+}
+
+/** What `under` answers over `pages` for `id`: the page, the pages above it from the top, those under it depth first
+ * in their order, the first 200 of them; a page not among them is `not_found`. */
+function underOf(pages: TreePage[], id: string, db: Databases = {}): PagesUnder {
+	const wired = wire(pages, db.databases, db.icons);
+	const byId = new Map(wired.map((one) => [one.id, one]));
+	const page = byId.get(id);
+	if (page === undefined) throw new RpcError(404, [{ code: 'not_found' }]);
+	const above: Page[] = [];
+	for (let at = byId.get(page.parent_id ?? ''); at !== undefined; at = byId.get(at.parent_id ?? '')) above.unshift(at);
+	const below: Page[] = [];
+	const walk = (parent: string): void => {
+		for (const one of wired.filter((candidate) => candidate.parent_id === parent)) {
+			below.push(one);
+			walk(one.id);
+		}
+	};
+	walk(id);
+	return { page, above, pages: below.slice(0, 200), total: below.length };
+}
+
+/** A database's side of the fakes: which pages are databases, the pages' icons, their rows (an Error: the read
+ * fails), the members. */
+interface Databases {
+	databases?: string[];
+	icons?: Record<string, string>;
+	rows?: Record<string, Row[] | Error>;
+	members?: { id: string; name: string }[];
 }
 
 /** How a fake asset answers: its status, its bytes (`x` by default) or a `body` of its own, and the
@@ -86,18 +132,28 @@ function hanging(bytes?: Uint8Array): { body: ReadableStream<Uint8Array>; cancel
 	return { body, cancelled: () => cancelled, pulled: () => pulled };
 }
 
-/** Deps over `tree`, the pages `read` holds (an Error: that page fails), and `fetch`. */
+/** Deps over `tree`, the pages `read` holds (an Error: that page fails), `fetch`, and the databases' side. */
 function deps(
 	tree: TreePage[],
 	read: Record<string, ReadPage | Error>,
-	fetch: RunDeps['fetch'] = assets({}).fetch
-): RunDeps & { reads: string[]; downloads: [Blob, string][] } {
+	fetch: RunDeps['fetch'] = assets({}).fetch,
+	db: Databases = {}
+): RunDeps & { reads: string[]; downloads: [Blob, string][]; rowReads: string[] } {
 	const reads: string[] = [];
+	const rowReads: string[] = [];
 	const downloads: [Blob, string][] = [];
 	return {
 		reads,
+		rowReads,
 		downloads,
-		tree: async () => wire(tree),
+		under: async (id) => underOf(tree, id, db),
+		rows: async (database) => {
+			rowReads.push(database);
+			const rows = db.rows?.[database] ?? [];
+			if (rows instanceof Error) throw rows;
+			return rows;
+		},
+		members: async () => db.members ?? [],
 		readPage: async (id) => {
 			reads.push(id);
 			const page = read[id] ?? { id, title: '', blocks: [] };
@@ -413,7 +469,7 @@ describe('the run', () => {
 		// only when all have arrived (a download past the limit).
 		const many = [tp('R', 'Root'), ...Array.from({ length: 200 }, (_, i) => tp(`c${i}`, `c${i}`, 'R'))];
 		const tooMany = deps(many, {});
-		expect(await runExport(opts('R', true, false), tooMany)).toEqual({ kind: 'too-many' });
+		expect(await runExport(opts('R', true, false), tooMany)).toEqual({ kind: 'too-many', total: 201 });
 		expect(tooMany.reads).toEqual([]);
 		const most = deps(many.slice(0, 200), {});
 		expect(await runExport(opts('R', true, false), most)).toEqual({ kind: 'done', name: 'Root.zip' });
@@ -471,10 +527,11 @@ describe('the run', () => {
 		expect(run.downloads).toEqual([]);
 	});
 
-	it('a tree that cannot be read throws', async () => {
-		// Catches: a failed tree read taken for an empty tree (told as `gone`, the page said to be in the trash).
-		const failure = new Error('tree failed');
-		const run = { ...deps([], {}), tree: async () => Promise.reject(failure) };
+	it('pages that cannot be read throw', async () => {
+		// Catches: a failed read of the pages taken for a page that does not stand (told as `gone`, the page said to be
+		// in the trash).
+		const failure = new Error('under failed');
+		const run = { ...deps([], {}), under: async () => Promise.reject(failure) };
 		await expect(runExport(opts('R', true, true), run)).rejects.toBe(failure);
 	});
 
@@ -597,6 +654,92 @@ describe('the run', () => {
 		const run = deps(tree, { R: page });
 		await runExport({ ...opts('R', false, false), format: 'html' }, run);
 		expect(await run.downloads[0]![0].text()).toContain('<body data-font="serif" data-small><h1>Root</h1>');
+	});
+});
+
+describe('a database and its rows (D-052)', () => {
+	// Tasks is a database holding the rows First and Second; Notes stands under First.
+	const tree = [tp('D', 'Tasks'), tp('A', 'First', 'D'), tp('N', 'Notes', 'A'), tp('B', 'Second', 'D')];
+	const pages: Record<string, ReadPage | Error> = {
+		D: { id: 'D', title: 'Tasks', blocks: [], database: DATABASE },
+		A: { id: 'A', title: 'First', blocks: [], values: FIRST_VALUES },
+		N: { id: 'N', title: 'Notes', blocks: [] },
+		B: { id: 'B', title: 'Second', blocks: [] }
+	};
+	const rows = { D: [row('A', 'First', FIRST_VALUES), row('B', 'Second')] };
+	const db = { databases: ['D'], rows, members: MEMBERS };
+
+	it('with its rows: its table and CSV, a folder for its rows, a page under a row in the row’s folder', async () => {
+		// Catches: the rows left out (the walk stopping at the database, as the tree does); the CSV not written, or
+		// its name not kept from a page's; a page under a row placed beside it; a title in the table linking to the
+		// workspace while its row is in the archive; a row's properties left out of its page.
+		const run = deps(tree, pages, assets({}).fetch, db);
+		expect(await runExport(opts('D', true, false), run)).toEqual({ kind: 'done', name: 'Tasks.zip' });
+		const archive = await run.downloads[0]![0].text();
+		for (const path of ['Tasks.md', 'Tasks.csv', 'Tasks/First.md', 'Tasks/First/Notes.md', 'Tasks/Second.md']) {
+			expect(archive).toContain(path);
+		}
+		expect(archive).toContain('| [First](Tasks/First.md) | Done | a, "b" |');
+		expect(archive).toContain('| [Second](Tasks/Second.md) |');
+		expect(archive).toContain('"a, ""b"""');
+		expect(archive).toContain('# First\n\nNote: Line one line two, "q"\nStatus: Done\n');
+		expect(run.rowReads).toEqual(['D']);
+		expect(run.reads.sort()).toEqual(['A', 'B', 'D', 'N']);
+	});
+
+	it('alone, with nothing to fetch, is an archive of its page and its CSV, its rows linked in the workspace', async () => {
+		// Catches: a database alone downloaded as one file without its CSV; its rows' titles linking into an archive
+		// that does not hold them.
+		const run = deps(tree, pages, assets({}).fetch, db);
+		expect(await runExport(opts('D', false, false), run)).toEqual({ kind: 'done', name: 'Tasks.zip' });
+		const archive = await run.downloads[0]![0].text();
+		expect(archive).toContain('Tasks.csv');
+		expect(archive).toContain(`| [First](${ORIGIN}/p/A) | Done |`);
+		expect(archive).not.toContain('Tasks/First.md');
+	});
+
+	it('a row on its own reads its database for its properties, and fails naming it when that cannot be read', async () => {
+		// Catches: a row exported with no properties (its database not read); the database read once a row rather
+		// than once; a database that cannot be read leaving the row's page without its properties, unsaid.
+		const run = deps(tree, pages, assets({}).fetch, db);
+		expect(await runExport(opts('A', false, false), run)).toEqual({ kind: 'done', name: 'First.md' });
+		expect(await run.downloads[0]![0].text()).toBe(
+			'# First\n\nNote: Line one line two, "q"\nStatus: Done\nTags: a, "b"\nSite: example.com\nMail: a@b.c\nMade by: Ada\n'
+		);
+		expect(run.reads.sort()).toEqual(['A', 'D']);
+		expect(run.rowReads).toEqual([]);
+
+		const broken = deps(tree, { ...pages, D: new Error('version/get failed') }, assets({}).fetch, db);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('A', true, false), broken)).toEqual({ kind: 'failed', pages: ['Tasks'], files: [], uploading: [] });
+		warn.mockRestore();
+		expect(broken.downloads).toEqual([]);
+	});
+
+	it('rows that cannot be read name the database, and nothing downloads', async () => {
+		// Catches: a database written with an empty table when its rows could not be read; the failure named as
+		// another page, or not at all.
+		const run = deps(tree, pages, assets({}).fetch, { ...db, rows: { D: new Error('rows failed') } });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('D', true, false), run)).toEqual({ kind: 'failed', pages: ['Tasks'], files: [], uploading: [] });
+		warn.mockRestore();
+		expect(run.downloads).toEqual([]);
+	});
+
+	it('in HTML: its icon above its title, its table in place of blocks; a row’s properties before its text', async () => {
+		// Catches: the icon left out, or written where an import does not read it; the database's blocks written beside
+		// its table; a row's properties written after its text.
+		const body: BlockView = { id: 'b', type: 'p', pos: 'a', indent: 0, html: 'Body' };
+		const read = { ...pages, D: { ...(pages.D as ReadPage), blocks: [body] }, A: { ...(pages.A as ReadPage), blocks: [body] } };
+		const iconed = { D: [{ ...row('A', 'First', FIRST_VALUES), icon: '🙂' }, row('B', 'Second')] };
+		const run = deps(tree, read, assets({}).fetch, { ...db, rows: iconed, icons: { D: '📋' } });
+		await runExport({ ...opts('D', true, false), format: 'html' }, run);
+		const archive = await run.downloads[0]![0].text();
+		expect(archive).toContain('<div class="page-header-icon"><span class="icon">📋</span></div><h1>Tasks</h1><table class="database">');
+		expect(archive).toContain('</table></body></html>'); // the database's own block is not written
+		expect(archive).toContain('<td><a href="Tasks/First.html">🙂 First</a></td>');
+		expect(archive).toContain('<h1>First</h1><table class="properties">');
+		expect(archive).toMatch(/<h1>First<\/h1><table class="properties">[^]*?<\/table><p>Body<\/p>/);
 	});
 });
 

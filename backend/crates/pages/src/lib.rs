@@ -260,35 +260,38 @@ pub async fn places(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Place>> 
         return Err(Error::TooMany(ids.len()).into());
     }
     let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
-    // Each asked page and the pages above it, one row each: `ord` the place asked, `depth` how far above the page.
-    let rows = sqlx::query(
-        "WITH RECURSIVE up AS (
-             SELECT a.ord, 0 AS depth, p.id, p.parent_id
-             FROM unnest($1::uuid[]) WITH ORDINALITY AS a(id, ord) JOIN pages p ON p.id = a.id
-             UNION ALL
-             SELECT up.ord, up.depth + 1, p.id, p.parent_id FROM pages p JOIN up ON p.id = up.parent_id
-         )
-         SELECT up.ord, up.depth, p.trashed_at IS NOT NULL AS trashed,
-                p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
-                c.name AS created_by_name,
-                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
-                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
-                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
-         FROM up
-         JOIN pages p ON p.id = up.id
-         LEFT JOIN search_pages sp ON sp.page_id = p.id
-         JOIN users c ON c.id = p.created_by
-         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
-         ORDER BY up.ord, up.depth DESC",
-    )
-    .bind(uuids)
-    .fetch_all(pool)
-    .await?;
-    // The rows of one place run from the top down to the page itself, the last of them.
-    let mut places: Vec<Place> = Vec::with_capacity(ids.len());
+    let rows = sqlx::query(PLACES_UP).bind(uuids).fetch_all(pool).await?;
+    Ok(placed(&rows))
+}
+
+/// Each page of `$1` and the pages above it, one row each, from the top down to the page itself: `ord` the place asked,
+/// `depth` how far above the page, `trashed` whether that one is marked. [`places`] and [`under`] read through it.
+const PLACES_UP: &str = "WITH RECURSIVE up AS (
+         SELECT a.ord, 0 AS depth, p.id, p.parent_id
+         FROM unnest($1::uuid[]) WITH ORDINALITY AS a(id, ord) JOIN pages p ON p.id = a.id
+         UNION ALL
+         SELECT up.ord, up.depth + 1, p.id, p.parent_id FROM pages p JOIN up ON p.id = up.parent_id
+     )
+     SELECT up.ord, up.depth, p.trashed_at IS NOT NULL AS trashed,
+            p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+            c.name AS created_by_name,
+            (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+            (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+            coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
+     FROM up
+     JOIN pages p ON p.id = up.id
+     LEFT JOIN search_pages sp ON sp.page_id = p.id
+     JOIN users c ON c.id = p.created_by
+     JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
+     ORDER BY up.ord, up.depth DESC";
+
+/// The rows of [`PLACES_UP`] into places: those of one place run from the top down to the page itself, the last of
+/// them.
+fn placed(rows: &[PgRow]) -> Vec<Place> {
+    let mut places: Vec<Place> = Vec::new();
     let mut above: Vec<Page> = Vec::new();
     let mut standing = true;
-    for row in &rows {
+    for row in rows {
         let depth: i32 = row.get("depth");
         let trashed: bool = row.get("trashed");
         standing = standing && !trashed;
@@ -300,7 +303,78 @@ pub async fn places(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Place>> 
         places.push(Place { page, standing, above: std::mem::take(&mut above) });
         standing = true;
     }
-    Ok(places)
+    places
+}
+
+/// The most pages [`under`] answers; it counts them all.
+pub const UNDER_MAX: usize = 200;
+
+/// A page with every page that stands under it, as [`under`] answers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Under {
+    pub page: Page,
+    /// The pages above it, from the top down to its parent.
+    pub above: Vec<Page>,
+    /// The first [`UNDER_MAX`] pages under it, level by level, siblings in their order.
+    pub pages: Vec<Page>,
+    /// How many pages stand under it, those past [`UNDER_MAX`] counted.
+    pub total: usize,
+}
+
+/// The page `id` with the pages above it from the top, as [`places`] answers them, and every page that stands under it
+/// at any depth: a database's rows and the pages under them too, which the tree leaves out (D-052), and under a
+/// template as under any page. Level by level: the pages right under it, then those under them, and so on; within a
+/// level by their parents' order, siblings by position (ties by id). The first [`UNDER_MAX`] are answered, so a page's
+/// own sub-pages are among them before anything deeper is, and all are counted. A page in the trash, or
+/// under one, is left out with everything under it. A page that does not stand, or never was, is
+/// [`Error::NotFound`]. One snapshot answers it all.
+pub async fn under(pool: &PgPool, id: PageId) -> erris::Result<Under> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
+    let up = sqlx::query(PLACES_UP).bind(vec![id.0]).fetch_all(&mut *tx).await?;
+    let Some(place) = placed(&up).into_iter().next() else {
+        return Err(Error::NotFound(id).into());
+    };
+    if !place.standing {
+        return Err(Error::NotFound(id).into());
+    }
+    // `path` holds the position and the id of every page from the one under `id` down to this one, so ordering a level
+    // by it keeps the parents' order and the siblings' among them.
+    let down = sqlx::query(
+        "WITH RECURSIVE down AS (
+             SELECT p.id, 1 AS depth, ARRAY[p.position, p.id::text] AS path
+             FROM pages p WHERE p.parent_id = $1 AND p.trashed_at IS NULL
+             UNION ALL
+             SELECT p.id, d.depth + 1, d.path || ARRAY[p.position, p.id::text]
+             FROM pages p JOIN down d ON p.parent_id = d.id
+             WHERE p.trashed_at IS NULL
+         )
+         SELECT count(*) OVER () AS total,
+                p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
+         FROM down d
+         JOIN pages p ON p.id = d.id
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
+         JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
+         ORDER BY d.depth, d.path
+         LIMIT $2",
+    )
+    .bind(id.0)
+    .bind(i64::try_from(UNDER_MAX).unwrap_or(i64::MAX))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let counted: i64 = down.first().map_or(0, |row| row.get("total"));
+    Ok(Under {
+        page: place.page,
+        above: place.above,
+        pages: down.iter().map(page_of).collect(),
+        total: usize::try_from(counted).unwrap_or_default(),
+    })
 }
 
 /// A new page under `parent` — the top level when `parent` is none — standing after the sibling `after`, or

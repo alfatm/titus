@@ -767,6 +767,12 @@ export interface PageTemplateFillInput {
   template_id: string
 }
 
+/** The page whose pages under it to read. */
+export interface PageUnderInput {
+  /** The page's id. */
+  id: string
+}
+
 /** One version: a run of consecutive edits of the page. */
 export interface PageVersion {
   /** The number of its last edit: what names it to `version/get`. The newest version grows while people edit, until it is named or a pause closes it; a comment on selected text still moves its number after that, and every older number inside a version goes on naming it. */
@@ -843,6 +849,18 @@ export interface PageVersions {
   versions: PageVersion[]
   /** The `before` that reads the next, older versions; absent when these reach the page's first edit. */
   next?: number | null
+}
+
+/** A page with the pages that stand under it. */
+export interface PagesUnder {
+  /** The page itself. */
+  page: Page
+  /** The pages above it, from the top down to its parent; none for a page at the top. */
+  above: Page[]
+  /** The first 200 pages under it, at any depth, level by level: each level in its parents' order, siblings in theirs. */
+  pages: Page[]
+  /** How many pages stand under it, those past the first 200 counted. */
+  total: number
 }
 
 /** An option of a new property. */
@@ -1936,6 +1954,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. A template and the pages under it stand outside the tree and are not here: `templates` answers them. */
     tree: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/tree', {}, options),
+    /** A page with every page that stands under it, at any depth, as an export takes them (D-037): a database's rows and the pages under them too, which `tree` leaves out (D-052), and the pages under a template's page as under any. Level by level: the pages right under it, then those under them, and so on, each level in its parents' order and siblings in theirs; the first 200 are answered, so the page's own sub-pages come before anything deeper, and `total` counts them all. A page in the trash, or under one, is left out with everything under it. The page itself is answered with the pages above it from the top, as `places` answers them. A page that does not stand, or never was, is `not_found`. */
+    under: (input: PageUnderInput, options?: RpcCallOptions): globalThis.Promise<PagesUnder> =>
+      client.call<PagesUnder>('/v1/api/pages/under', input, options),
   }
 }
 
@@ -2086,6 +2107,7 @@ export function createApi(client: RpcClient) {
       templates: () => queryKey('pagesservice', 'templates', undefined),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
+      under: (input: PageUnderInput) => queryKey('pagesservice', 'under', input),
     },
     recentservice: {
       list: (input: RecentListInput) => queryKey('recentservice', 'list', input),
@@ -2494,6 +2516,14 @@ export function createApi(client: RpcClient) {
           queryFn: ({ signal }) => ops.pagesservice.tree({ signal }),
         }),
       },
+      under: {
+        call: ops.pagesservice.under,
+        queryKey: keys.pagesservice.under,
+        queryOptions: (input: PageUnderInput): QueryOptionsResult<PagesUnder> => ({
+          queryKey: keys.pagesservice.under(input),
+          queryFn: ({ signal }) => ops.pagesservice.under(input, { signal }),
+        }),
+      },
     },
     recentservice: {
       list: {
@@ -2606,6 +2636,7 @@ export const operationKeys = {
     templates: ['pagesservice', 'templates'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,
+    under: ['pagesservice', 'under'] as const,
   },
   recentservice: {
     list: ['recentservice', 'list'] as const,

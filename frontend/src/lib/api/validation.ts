@@ -485,6 +485,12 @@ export const PageTemplateFillInputSchema = z.object({
   template_id: UUIDSchema,
 })
 
+/** The page whose pages under it to read. */
+export const PageUnderInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+})
+
 /** How to read the page at one edit. */
 export const PageVersionGetInputSchema = z.object({
   /** The page's id. */
@@ -627,6 +633,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/search': PageSearchInputSchema,
   '/v1/api/pages/page/header/set': PageHeaderSetInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
+  '/v1/api/pages/under': PageUnderInputSchema,
   '/v1/api/pages/recent': RecentListInputSchema,
   '/v1/api/tasks': TasksListInputSchema,
   '/v1/api/tasks/done/set': TaskDoneSetInputSchema,
