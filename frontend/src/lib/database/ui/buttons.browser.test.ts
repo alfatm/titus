@@ -322,6 +322,22 @@ describe('a button', () => {
 		expect(document.querySelector('[data-cell-input]')).toBeNull();
 	});
 
+	it('offers no sort and no filter in its menu', async () => {
+		// Mutation caught: *Sort* and *Filter* offered for a property that holds nothing, a press of them doing nothing.
+		const t = tasks();
+		// a button with no step opens on its editor, not on its menu
+		t.buttons.addStep(t.act, { kind: 'ask' });
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		const head = (prop: string): HTMLElement | null => v.container.querySelector<HTMLElement>(`[role="columnheader"][data-prop="${prop}"]`);
+		const said = (): string => document.body.textContent ?? '';
+		await expect.poll(() => buttonOf(v, 'r1', t.act)?.getAttribute('aria-disabled')).toBe('false');
+		await userEvent.click(head(t.act) as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-button-open]')).not.toBeNull();
+		expect(said()).toContain(m.db_prop_hide());
+		expect(said()).not.toContain(m.db_prop_sort_asc());
+		expect(said()).not.toContain(m.db_prop_filter());
+	});
+
 	it('says in words why it does nothing, in its editor and when pressed', async () => {
 		// Mutation: a step naming a deleted option shown as sound, its fault not said in the editor, or a press writing
 		// the steps that are sound (half done) instead of nothing, with no word of why.
