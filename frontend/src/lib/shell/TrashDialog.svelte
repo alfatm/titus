@@ -21,6 +21,7 @@
 	import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/svelte/dialog';
 	import { api } from '#lib/api';
 	import type { Page, TrashedPage } from '#lib/api/generated';
+	import { operationKeys } from '#lib/api/generated';
 	import { versionStamp } from '#lib/history/history';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -115,8 +116,9 @@
 		restoringId = null;
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.trash.queryKey() });
-		// A template comes back among the templates, which the tree does not hold.
+		// A template comes back among the templates, which the tree does not hold; a row template among its database's.
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.templates.queryKey() });
+		void queryClient.invalidateQueries({ queryKey: operationKeys.databasesservice.rowTemplates });
 		// The page returns to its seats in the member's Favorites and Recent, which left it out while trashed.
 		refreshFavorites();
 		void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });

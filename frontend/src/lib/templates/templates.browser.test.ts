@@ -58,6 +58,9 @@ function wire(id: string, opts: { parent?: string | null; title?: string; templa
 const TREE: Page[] = [wire('p1', { title: 'Home' }), wire('p2', { parent: 'p1', title: 'Child' })];
 const TEMPLATES: Page[] = [wire('t1', { title: 'Plan', template: true }), wire('s1', { parent: 't1', title: 'Notes' })];
 
+/** The row templates the database answers, for the hint on its rows (D-060). */
+let rowTemplates: Page[] = [];
+
 /** What the next refusal answers, by path ending; empty: everything succeeds. */
 const refusals = vi.hoisted(() => new Map<string, string>());
 
@@ -106,6 +109,7 @@ beforeEach(() => {
 	fetchStub.mockReset();
 	gotoStub.mockReset();
 	refusals.clear();
+	rowTemplates = [];
 	routeState.params = {};
 	fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
 		const path = String(url);
@@ -113,6 +117,7 @@ beforeEach(() => {
 			if (path.endsWith(tail)) return envelope({ errors: [{ code, message: code }] });
 		}
 		if (path.endsWith('/api/pages/templates')) return envelope({ data: TEMPLATES.map((one) => ({ ...one })) });
+		if (path.endsWith('/databases/row-templates')) return envelope({ data: rowTemplates.map((one) => ({ ...one })) });
 		if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE.map((one) => ({ ...one })) });
 		if (path.endsWith('/template/page/create')) return envelope({ data: wire('made1') });
 		if (path.endsWith('/page/filled/create')) return envelope({ data: wire(String(body(init).id)) });
@@ -305,5 +310,28 @@ describe('the blank page\'s hint', () => {
 		chips()[5]?.dispatchEvent(press);
 		expect(press.defaultPrevented).toBe(true);
 		expect(document.activeElement).toBe(editable);
+	});
+
+	it("on a row, offers its database's row templates alone, and a pick fills the row through the server", async () => {
+		// Mutation caught: the page templates or the built-ins offered on a row (D-060), *More templates…* there, or a row
+		// template written by the browser rather than `fillFromTemplate`.
+		rowTemplates = [wire('rt1', { title: 'Bug', template: true }), wire('rt2', { title: '', template: true })];
+		const { el } = entry();
+		mountWith(TemplateHint, { pageId: 'r9', entry: el, database: 'db1', now: () => BLANK });
+		await expect.poll(() => chips().map((one) => one.textContent?.trim())).toEqual(['Bug', m.tpl_untitled()]);
+		expect(document.querySelector('[data-template-hint]')?.getAttribute('aria-label')).toBe(m.db_tpl_hint());
+		expect(sent('/databases/row-templates')).toEqual([{ database_id: 'db1' }]);
+		expect(sent('/api/pages/templates')).toEqual([]);
+		await userEvent.click(chips()[0] as HTMLElement);
+		await expect.poll(() => sent('/page/content/create')).toEqual([{ id: 'r9', template_id: 'rt1' }]);
+	});
+
+	it('on a row of a database with no row template, shows no hint', async () => {
+		// Mutation caught: the hint drawn empty, or with the page templates, where the database has no row template.
+		const { el } = entry();
+		mountWith(TemplateHint, { pageId: 'r9', entry: el, database: 'db1', now: () => BLANK });
+		await expect.poll(() => sent('/databases/row-templates')).toHaveLength(1);
+		await new Promise((done) => setTimeout(done, 50));
+		expect(document.querySelector('[data-template-hint]')).toBeNull();
 	});
 });
