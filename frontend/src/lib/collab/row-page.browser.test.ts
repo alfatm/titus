@@ -629,6 +629,34 @@ describe("the layout of a row's page (D-070)", () => {
 		await expect.poll(() => v.container.querySelector('[data-row-section]')).not.toBeNull();
 	});
 
+	it('keeps the keys in the dialog after a change draws the focused control anew: one Ctrl+Z after another, and after a section deleted', async () => {
+		// Mutation caught: the focus not given back to a grip drawn in another group (the second Ctrl+Z lost), or lost with
+		// the button of the section it deleted.
+		const { room: db, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		await userEvent.click(document.querySelector('[data-rl-section-add]') as HTMLElement);
+		await expect.poll(() => (document.activeElement as HTMLElement | null)?.hasAttribute('data-rl-section-name')).toBe(true);
+		grip(c)?.focus();
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(() => names(v, '[data-row-section]')).toEqual(['C']);
+		await expect.poll(() => document.activeElement).toBe(grip(c));
+
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['Notes', 'B', 'C']);
+		await expect.poll(() => document.activeElement).toBe(grip(c));
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).toBeNull();
+		await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).not.toBeNull();
+
+		await userEvent.click(document.querySelector('[data-rl-section-delete]') as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).toBeNull();
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).not.toBeNull();
+	});
+
 	it('a locked database shows its layout and offers no Layout', async () => {
 		// Mutation caught: the layout read only where it may be changed, or *Layout* offered on a locked database.
 		const { room: db, edit, b } = threeProps();
