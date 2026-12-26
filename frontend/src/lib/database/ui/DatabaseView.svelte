@@ -274,7 +274,7 @@
 	import type { RowFiles } from './files-context';
 	import { filterBy } from './filter-edit';
 	import { withFaults } from './formula-words';
-	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
+	import { fieldName, kindLabel, pageTargets, relatedTargets, wordsOf } from './labels';
 	import AutomationsMenu from './AutomationsMenu.svelte';
 	import RowsBar from './RowsBar.svelte';
 	import { duplicateRowTemplate, makeRowTemplate, templateName, trashRowTemplate } from './row-template-acts';
@@ -955,6 +955,8 @@
 		? null
 		: {
 				...relationsOf(related, (row, prop) => store.stored(row, prop), () => targets),
+				// the pages a button's step may open (D-071)
+				pages: () => (treeQuery.data === undefined ? undefined : pageTargets(treeQuery.data)),
 				// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
 				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 			};

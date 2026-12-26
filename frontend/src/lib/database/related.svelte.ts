@@ -641,7 +641,8 @@ export function relationsOf(
 			const edit = related.edit(target);
 			if (edit === null || !edit.deleteProperty(other)) return null;
 			return () => void edit.restoreProperty(other);
-		}
+		},
+		hold: (targets) => related.hold(targets)
 	};
 }
 

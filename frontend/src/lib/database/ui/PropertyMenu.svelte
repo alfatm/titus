@@ -125,6 +125,7 @@
 		madeAs(given) === 'formula' && (given.expr ?? '') === '' ? 'formula' : given.type === 'button' && edit !== null && (given.button?.steps.length ?? 0) === 0 ? 'button' : null
 	);
 	let formula = $state<FormulaEditor | undefined>(undefined);
+	let button = $state<ButtonEditor | undefined>(undefined);
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let typeButton = $state<HTMLButtonElement | null | undefined>(undefined);
 	let closed = false;
@@ -336,6 +337,11 @@
 	bind:open={() => true, () => {}}
 	onOpenChange={(next, details) => {
 		if (next) return;
+		// the page picker a button's step opened stands outside the menu: the menu stays while it is up
+		if (button?.picking() === true) {
+			details.cancel();
+			return;
+		}
 		if (panel !== null && details.reason === 'escape-key') {
 			details.cancel();
 			panel = null;
@@ -383,7 +389,7 @@
 						</button>
 						<span class="hd">{fieldName(field)}</span>
 					</div>
-					<ButtonEditor {database} {field} {edit} {words} {members} {relations} {ondeleted} />
+					<ButtonEditor bind:this={button} {database} {field} {edit} {words} {members} {relations} {ondeleted} />
 				{:else if panel !== null && panel !== 'button' && edit !== null}
 					<OptionEdit {field} optionId={panel.option} {edit} ondone={() => (panel = null)} {ondeleted} />
 				{:else}

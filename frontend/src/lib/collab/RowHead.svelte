@@ -114,7 +114,7 @@
 	import { setRowFiles } from '#lib/database/ui/files-context';
 	import { Deletions } from '#lib/database/ui/deleted';
 	import { withFaults } from '#lib/database/ui/formula-words';
-	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
+	import { pageTargets, relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
 	import RowBlocked from '#lib/database/ui/RowBlocked.svelte';
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
@@ -420,6 +420,8 @@
 	 * holds it, and the databases. */
 	const relations = {
 		...relationsOf(related, (_row, prop) => values.get(prop), () => targets),
+		// the pages a button's step may open (D-071)
+		pages: () => (treeQuery.data === undefined ? undefined : pageTargets(treeQuery.data)),
 		// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
 		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 	};
