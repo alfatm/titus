@@ -163,26 +163,28 @@ fn decode_entities(run: &str, out: &mut String) {
 /// journal does not hold — half a page is never an answer.
 pub fn document(updates: &[Vec<u8>]) -> erris::Result<Doc> {
     let doc = Doc::new();
-    let mut txn = doc.transact_mut();
+    // A transaction per stored update, as each was applied live: see `collab::state_at` for why.
     for (number, update) in updates.iter().enumerate() {
         let decoded = Update::decode_v1(update).wrap_report(format_args!("stored update #{number} does not decode"));
         let decoded = match decoded {
             Ok(decoded) => decoded,
             Err(report) => return Err(report),
         };
-        let applied = txn.apply_update(decoded).wrap_report(format_args!("stored update #{number} does not apply"));
+        let applied = doc
+            .transact_mut()
+            .apply_update(decoded)
+            .wrap_report(format_args!("stored update #{number} does not apply"));
         let failed = applied.err();
         if let Some(report) = failed {
             return Err(report);
         }
     }
-    let pending = txn.has_missing_updates();
+    let pending = doc.transact().has_missing_updates();
     if pending {
         return Err(erris::report!(
             "the stored updates leave the document waiting for updates the journal does not hold"
         ));
     }
-    drop(txn);
     Ok(doc)
 }
 

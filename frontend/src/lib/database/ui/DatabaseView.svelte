@@ -1,8 +1,9 @@
 <!--
 	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
 	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
-	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list
-	or a calendar, as the view's kind says. The month a calendar shows is kept for its view while the page stands.
+	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list,
+	a calendar or a timeline, as the view's kind says. The month a calendar shows and the place a timeline looks at are kept for
+	its view while the page stands; the scale a timeline shows by its buttons is this member's own, kept in this browser.
 
 	The rows are the page's (`PageRows`, made by the page, which outlives this view: a lock remakes the editor and this
 	view with it, and what was typed must not go with them). What this member sees is worked out here, each step only
@@ -124,11 +125,13 @@
 			one.again();
 		}
 
-		/** Send `ids` to the trash: one toast with their number and *Undo*, which brings all of them back. */
-		trashMany(ids: readonly string[]): void {
+		/** Send `ids` to the trash: one toast with their number and *Undo*, which brings all of them back; `left`, the
+		 * sub-items they leave at the top level (D-064), said with it. */
+		trashMany(ids: readonly string[], left = 0): void {
 			if (ids.length === 0) return;
 			const all = [...ids];
-			toast(msg.db_rows_trashed({ n: all.length }), { action: { label: msg.toast_undo(), run: () => this.restoreMany(all) } });
+			const said = left > 0 ? msg.db_sub_trashed_many({ n: all.length, left }) : msg.db_rows_trashed({ n: all.length });
+			toast(said, { action: { label: msg.toast_undo(), run: () => this.restoreMany(all) } });
 			void this.store.trashMany(all).then((refused) => this.refuseMany('trash', refused, (again) => this.trashMany(again)));
 		}
 
@@ -188,7 +191,7 @@
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2 } from '@lucide/svelte';
+	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2 } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -234,7 +237,12 @@
 	import { formulasOf } from '../formula/columns';
 	import { DatabaseWork } from '../worked';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
-	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
+	import { readScale, scaleShown } from '../timeline';
+	import type { Place, Scale } from '../timeline';
+	import { foldedGroups, keepFolded, keepOpen, keepScale, keepSeenView, openRows, seenScale, seenView } from '../views-seen';
+	import { NO_TREE, doneField, doneOf, parentProperty, pickRule, subLines, treeOf } from '../sub-items';
+	import type { SubLine } from '../sub-items';
+	import type { SubView } from './sub-rows';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseCalendar from './DatabaseCalendar.svelte';
@@ -242,6 +250,7 @@
 	import DatabaseGallery from './DatabaseGallery.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
+	import DatabaseTimeline from './DatabaseTimeline.svelte';
 	import { Deletions } from './deleted';
 	import { SLOP } from './drag-items';
 	import type { Landed } from '../file-uploads.svelte';
@@ -452,8 +461,16 @@
 	$effect(() => {
 		if (!readonly) related.follow(raw);
 	});
+	/** The property that says a row's parent (D-064); undefined: sub-items are off. */
+	const parentField = $derived(parentProperty(database, id));
+	/** The tree of every row standing: worked out once a change. */
+	const tree = $derived(parentField === undefined ? NO_TREE : treeOf(all, parentField.id));
+	/** How this view shows sub-items; with them off, every row flat. */
+	const subMode = $derived(parentField === undefined ? 'flat' : (view.sub ?? 'nested'));
 	const searched = $derived(searchRows(all, query, database, words));
-	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
+	const passed = $derived(applyFilter(searched, shown.filter, database, words));
+	// a view of parent items alone shows the rows without a parent: in its counts, calculations, CSV and panel too
+	const filtered = $derived(subMode === 'parents' ? passed.filter((row) => !tree.parent.has(row.id)) : passed);
 	const kept = $derived.by(() => {
 		const keep = [...made];
 		if (held !== null) keep.push(held);
@@ -531,6 +548,95 @@
 		keepFolded(memberId, id, view.id, next);
 	}
 
+	// ---- Sub-items (D-064) --------------------------------------------------------------------------------------------
+
+	/** A table and a list nest; a board, a gallery and a calendar show every row. */
+	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list'));
+
+	/** The rows whose sub-items this member opened, by view: kept in this browser, folded at first. */
+	const opens = new SvelteMap<string, ReadonlySet<string>>();
+	const opened = $derived(opens.get(view.id) ?? openRows(memberId, id, view.id));
+
+	function setOpen(next: ReadonlySet<string>): void {
+		opens.set(view.id, next);
+		keepOpen(memberId, id, view.id, next);
+	}
+
+	function toggleRow(row: string, open: boolean): void {
+		if (opened.has(row) === open) return;
+		const next = new Set(opened);
+		if (open) next.add(row);
+		else next.delete(row);
+		setOpen(next);
+	}
+
+	/** *Expand all*, *Collapse all*. */
+	function openAll(open: boolean): void {
+		setOpen(open ? new Set(tree.children.keys()) : new Set());
+	}
+
+	const rowsById = $derived(new Map(all.map((row) => [row.id, row])));
+	/** Each parent's sub-items and how many are done, for the cards of a board and a gallery: worked out once a change. */
+	const badges = $derived.by(() => {
+		const out = new Map<string, { done: number | null; total: number }>();
+		if (parentField === undefined || (view.kind !== 'board' && view.kind !== 'gallery')) return out;
+		const field = doneField(database);
+		for (const [parent, ids] of tree.children) {
+			const children = ids.map((child) => rowsById.get(child)).filter((row): row is Row => row !== undefined);
+			out.set(parent, doneOf(children, field));
+		}
+		return out;
+	});
+	const badgeOf = (row: string): { done: number | null; total: number } | null => badges.get(row) ?? null;
+	/** The nested lines, by group (null: not grouped): a grouped view brings in no parent from elsewhere; everything is
+	 * open while the search box holds words. */
+	const nest = $derived.by((): ReadonlyMap<string | null, readonly SubLine[]> | null => {
+		if (!nesting) return null;
+		const base = { rows: rowsById, tree, open: query.trim() === '' ? opened : ('all' as const), add: !readonly };
+		const out = new Map<string | null, readonly SubLine[]>();
+		if (!grouped) out.set(null, subLines({ ...base, shown: list, dim: true }));
+		else for (const group of groups) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
+		return out;
+	});
+
+	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, the parent opened. */
+	function addSub(parent: string, group: Group | null): string | null {
+		const kids = tree.children.get(parent) ?? [];
+		const row = addRow(group, false, undefined, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
+		if (row !== null) toggleRow(parent, true);
+		return row;
+	}
+
+	const subView = $derived<SubView | null>(
+		nest === null || parentField === undefined ? null : { lines: nest, tree, field: parentField, toggle: toggleRow, add: addSub }
+	);
+
+	/** *New sub-item* from a row's menu: its title then typed where the view nests, else the row opened once stored. */
+	function newSubFromMenu(parent: string): void {
+		const row = addSub(parent, null);
+		if (row === null) return;
+		if (nesting && view.kind === 'list') {
+			void tick().then(() => listView?.focusRow(row));
+			return;
+		}
+		if (!nesting || view.kind !== 'table') {
+			opening = row;
+			return;
+		}
+		void tick().then(() => {
+			if (table?.focusCell(row, TITLE) !== true) return;
+			document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		});
+	}
+
+	/** The sub-items `gone` leave at the top level: their children not among them. */
+	function leftBy(gone: readonly string[]): number {
+		const set = new Set(gone);
+		let n = 0;
+		for (const row of gone) for (const child of tree.children.get(row) ?? []) if (!set.has(child)) n++;
+		return n;
+	}
+
 	// ---- Writing ------------------------------------------------------------------------------------------------------
 
 	/** One step of cells, recorded for Ctrl+Z: the other side of a relation is written into the rows that hold it, and a
@@ -576,7 +682,13 @@
 	/** What a relation's picker and its making are given: the related rows, what each row keeps unseen as it stands
 	 * here, and the databases. */
 	// svelte-ignore state_referenced_locally
-	const relations = readonly ? null : relationsOf(related, (row, prop) => store.stored(row, prop), () => targets);
+	const relations = readonly
+		? null
+		: {
+				...relationsOf(related, (row, prop) => store.stored(row, prop), () => targets),
+				// a row is never offered as its own parent, nor what stands under it (D-064)
+				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows)
+			};
 
 	/** The other sides of relations among the properties. */
 	const mirrors = $derived(mirrorsOf(database.properties));
@@ -584,15 +696,16 @@
 	/** A new row with what the filter shown and its group say, and on a calendar its `day`: after the group's last row,
 	 * after the last row, or first from the bar; made from the row template `from` (the default unless said), those values
 	 * standing over the template's (D-060). Its id; null when none is made. */
-	function addRow(group: Group | null, first: boolean, day?: string, from: string | null = defaultTemplate): string | null {
+	function addRow(group: Group | null, first: boolean, day?: string, from: string | null = defaultTemplate, under?: { parent: string; after: string }): string | null {
 		if (readonly) return null;
 		const groupBy = view.group;
 		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		if (under !== undefined && parentField !== undefined) values.set(parentField.id, { rows: [under.parent] });
 		const dated = view.date === undefined ? undefined : fieldOf(database, view.date);
 		// a date worked out (a formula's) is nobody's to write: the row is made with nothing of it
 		if (day !== undefined && dated !== undefined && !isComputed(dated)) values.set(dated.id, { date: day });
 		let after: string | null = null;
-		if (!first) after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
+		if (!first) after = under?.after ?? (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		const icon = from === null ? null : (templatesQuery.data?.find((one) => one.id === from)?.icon ?? null);
 		const row = from === null ? store.create(after, [{ title: '', icon: null, values }])[0] : store.createFrom(from, after, { title: '', icon, values });
 		if (row === undefined || row === null) return null;
@@ -631,9 +744,10 @@
 	 * focuses its line, a gallery its card, a board and a chart open it, and a calendar opens it on today in its month, else on the first
 	 * day of the month shown. */
 	function newFromBar(from: string | null = defaultTemplate): void {
-		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined, from);
+		const day = view.kind === 'calendar' ? calendar?.dayForNew() : view.kind === 'timeline' ? todayOf(today) : undefined;
+		const row = addRow(null, true, day, from);
 		if (row === null) return;
-		if (view.kind === 'board' || view.kind === 'calendar' || view.kind === 'chart') {
+		if (view.kind === 'board' || view.kind === 'calendar' || view.kind === 'timeline' || view.kind === 'chart') {
 			opening = row;
 			return;
 		}
@@ -726,7 +840,7 @@
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */
 	function onAuxclick(event: MouseEvent): void {
 		if (event.button !== 1 || !(event.target instanceof Element)) return;
-		const opener = event.target.closest('.open, [data-board-card]');
+		const opener = event.target.closest('.open, [data-board-card], [data-timeline-bar]');
 		const row = opener?.closest<HTMLElement>('[data-row]')?.dataset.row;
 		if (row === undefined) return;
 		event.preventDefault();
@@ -755,6 +869,7 @@
 					});
 				}
 			},
+			...(parentField === undefined ? [] : [{ label: m.db_sub_new(), icon: CornerDownRight, action: () => newSubFromMenu(row) }]),
 			// a template is made of a row the server holds, and under the lock none is made (D-060)
 			...(edit === null || !store.made(row) ? [] : [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(row) }]),
 			{
@@ -763,8 +878,10 @@
 				danger: true,
 				action: () => {
 					const title = titleOf(row);
+					const left = leftBy([row]);
 					store.trash(row);
-					toast(m.toast_trashed_one({ title }), { action: { label: m.toast_undo(), run: () => store.restore(row) } });
+					const said = left > 0 ? m.db_sub_trashed_one({ title, n: left }) : m.toast_trashed_one({ title });
+					toast(said, { action: { label: m.toast_undo(), run: () => store.restore(row) } });
 				}
 			}
 		);
@@ -922,8 +1039,14 @@
 	/** The row the last tick without Shift was on: a tick with Shift runs from it. */
 	let tickFrom: string | null = null;
 	const ticking = $derived(view.kind === 'table' || view.kind === 'list' || view.kind === 'gallery');
+	/** The rows ticks act on: those shown, and where the view nests, only those drawn (a folded row's sub-items are not). */
+	const tickable = $derived.by(() => {
+		if (nest === null) return list;
+		const drawn = new Set(drawnOrder);
+		return list.filter((row) => drawn.has(row.id));
+	});
 	/** The ticked rows shown, in their order: what every act touches. */
-	const tickedShown = $derived(ticked.size === 0 ? [] : list.filter((row) => ticked.has(row.id)).map((row) => row.id));
+	const tickedShown = $derived(ticked.size === 0 ? [] : tickable.filter((row) => ticked.has(row.id)).map((row) => row.id));
 	/** The ticked rows the filter or the search hides, those gone left out. */
 	const tickedHidden = $derived.by(() => {
 		if (ticked.size === 0) return 0;
@@ -932,7 +1055,7 @@
 		for (const id of ticked) if (ids.has(id)) n++;
 		return n - tickedShown.length;
 	});
-	const allTicked = $derived(list.length > 0 && tickedShown.length === list.length);
+	const allTicked = $derived(tickable.length > 0 && tickedShown.length === tickable.length);
 
 	/** Tick or untick `row`; `run`: tick every row drawn from the last one ticked without Shift to it. */
 	function tickRow(row: string, run: boolean): void {
@@ -954,7 +1077,7 @@
 	function tickAll(only = false): void {
 		const next = new Set(ticked);
 		const untick = !only && allTicked;
-		for (const row of list) {
+		for (const row of tickable) {
 			if (untick) next.delete(row.id);
 			else next.add(row.id);
 		}
@@ -977,7 +1100,7 @@
 		const next = new Set(ticked);
 		for (const id of gone) next.delete(id);
 		ticked = next;
-		rows.trashMany(gone);
+		rows.trashMany(gone, leftBy(gone));
 	}
 
 	function copyLinks(): void {
@@ -1038,6 +1161,9 @@
 			get unseen() {
 				return relations?.unseen(fieldOf(database, first.id) ?? field, tickedShown) ?? 0;
 			},
+			get rule() {
+				return relations?.rule(fieldOf(database, first.id) ?? field, tickedShown);
+			},
 			set: (value) => {
 				const now = fieldOf(database, first.id) ?? field;
 				set(tickedShown.map((row) => ({ row, field: now, value })));
@@ -1077,14 +1203,38 @@
 	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
 	const months = new SvelteMap<string, string>();
 
+	// ---- A timeline (D-063) ---------------------------------------------------------------------------------------------
+
+	let timelineView = $state<DatabaseTimeline | undefined>(undefined);
+	/** The place each timeline looks at, by its view: written by the timeline as it scrolls, kept while the page stands. */
+	const timelinePlaces = new Map<string, Place>();
+	/** The scale this member chose by a timeline's buttons, by its view; absent: what this browser kept. */
+	const ownScales = new SvelteMap<string, Scale | null>();
+	const timelineScale = $derived(scaleShown(ownScales.has(view.id) ? (ownScales.get(view.id) ?? null) : readScale(seenScale(memberId, id, view.id)), view.scale));
+
+	function placeOf(viewId: string): Place {
+		let place = timelinePlaces.get(viewId);
+		if (place === undefined) {
+			place = {};
+			timelinePlaces.set(viewId, place);
+		}
+		return place;
+	}
+
+	/** A scale's button: this member's own for the view from now on, in this browser; nothing is written. */
+	function chooseScale(scale: Scale): void {
+		ownScales.set(view.id, scale);
+		keepScale(memberId, id, view.id, scale);
+	}
+
 	/** What stands in an open editor is written now; false: it is no value, and the editor stays open on it. */
 	export function settle(): boolean {
-		return table?.settle() !== false;
+		return table?.settle() !== false && timelineView?.settle() !== false;
 	}
 
 	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
 	export function editing(): boolean {
-		return table?.isEditing() === true;
+		return table?.isEditing() === true || timelineView?.isEditing() === true;
 	}
 
 	/** The view's settings at `anchor`, its kind among them: an editor holding what is no value stays instead. */
@@ -1105,6 +1255,7 @@
 	export function focusFirst(): boolean {
 		const first = list[0];
 		if (view.kind === 'calendar') return calendar?.focusFirst() === true;
+		if (view.kind === 'timeline') return timelineView?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
 			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
@@ -1119,6 +1270,7 @@
 		if (view.kind === 'list') return listView?.focusRow(row) === true;
 		if (view.kind === 'gallery') return galleryView?.focusRow(row) === true;
 		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
+		if (view.kind === 'timeline') return timelineView?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
 	}
@@ -1130,6 +1282,14 @@
 	const drawnOrder = $derived.by(() => {
 		if (view.kind === 'calendar') return calendar?.order() ?? [];
 		if (view.kind === 'chart') return chartWalk?.view === view.id ? chartWalk.rows : list.map((row) => row.id);
+		if (nest !== null) {
+			const drawn: string[] = [];
+			for (const [key, lines] of nest) {
+				if (key !== null && folded.has(key)) continue;
+				for (const one of lines) if (one.kind === 'row' && !one.dimmed) drawn.push(one.row.id);
+			}
+			return [...new Set(drawn)];
+		}
 		if (!grouped) return list.map((row) => row.id);
 		const ids = new Set<string>();
 		for (const group of groups) {
@@ -1365,6 +1525,7 @@
 			onretry={retryCell}
 			ongiveup={giveUpCell}
 			ongroup={openSettings}
+			subOf={badgeOf}
 		/>
 	{:else if view.kind === 'calendar'}
 		<DatabaseCalendar
@@ -1388,6 +1549,39 @@
 			onretry={retryCell}
 			ongiveup={giveUpCell}
 		/>
+	{:else if view.kind === 'timeline'}
+		{#key view.id}
+			<DatabaseTimeline
+				bind:this={timelineView}
+				{database}
+				{view}
+				rows={list}
+				{groups}
+				total={all.length}
+				{words}
+				{members}
+				{relations}
+				{edit}
+				{readonly}
+				{unstored}
+				{folded}
+				onfold={fold}
+				onset={set}
+				onadd={(group, day) => {
+					const row = addRow(group, false, day);
+					if (row !== null) opening = row;
+				}}
+				{onopen}
+				{rowEntries}
+				onretry={retryCell}
+				ongiveup={giveUpCell}
+				onhold={hold}
+				scale={timelineScale}
+				onscale={chooseScale}
+				place={placeOf(view.id)}
+				ondeleted={deleted}
+			/>
+		{/key}
 	{:else if view.kind === 'chart'}
 		<DatabaseChart
 			{database}
@@ -1425,6 +1619,7 @@
 			onwant={(wanted) => previews.want(wanted)}
 			{ticked}
 			ontick={tickRow}
+			subOf={badgeOf}
 		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList
@@ -1450,6 +1645,7 @@
 			onhold={hold}
 			{ticked}
 			ontick={tickRow}
+			sub={subView}
 		/>
 	{:else}
 		<DatabaseTable
@@ -1485,6 +1681,7 @@
 			ontick={tickRow}
 			ontickall={() => tickAll()}
 			onrange={clearTicks}
+			sub={subView}
 		/>
 	{/if}
 	{#if bulk !== null && bulkAsk !== null}
@@ -1510,7 +1707,19 @@
 {/if}
 
 {#if settingsAt !== null}
-	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly ? undefined : () => void importCsv()} />
+	<ViewMenu
+		{database}
+		{view}
+		{edit}
+		anchor={settingsAt}
+		onclose={() => (settingsAt = null)}
+		ondeleted={deleted}
+		onopen={select}
+		oncsv={exportCsv}
+		oncsvin={readonly ? undefined : () => void importCsv()}
+		self={id}
+		onopenall={nesting ? openAll : undefined}
+	/>
 {/if}
 
 {#if csvFile !== null}

@@ -64,4 +64,12 @@ describe('firstShape', () => {
 		expect(shape.views).toEqual([{ id: expect.any(String), name: '', kind: 'calendar' }]);
 		expect(shape.rows).toBe(0);
 	});
+
+	it('a timeline starts as a calendar does', () => {
+		// Mutation caught: a timeline made with no date property, as another kind, or with empty rows drawn as no bar.
+		const shape = firstShape('timeline', NAMES);
+		expect(shape.properties).toEqual([{ id: expect.any(String), name: 'Date', type: 'date' }]);
+		expect(shape.views).toEqual([{ id: expect.any(String), name: '', kind: 'timeline' }]);
+		expect(shape.rows).toBe(0);
+	});
 });

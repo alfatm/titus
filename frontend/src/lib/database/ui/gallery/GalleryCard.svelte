@@ -16,6 +16,7 @@
 	import CellValue from '../CellValue.svelte';
 	import { fieldName } from '../labels';
 	import RowFault from '../RowFault.svelte';
+	import SubBadge from '../SubBadge.svelte';
 	import { holds } from '../view-rows';
 	import type { RowFault as Fault } from '../view-rows';
 
@@ -36,6 +37,7 @@
 		onmenu,
 		onretry,
 		ongiveup,
+		sub = null,
 		ticked = null,
 		ontick
 	}: {
@@ -59,6 +61,8 @@
 		onmenu: (anchor: HTMLElement) => void;
 		onretry: (prop: string) => void;
 		ongiveup: (prop: string) => void;
+		/** Its sub-items and how many are done (D-064); null: none. */
+		sub?: { done: number | null; total: number } | null;
 		/** Whether the row is ticked; null: rows are not ticked here. */
 		ticked?: boolean | null;
 		/** Its checkbox pressed; `run`: with Shift. */
@@ -123,6 +127,9 @@
 			<span class="sr-only">{`${name}: `}</span><CellValue {field} {row} {words} wrap />
 		</div>
 	{/each}
+	{#if sub !== null}
+		<SubBadge done={sub.done} total={sub.total} />
+	{/if}
 	{#if !readonly}
 		<div class="tools">
 			{#if faults.length > 0}

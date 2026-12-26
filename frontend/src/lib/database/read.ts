@@ -8,7 +8,8 @@
 // A relation names the database it points at by its page's id, and its other side names the relation it reads (D-055);
 // one naming neither as the shape writes them is skipped, as a malformed entry is, so nothing writes into what it cannot
 // point at. A formula's or a rollup's result type is not known here (D-057, D-061): what a view sets on one is kept when
-// it fits any result type, and cleaned by the result's own once they are worked out (`withResults`).
+// it fits any result type, and cleaned by the result's own once they are worked out (`withResults`). A relation's role
+// and a view's way of showing sub-items are read as stored (D-064); whether the role acts is `parentProperty`'s.
 
 import * as Y from 'yjs';
 
@@ -19,6 +20,8 @@ import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
+import { ROLES, SUB_MODES } from './sub-items';
+import type { Role, SubMode } from './sub-items';
 import { readPrefix, validPageId } from './values';
 import {
 	CARD_SIZES,
@@ -31,6 +34,7 @@ import {
 	PROPERTY_TYPES,
 	ROLLUP_CALCS,
 	STATUS_GROUPS,
+	TIMELINE_SCALES,
 	TITLE,
 	VIEWS_ALL_MAX,
 	VIEWS_MAX,
@@ -116,6 +120,8 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			if (!validPageId(target) || (mirror !== undefined && !validId(mirror))) continue;
 			property.target = target;
 			if (mirror !== undefined) property.mirror = mirror;
+			const role = roleOf(map.get('role'));
+			if (role !== undefined) property.role = role;
 		}
 		out.push(property);
 		if (out.length >= PROPERTIES_MAX) break;
@@ -164,6 +170,7 @@ export function readColumns(cols: unknown, properties: ReadonlyArray<Property & 
 		const calc = own?.get('calc');
 		const field = f.id === TITLE ? { id: TITLE, name: '', type: 'title' as const, options: [] } : fields.get(f.id);
 		if (typeof calc === 'string' && field !== undefined && calcsFor(field).includes(calc as Calc)) column.calc = calc as Calc;
+		if (f.id !== TITLE && own?.get('side') === true) column.side = true;
 		return { column, key, id: f.id };
 	});
 	placed.sort((a, b) => {
@@ -197,6 +204,22 @@ function cardCoverOf(stored: unknown, properties: readonly Property[]): string |
 /** A gallery's card size: one of `CARD_SIZES`; anything else reads as medium. */
 function cardSizeOf(stored: unknown): CardSize | undefined {
 	return CARD_SIZES.find((size) => size === stored);
+}
+
+/** A timeline's end property: a live one that is a date and not `date`; anything else reads as none. */
+function dateEndOf(stored: unknown, date: string | undefined, properties: readonly Property[]): string | undefined {
+	if (stored === date) return undefined;
+	return properties.find((p) => p.id === stored && asSeen(p).some((f) => f.type === 'date'))?.id;
+}
+
+/** A relation's role (D-064): one of `ROLES`; anything else reads as none. Whether it acts is `parentProperty`'s. */
+function roleOf(stored: unknown): Role | undefined {
+	return ROLES.find((role) => role === stored);
+}
+
+/** How a view shows sub-items: one of `SUB_MODES`; anything else reads as nested. */
+function subOf(stored: unknown): SubMode | undefined {
+	return SUB_MODES.find((mode) => mode === stored);
 }
 
 /** A database's document as the client shows it. */
@@ -243,11 +266,18 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (cover !== undefined) view.cover = cover;
 			const card = cardSizeOf(map.get('card'));
 			if (card !== undefined) view.card = card;
+			const dateEnd = dateEndOf(map.get('dateEnd'), view.date, properties);
+			if (dateEnd !== undefined) view.dateEnd = dateEnd;
+			const scale = TIMELINE_SCALES.find((one) => one === map.get('scale'));
+			if (scale !== undefined) view.scale = scale;
+			if (map.get('noSide') === true) view.noSide = true;
 			// a chart's settings (D-066): each key that fits kept, read against the properties by `chartOf`
 			const chart = map.get('chart');
 			if (chart instanceof Y.Map) view.chart = readChart(chart.toJSON());
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
+			const sub = subOf(map.get('sub'));
+			if (sub !== undefined) view.sub = sub;
 			return view;
 		});
 	const viewIds = new Set(viewsRoot.keys());

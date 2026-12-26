@@ -4,6 +4,7 @@
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
 import type { ChartStored } from './chart';
+import type { Role, SubMode } from './sub-items';
 
 /** The types of a property: the first wave's, a relation to another database (D-055), files (D-059), a formula (D-057)
  * and a rollup over a relation (D-061). */
@@ -85,8 +86,12 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'chart';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'chart'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart'];
+
+/** A timeline's scale, as its view stores it (D-063); absent: month. */
+export type TimelineScale = 'day' | 'week' | 'quarter' | 'year';
+export const TIMELINE_SCALES: readonly TimelineScale[] = ['day', 'week', 'quarter', 'year'];
 
 /** A gallery's card size (D-062); absent: medium. */
 export type CardSize = 'small' | 'large';
@@ -226,6 +231,8 @@ export interface Property {
 	of?: string;
 	rollup?: RollupCalc;
 	computed?: true;
+	/** What a relation to its own database says of a row (D-064): `parent`, the row it stands under. */
+	role?: Role;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -246,6 +253,7 @@ export interface Field {
 	of?: string;
 	rollup?: RollupCalc;
 	computed?: true;
+	role?: Role;
 }
 
 /** A column of a view: every live property and the title, in the view's order, the title first unless moved. */
@@ -255,6 +263,8 @@ export interface Column {
 	width?: number;
 	wrap: boolean;
 	calc?: Calc;
+	/** A timeline's table at the left has a column for it (D-063); the title always has. */
+	side?: true;
 }
 
 export interface View {
@@ -275,11 +285,20 @@ export interface View {
 	cover?: string;
 	/** A gallery's card size; absent: medium. */
 	card?: CardSize;
+	/** A timeline's second date property, where a bar ends when its date holds no end of its own (D-063): live, a
+	 * date, and not `date`; absent: none. */
+	dateEnd?: string;
+	/** A timeline's scale for everyone (D-063); absent: month. */
+	scale?: TimelineScale;
+	/** A timeline shows no table at the left. */
+	noSide?: true;
 	/** A chart's settings as stored (D-066), each key absent for its default; read against the database by `chartOf`. */
 	chart?: ChartStored;
 	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
 	 * database's own, shown on its page and by a block without a `set`. */
 	set?: string;
+	/** How the view shows sub-items (D-064): absent, nested; `parents`, rows without a parent alone; `flat`, every row. */
+	sub?: SubMode;
 }
 
 /** A row as the server answers it, its values by property id. */

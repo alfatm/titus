@@ -9,6 +9,7 @@ import {
 	Calendar,
 	CalendarDays,
 	ChartColumn,
+	ChartGantt,
 	CircleChevronDown,
 	CircleDotDashed,
 	Clock,
@@ -111,6 +112,7 @@ const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	list: m.db_kind_list,
 	calendar: m.db_kind_calendar,
 	gallery: m.db_kind_gallery,
+	timeline: m.db_kind_timeline,
 	chart: m.db_kind_chart
 };
 
@@ -121,6 +123,7 @@ const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = {
 	list: List,
 	calendar: CalendarDays,
 	gallery: LayoutGrid,
+	timeline: ChartGantt,
 	chart: ChartColumn
 };
 

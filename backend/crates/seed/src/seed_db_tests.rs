@@ -116,8 +116,7 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
             ("dependencies", 1),
             ("feed view", 1),
             ("form view", 1),
-            ("sub-items", 1),
-            ("timeline view", 2)
+            ("sub-items", 1)
         ],
         "and what the databases hold that Titus has none for"
     )?;

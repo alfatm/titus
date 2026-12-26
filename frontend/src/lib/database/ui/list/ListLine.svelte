@@ -4,10 +4,12 @@
 	each named to a screen reader and in a title. A value's link opens on its own press. The ⋯, shown on hover, opens the
 	row's menu; a row with a cell not stored wears `RowFault`'s mark. Where rows are ticked, a checkbox stands before the
 	title, shown on hover, on the focused line and while any row is ticked, no cell of the grid: the row itself is said
-	selected. What a press, a key or a drag does is the list's: the line only hands them on.
+	selected. What a press, a key or a drag does is the list's: the line only hands them on. Nested (D-064), the title
+	stands at its depth after a toggle that opens and folds the row's sub-items, the row said at its level and open or
+	not; a parent drawn only for its sub-item is dimmed and says why.
 -->
 <script lang="ts">
-	import { Ellipsis } from '@lucide/svelte';
+	import { ChevronRight, Ellipsis } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Field, Row, Words } from '../../types';
@@ -32,7 +34,8 @@
 		onretry,
 		ongiveup,
 		ticked = null,
-		ontick
+		ontick,
+		ontoggle
 	}: {
 		line: Line & { kind: 'row' };
 		/** The line's place in the grid, for a screen reader (`aria-rowindex`). */
@@ -52,13 +55,27 @@
 		ticked?: boolean | null;
 		/** Its checkbox pressed; `run`: with Shift. */
 		ontick?: (run: boolean) => void;
+		/** Its sub-items opened or folded, nested. */
+		ontoggle?: (open: boolean) => void;
 	} = $props();
 
 	const row = $derived(line.row);
+	const sub = $derived(line.sub);
 	const shown = $derived(fields.filter((f) => holds(f, row)));
 </script>
 
-<div role="row" class="lr" class:ticked={ticked === true} aria-rowindex={index} aria-selected={ticked === null ? undefined : ticked ? 'true' : 'false'}>
+<div
+	role="row"
+	class="lr"
+	class:ticked={ticked === true}
+	class:ghost={sub?.dimmed === true}
+	aria-rowindex={index}
+	aria-selected={ticked === null ? undefined : ticked ? 'true' : 'false'}
+	aria-level={sub === undefined ? undefined : sub.depth + 1}
+	aria-expanded={sub === undefined || sub.children === 0 ? undefined : sub.open}
+	title={sub?.dimmed === true ? m.db_sub_dimmed() : undefined}
+	data-dimmed={sub?.dimmed === true ? '' : undefined}
+>
 	<!-- svelte-ignore a11y_click_events_have_key_events: the list hears the keys of every line, Enter opening it -->
 	<div
 		role="gridcell"
@@ -83,6 +100,24 @@
 				onclick={(event) => ontick?.(event.shiftKey)}
 			/>
 		{/if}
+		{#if sub !== undefined}
+			<span class="ind" style:width={`${sub.depth * 18}px`} aria-hidden="true"></span>
+			{#if sub.children > 0 && !sub.dimmed}
+				<button
+					type="button"
+					class="stg"
+					class:open={sub.open}
+					tabindex="-1"
+					aria-hidden="true"
+					title={sub.open ? m.db_sub_collapse() : m.db_sub_expand({ n: sub.children })}
+					onpointerdown={(event) => event.stopPropagation()}
+					onclick={() => ontoggle?.(!sub.open)}
+					data-sub-toggle><ChevronRight size={14} aria-hidden="true" /></button
+				>
+			{:else}
+				<span class="stg none" aria-hidden="true"></span>
+			{/if}
+		{/if}
 		<span class="lt"><CellValue field={titleField} {row} {words} /></span>
 		{#if shown.length > 0}
 			<span class="lp">
@@ -104,6 +139,49 @@
 </div>
 
 <style>
+	/* offidia's `.db-sub-ind`, `.db-sub-tg`, `.sub-ghost`. */
+	.ind {
+		flex: none;
+		height: 1px;
+		margin-right: -8px;
+	}
+
+	.stg {
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		margin-right: -4px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--faint);
+		cursor: pointer;
+	}
+
+	.stg :global(svg) {
+		transition: transform 0.12s;
+	}
+
+	.stg.open :global(svg) {
+		transform: rotate(90deg);
+	}
+
+	.stg:hover {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	.stg.none {
+		cursor: default;
+	}
+
+	.ghost .li {
+		opacity: 0.5;
+	}
+
 	/* offidia's `.db-li` (db-view-list.css). */
 	.li {
 		display: flex;

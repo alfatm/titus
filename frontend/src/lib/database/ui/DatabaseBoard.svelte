@@ -71,6 +71,8 @@
 		ongiveup(row: string, prop: string): void;
 		/** *Choose a property to group by*, when the view has none it can be grouped by. */
 		ongroup(anchor: HTMLElement): void;
+		/** A row's sub-items and how many are done (D-064); null: it has none, or sub-items are off. */
+		subOf?(row: string): { done: number | null; total: number } | null;
 	}
 
 	let {
@@ -90,7 +92,8 @@
 		rowEntries,
 		onretry,
 		ongiveup,
-		ongroup
+		ongroup,
+		subOf = () => null
 	}: Props = $props();
 
 	const field = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
@@ -455,6 +458,7 @@
 						onmenu={(anchor) => openRowMenu(row, anchor)}
 						onretry={(prop) => onretry(row.id, prop)}
 						ongiveup={(prop) => ongiveup(row.id, prop)}
+						sub={subOf(row.id)}
 					/>
 				{/each}
 				{#if column.left > 0}

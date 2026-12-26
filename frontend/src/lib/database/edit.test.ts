@@ -315,6 +315,43 @@ describe('views', () => {
 		expect([stored('cover'), stored('card')]).toEqual([undefined, undefined]);
 		expect(edit.setCard(gallery, null)).toBe(false);
 	});
+
+	// Mutation: an end property taken that is no date or is the view's date, month written instead of no key, the
+	// same choice written again, the table at the left stored as shown, the title given a side column, or the settings
+	// dropped through the view's kinds.
+	it("sets a timeline's end, scale, its table at the left and the columns there, kept through its kinds", () => {
+		const { doc, edit, updates } = fresh();
+		const start = edit.addProperty({ type: 'date', name: 'Start' }) ?? '';
+		const end = edit.addProperty({ type: 'date', name: 'End' }) ?? '';
+		const text = edit.addProperty({ type: 'text', name: 'Note' }) ?? '';
+		const timeline = edit.addView('timeline', '') ?? '';
+		const stored = (key: string): unknown => (doc.getMap('views').get(timeline) as Y.Map<unknown>).get(key);
+		const shown = () => readDatabase(doc).views.find((v) => v.id === timeline);
+		expect(shown()?.date).toBe(start);
+		expect(edit.setDateEnd(timeline, text)).toBe(false);
+		expect(edit.setDateEnd(timeline, start)).toBe(false);
+		expect(edit.setDateEnd(timeline, end)).toBe(true);
+		const before = updates();
+		expect(edit.setDateEnd(timeline, end)).toBe(false);
+		expect(edit.setScale(timeline, null)).toBe(false);
+		expect(edit.setSideShown(timeline, true)).toBe(false);
+		expect(updates()).toBe(before);
+		expect(edit.setScale(timeline, 'quarter')).toBe(true);
+		expect(edit.setSideShown(timeline, false)).toBe(true);
+		expect(stored('noSide')).toBe(true);
+		expect(edit.setSideColumn(timeline, 'title', true)).toBe(false);
+		expect(edit.setSideColumn(timeline, text, true)).toBe(true);
+		expect(edit.setKind(timeline, 'table')).toBe(true);
+		expect(edit.setKind(timeline, 'timeline')).toBe(true);
+		expect(shown()).toMatchObject({ kind: 'timeline', dateEnd: end, scale: 'quarter', noSide: true });
+		expect(shown()?.columns.find((c) => c.prop === text)?.side).toBe(true);
+		expect(edit.setDateEnd(timeline, null)).toBe(true);
+		expect(edit.setScale(timeline, null)).toBe(true);
+		expect(edit.setSideShown(timeline, true)).toBe(true);
+		expect(edit.setSideColumn(timeline, text, false)).toBe(true);
+		expect([stored('dateEnd'), stored('scale'), stored('noSide')]).toEqual([undefined, undefined, undefined]);
+		expect(shown()?.columns.some((c) => c.side === true)).toBe(false);
+	});
 });
 
 describe('undo', () => {

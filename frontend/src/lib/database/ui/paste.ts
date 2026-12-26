@@ -6,6 +6,7 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import type { DatabaseEdit } from '../edit';
+import type { PickRule } from '../sub-items';
 import { isComputed } from '../types';
 import type { Field, Option, Property, ReadWords, Value } from '../types';
 import { parseValue, rowsNamed, sameValue } from '../values';
@@ -128,7 +129,7 @@ export interface PasteCell {
 }
 
 /** Why a cell was not pasted. */
-export type PasteWhy = 'computed' | 'unreadable' | 'locked' | 'option' | 'missing';
+export type PasteWhy = 'computed' | 'unreadable' | 'locked' | 'option' | 'missing' | 'loop';
 
 export interface PasteRefusal {
 	field: Field;
@@ -197,6 +198,22 @@ export function readPaste(cells: readonly PasteCell[], words: ReadWords, locked:
 	return out;
 }
 
+/** `read` with each relation cell kept to the rule `rule` answers for its field and row (D-064): a cell naming a row
+ * never offered there (the row itself, or what stands under it, as its parent) is refused as `loop`; a value of one row
+ * at most keeps its first. A row to make has no rule. */
+export function keepRules(read: PasteRead, rule: (field: Field, row: string) => PickRule | undefined): PasteRead {
+	const cells: ReadCell[] = [];
+	const refused = [...read.refused];
+	for (const c of read.cells) {
+		const kept = typeof c.row === 'string' && c.value !== null && 'rows' in c.value ? rule(c.field, c.row) : undefined;
+		const rows = c.value !== null && 'rows' in c.value ? c.value.rows : [];
+		if (kept === undefined) cells.push(c);
+		else if (rows.some((id) => kept.never.has(id))) refused.push({ field: c.field, why: 'loop', text: '' });
+		else cells.push(kept.one && rows.length > 1 ? { ...c, value: { rows: rows.slice(0, 1) } } : c);
+	}
+	return { ...read, cells, refused };
+}
+
 /** A paste to write: the cells of rows standing (a cell that changes nothing left out), the values of the rows to make,
  * what was refused, and how many cells were pasted. */
 export interface PasteWrite {
@@ -260,6 +277,8 @@ export function refusedOne(refusal: PasteRefusal): string {
 			return m.db_paste_locked();
 		case 'missing':
 			return m.db_paste_missing({ names: shortText(text) });
+		case 'loop':
+			return m.db_sub_refused();
 		default:
 			return m.db_paste_bad({ text: shortText(text), type: typeLabel(field.type) });
 	}
@@ -277,6 +296,7 @@ function reasons(refused: readonly PasteRefusal[], columns: number): string {
 		if (r.why === 'computed') said.push(m.db_paste_why_computed({ name }));
 		else if (r.why === 'locked') said.push(m.db_paste_why_locked({ name }));
 		else if (r.why === 'missing') said.push(m.db_paste_why_missing({ name, names: shortText(r.text) }));
+		else if (r.why === 'loop') said.push(m.db_paste_why_loop({ name }));
 		else said.push(m.db_paste_why_bad({ name, type: typeLabel(r.field.type).toLocaleLowerCase(), text: shortText(r.text) }));
 	}
 	if (columns > 0) said.push(m.db_paste_why_columns({ n: columns }));
