@@ -4,9 +4,9 @@ Settled before the code; the owner left these choices to the lead, who took them
 principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
 
 Built so far: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
-rows made, opened, duplicated, dragged and trashed, Ctrl+Z, *New database* from the sidebar, a row's properties under
-its title on its own page, a view exported as CSV, and a CSV's rows imported into a database. Not built yet: the side
-panel, and everything of the second wave (D-053).
+rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
+sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
+database. Not built yet: everything of the second wave (D-053).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -103,7 +103,11 @@ Where the database's page differs from offidia, as a member meets it:
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
 | Ctrl+Z in the view | this member's own cell, property and view changes (D-006); in the title, the title's | one undo for both would take back a cell from the title, unseen |
 | A property, an option or a view deleted | a toast with *Undo* that brings back exactly that | Ctrl+Z may already have moved past it |
-| A row opened | as a page, its properties under its title; with Ctrl or a middle press, in a new tab | the side panel is not built |
+| A row opened | in a panel beside the database (`/p/<database>?row=<row>`), with *Open as page* in its bar and the row's menu; with Ctrl or a middle press, in a new tab; as a page where the window is under 760 wide | the table stays in sight while a row is read or filled |
+| The panel and Back | opening a row from a closed panel is a step of the history, going from row to row in it is not, so Back closes the panel | Back walking every row looked at would take a dozen presses to leave the database |
+| The panel's shape | one side panel, the same for every view; no centred window and no choice per view | one way to open a row is learnt once; offidia's other two wait until someone misses them |
+| Previous and next row | Ctrl+Shift+K and Ctrl+Shift+J, taken only while the key is the panel's | offidia's keys; outside the panel they stay the browser's (its console in Chrome, in Firefox) |
+| Leaving a row in the panel | an edit not yet stored is waited for up to two seconds, then the question is asked; one navigation asks one question for both views | a step between rows should not ask while the save is merely on its way |
 | A row made under a filter it does not meet | shows until the focus leaves it | it would vanish as it is made |
 | The row being edited | stays where it stood though a sort would move it, until the focus leaves it | rows jumping under the caret lose the place |
 | The view shown | the one last opened in this browser, unless the address names one (`?v=`) | a link to a view opens that view |

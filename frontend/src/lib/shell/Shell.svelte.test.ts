@@ -12,11 +12,13 @@ import { registerNewPage } from './new-page';
 import { offerPageMenu } from './page-menu.svelte';
 import { showLockBadge } from './page-lock.svelte';
 import { sidebar } from './sidebar.svelte';
+import { panelShown } from './row-panel.svelte';
+import { FakeSocket } from '#lib/test-support/fake-room';
 import { theme } from '#lib/theme/theme.svelte';
 
 // `goto` stands in as a spy: what these tests pin is *when* the shell navigates and where.
 const gotoStub = vi.hoisted(() => vi.fn());
-vi.mock('$app/navigation', () => ({ goto: gotoStub }));
+vi.mock('$app/navigation', () => ({ goto: gotoStub, beforeNavigate: () => {} }));
 
 // The star's wire: the real `RpcClient` over a stand-in `fetch`, the way `page-tree.svelte.test.ts`
 // stubs its own, and `$app/state`'s `page` as a Svelte proxy a test can move — the shell reads
@@ -32,6 +34,11 @@ vi.mock('$app/state', () => {
 		page: {
 			get params(): Record<string, string | undefined> {
 				return holder.current.params;
+			},
+			/** The open page's address, as the route would have it; `row` stands for the side panel's query. */
+			get url(): URL {
+				const { id, row } = holder.current.params;
+				return new URL(`https://test.example/p/${id ?? ''}${row === undefined ? '' : `?row=${row}`}`);
 			}
 		},
 		/** Test-only: hand `page` a fresh proxy from the current module generation and answer with it. */
@@ -625,5 +632,63 @@ describe('Shell scroll box', () => {
 		state.params = { id: 'b' };
 		await tick();
 		expect(spy).not.toHaveBeenCalled();
+	});
+});
+
+describe('Shell side panel', () => {
+	beforeEach(() => {
+		vi.stubGlobal('WebSocket', function FakeWebSocket(): FakeSocket {
+			return new FakeSocket();
+		} as unknown as typeof WebSocket);
+		fetchStub.mockImplementation(async (url: unknown) =>
+			envelope({ data: String(url).endsWith('/api/pages/inbox') ? { unread: 0, entries: [] } : [] })
+		);
+	});
+
+	afterEach(() => {
+		cleanup();
+		vi.unstubAllGlobals();
+		Object.defineProperty(window, 'innerWidth', { value: 1024, configurable: true });
+		gotoStub.mockClear();
+	});
+
+	it('an address naming a row shows the panel beside the page, and closes it when the row leaves the address', async () => {
+		// Mutation caught: the row in the address read nowhere (a reload or a copied address loses the panel), the panel
+		// standing on after the address dropped its row, or the views not told which row stands there.
+		const state = await appPage();
+		state.params = { id: 'db', row: 'r1' };
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		expect(container.querySelector('.split [data-row-panel]')).not.toBeNull();
+		expect({ ...panelShown }).toEqual({ database: 'db', row: 'r1' });
+		state.params = { id: 'db' };
+		await tick();
+		expect(container.querySelector('[data-row-panel]')).toBeNull();
+		expect({ ...panelShown }).toEqual({ database: null, row: null });
+	});
+
+	it('a window made narrow keeps the panel it shows', async () => {
+		// Mutation caught: the panel taken down by a resize: no guard is asked, so what is typed and not stored goes.
+		const state = await appPage();
+		state.params = { id: 'db', row: 'r1' };
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		Object.defineProperty(window, 'innerWidth', { value: 700, configurable: true });
+		window.dispatchEvent(new Event('resize'));
+		await tick();
+		expect(container.querySelector('[data-row-panel]')).not.toBeNull();
+		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
+	it('an address naming a row met in a window with no room for the panel goes to the row\'s page, in its place', async () => {
+		// Mutation caught: the panel squeezed into a narrow window, or the row's page pushed as a new step (Back would
+		// bounce to the address that sent it there).
+		Object.defineProperty(window, 'innerWidth', { value: 700, configurable: true });
+		const state = await appPage();
+		state.params = { id: 'db', row: 'r1' };
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		expect(container.querySelector('[data-row-panel]')).toBeNull();
+		expect(gotoStub).toHaveBeenCalledWith('/p/r1', { replace: true });
 	});
 });

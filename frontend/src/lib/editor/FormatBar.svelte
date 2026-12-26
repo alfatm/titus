@@ -45,10 +45,27 @@
 		return { model, undo, nav, blocks };
 	}
 
+	/** Whether the bar stands over this editor's blocks. */
+	function owns(): boolean {
+		const el = bar.el;
+		return el !== null && blocks !== null && blocks.contains(el);
+	}
+
+	/** Whether the document's selection stands in this editor's blocks. */
+	function selectionHere(): boolean {
+		const sel = document.getSelection();
+		const node = sel === null || sel.rangeCount === 0 ? null : sel.getRangeAt(0).commonAncestorContainer;
+		return node !== null && blocks !== null && blocks.contains(node);
+	}
+
 	// The bar recomputes on every selection of the document while this editor is mounted (offidia's
-	// `updateFmt` on `selectionchange`); it starts clean, so no earlier editor's selection lingers.
-	bar.clear();
-	const onSelectionChange = (): void => bar.update(host());
+	// `updateFmt` on `selectionchange`); it starts clean, so no earlier editor's selection lingers. The bar is one for
+	// the window, and a second editor may stand beside this one (a row open beside its database): each recomputes only
+	// a selection in its own blocks, or the bar it stands over, and only the editor the bar stands over draws it.
+	if (bar.el === null || !bar.el.isConnected) bar.clear();
+	const onSelectionChange = (): void => {
+		if (selectionHere() || owns()) bar.update(host());
+	};
 	document.addEventListener('selectionchange', onSelectionChange);
 	onDestroy(() => document.removeEventListener('selectionchange', onSelectionChange));
 
@@ -62,7 +79,7 @@
 		if (frame !== 0) return;
 		frame = requestAnimationFrame(() => {
 			frame = 0;
-			bar.refresh(host());
+			if (selectionHere() || owns()) bar.refresh(host());
 			const sliding = blocks?.getAnimations({ subtree: true }).some((one) => one.playState === 'running') ?? false;
 			if (sliding) onMove();
 		});
@@ -112,7 +129,7 @@
 	/** Escape anywhere (offidia's events.js:67): the bar goes until the selection changes. A standing link field
 	 * answers its own Escape (`linkKeydown`); with the focus elsewhere it is put down the same way. */
 	function onWindowKeydown(event: KeyboardEvent): void {
-		if (event.key !== 'Escape' || event.isComposing || !bar.visible) return;
+		if (event.key !== 'Escape' || event.isComposing || !bar.visible || !owns()) return;
 		if (!bar.linkOpen) bar.dismiss();
 		else if (event.target !== linkInput) cancelLink(host());
 	}
@@ -142,7 +159,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} onmousedowncapture={onWindowMousedown} />
 
-{#if bar.visible}
+{#if bar.visible && owns()}
 	<div
 		bind:this={barEl}
 		class="fmtbar"

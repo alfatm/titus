@@ -59,6 +59,22 @@ describe('title-select', () => {
 		expect(takeTitleSelect('a')).toBe(true);
 	});
 
+	it("the side panel's request lands where the address names the row beside its database", async () => {
+		// Mutation caught: a request for the panel dropped because the path is the database's, not the row's (a card just
+		// made opens with its title unfocused), or kept when the panel ended on another row.
+		const href = 'https://test.example/p/db?row=a';
+		vi.stubGlobal('location', { pathname: '/p/db', search: '?row=a', href });
+		gotoStub.mockResolvedValueOnce(undefined);
+		await openWithTitleSelect('a', href, { replace: false, reset: false });
+		expect(gotoStub).toHaveBeenCalledWith(href, { replace: false, reset: false });
+		expect(takeTitleSelect('a')).toBe(true);
+
+		vi.stubGlobal('location', { pathname: '/p/db', search: '?row=b', href: 'https://test.example/p/db?row=b' });
+		gotoStub.mockResolvedValueOnce(undefined);
+		await openWithTitleSelect('a', href, { replace: false, reset: false });
+		expect(takeTitleSelect('a')).toBe(false);
+	});
+
 	it('a later request is not dropped by an earlier navigation that ends elsewhere', async () => {
 		// Mutation caught: the drop not checking the request is still its own — a second page made while the
 		// first navigation was being cancelled loses its selected title.

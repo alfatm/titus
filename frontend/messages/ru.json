@@ -1326,5 +1326,13 @@
 	"db_value_empty": "Пусто",
 	"db_row_value_refused": "{name} не сохранено: у строки не больше {max} значений, каждое в своих пределах",
 	"db_row_props_reading": "Свойства читаются…",
-	"db_row_props_failed": "Свойства сейчас не показать"
+	"db_row_props_failed": "Свойства сейчас не показать",
+	"row_panel_label": "Строка рядом с базой",
+	"row_panel_width": "Ширина боковой панели",
+	"row_panel_close": "Закрыть (Esc)",
+	"row_panel_open_page": "Открыть как страницу",
+	"row_panel_previous": "Предыдущая строка ({key})",
+	"row_panel_next": "Следующая строка ({key})",
+	"row_panel_position": "Строка {at} из {count}",
+	"shortcuts_row_panel": "Предыдущая / следующая строка в боковой панели"
 }

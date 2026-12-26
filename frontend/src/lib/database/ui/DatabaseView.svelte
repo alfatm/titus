@@ -13,8 +13,10 @@
 	The view shown is the one this member last opened here, kept in this browser, unless the address names one
 	(`?v=`); a tab chosen goes into the address. Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y take back and make again this member's
 	last change here, a cell's or a property's or a view's (D-006), when no field is being typed in; a property, an
-	option or a view deleted says so with *Undo*, which brings back exactly that. A row opens as a page, in a new tab
-	with Ctrl or a middle press. In the trash (`readonly`) nothing is written: rows open and the view exports as a CSV, and that is all.
+	option or a view deleted says so with *Undo*, which brings back exactly that. A row opens in the side panel beside the
+	database, marked here while it stands there, or as a page from its menu; in a new tab with Ctrl or a middle press. A
+	database shown in the panel itself opens its row beside it in place of the page behind. In the trash (`readonly`) nothing
+	is written: rows open as pages and the view exports as a CSV, and that is all.
 -->
 <script lang="ts" module>
 	import { DatabaseRows } from '../rows.svelte';
@@ -130,7 +132,7 @@
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, Copy, Ellipsis, Link, ListFilter, Search, Settings2, Trash2 } from '@lucide/svelte';
+	import { ArrowUpDown, ArrowUpRight, Copy, Ellipsis, Link, ListFilter, PanelRight, Search, Settings2, Trash2 } from '@lucide/svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -143,6 +145,7 @@
 	import { useMember } from '#lib/session/session.svelte';
 	import { askAgain } from '#lib/session/unsaved';
 	import { places } from '#lib/shell/places.svelte';
+	import { openInPanel, panelRows, panelShown } from '#lib/shell/row-panel.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
@@ -181,7 +184,8 @@
 		rows,
 		locked = false,
 		readonly = false,
-		today
+		today,
+		panel = false
 	}: {
 		/** The database page's document: the live one, or the trash's version read-only. */
 		doc: Y.Doc;
@@ -194,6 +198,8 @@
 		readonly?: boolean;
 		/** The present day dates are worded against. */
 		today: Date;
+		/** Shown in the side panel: the rows of the page behind are not this view's to keep. */
+		panel?: boolean;
 	} = $props();
 
 	// Bound to the initial document: the page remakes this view for another one.
@@ -222,9 +228,10 @@
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
-	/** The view asked for: the address's, else the one last opened here; one that no longer stands gives way to the first. */
+	/** The view asked for: the address's, else the one last opened here; one that no longer stands gives way to the first.
+	 * The address names the view of the page's database, never of one shown in the panel. */
 	// svelte-ignore state_referenced_locally
-	let chosen = $state<string | null>(new URL(location.href).searchParams.get('v') ?? seenView(memberId, id));
+	let chosen = $state<string | null>((panel ? null : new URL(location.href).searchParams.get('v')) ?? seenView(memberId, id));
 	const view = $derived(database.views.find((one) => one.id === chosen) ?? database.views[0]);
 	const shown = $derived(own.effective(view, database));
 
@@ -236,6 +243,7 @@
 		opening = null;
 		chosen = viewId;
 		keepSeenView(memberId, id, viewId);
+		if (panel) return;
 		const url = new URL(location.href);
 		url.searchParams.set('v', viewId);
 		try {
@@ -343,7 +351,7 @@
 		return row;
 	}
 
-	/** A board's new row: made, then opened once it is stored. */
+	/** A board's new row: made, then opened once it is stored, its title to be typed. */
 	let opening = $state<string | null>(null);
 	$effect(() => {
 		const row = opening;
@@ -353,7 +361,7 @@
 		if (shows && !made) return;
 		untrack(() => {
 			opening = null; // a row refused is gone from the view: tried again later, it opens nothing unasked
-			if (made) openRow(row, false);
+			if (made) openRow(row, 'panel', true);
 		});
 	});
 
@@ -413,20 +421,23 @@
 	/** The last press in the view: Ctrl or ⌘ with it opens a row in a new tab. */
 	let press: { newTab: boolean; at: number } | null = null;
 
-	function openRow(row: string, newTab: boolean): void {
+	/** Open `row` beside the database, as its page, or in a new tab; `title`: with its title to be typed. The trash's
+	 * version opens rows as pages only. */
+	function openRow(row: string, where: 'panel' | 'page' | 'tab', title = false): void {
 		const path = `/p/${encodeURIComponent(row)}`;
-		if (newTab) {
+		if (where === 'tab') {
 			window.open(path, '_blank', 'noopener');
 			return;
 		}
-		// The page's leave guard settles an open editor and asks when something would be lost.
-		void goto(path);
+		// The leave guards settle an open editor and ask when something would be lost.
+		if (where === 'page' || readonly) void goto(path);
+		else void openInPanel(id, row, { title });
 	}
 
 	function onopen(row: string): void {
 		const last = press;
 		press = null;
-		openRow(row, last !== null && last.newTab && Date.now() - last.at < 1000);
+		openRow(row, last !== null && last.newTab && Date.now() - last.at < 1000 ? 'tab' : 'panel');
 	}
 
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */
@@ -436,7 +447,7 @@
 		const row = opener?.closest<HTMLElement>('[data-row]')?.dataset.row;
 		if (row === undefined) return;
 		event.preventDefault();
-		openRow(row, true);
+		openRow(row, 'tab');
 	}
 
 	function titleOf(row: string): string {
@@ -446,7 +457,8 @@
 
 	function rowEntries(row: string): MenuEntry[] {
 		const entries: MenuEntry[] = [
-			{ label: m.db_open(), icon: ArrowUpRight, action: () => openRow(row, false) },
+			{ label: m.db_open(), icon: readonly ? ArrowUpRight : PanelRight, action: () => openRow(row, 'panel') },
+			...(readonly ? [] : [{ label: m.row_panel_open_page(), icon: ArrowUpRight, action: () => openRow(row, 'page') }]),
 			{ label: m.tree_copy_link(), icon: Link, action: () => void copyText(`${location.origin}/p/${row}`, m.toast_link_copied()) }
 		];
 		if (readonly) return entries;
@@ -625,10 +637,65 @@
 			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
 			return card !== undefined && focusCard(card.id);
 		}
-		if (view.kind === 'list') return listView?.focusRow(first.id) === true;
-		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
-		return table?.focusCell(first.id, column) === true;
+		return focusRow(first.id);
 	}
+
+	/** The focus to `row`'s first cell, its line or its card; false when the view does not show it. */
+	function focusRow(row: string): boolean {
+		if (view.kind === 'board') return focusCard(row);
+		if (view.kind === 'list') return listView?.focusRow(row) === true;
+		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
+		return table?.focusCell(row, column) === true;
+	}
+
+	// ---- The side panel ---------------------------------------------------------------------------------------------
+
+	/** The rows shown, in the order drawn, a folded group's left out: what the panel's previous and next walk. */
+	const drawnOrder = $derived.by(() => {
+		if (!grouped) return list.map((row) => row.id);
+		const ids = new Set<string>();
+		for (const group of groups) {
+			if (view.kind !== 'board' && folded.has(group.key)) continue;
+			for (const row of group.rows) ids.add(row.id);
+		}
+		return [...ids];
+	});
+
+	/** The live view of the page's own database: the one the panel stands beside. */
+	// svelte-ignore state_referenced_locally
+	const besidePanel = !readonly && !panel;
+	// The focus the panel gives back as it closes: to its row, or the view when the row is not shown.
+	$effect(() => {
+		if (besidePanel) panelRows.keep(id, drawnOrder, (row) => focusRow(row) || focusFirst());
+	});
+
+	let rootEl = $state<HTMLDivElement | undefined>();
+	/** The row standing in the panel beside this database. */
+	const current = $derived(besidePanel && panelShown.database === id ? panelShown.row : null);
+	// The row in the panel is marked wherever the view draws it, a row drawn later as the view scrolls too, and scrolled
+	// to as it comes. The table, the board and the list each wear `data-row` on the element of a row.
+	$effect(() => {
+		const root = rootEl;
+		const row = current;
+		if (root === undefined) return;
+		const mark = (): void => {
+			for (const el of root.querySelectorAll<HTMLElement>('[data-row][aria-current]')) {
+				if (el.dataset.row !== row) el.removeAttribute('aria-current');
+			}
+			if (row === null) return;
+			for (const el of root.querySelectorAll<HTMLElement>(`[data-row="${CSS.escape(row)}"]`)) el.setAttribute('aria-current', 'true');
+		};
+		mark();
+		const drawn = row === null ? null : root.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"]`);
+		(drawn?.querySelector<HTMLElement>('[data-prop="title"]') ?? drawn)?.scrollIntoView({ block: 'nearest' });
+		const watch = new MutationObserver(mark);
+		watch.observe(root, { childList: true, subtree: true });
+		return () => watch.disconnect();
+	});
+
+	onDestroy(() => {
+		if (besidePanel) panelRows.drop(id);
+	});
 
 	onDestroy(() => {
 		stopDatabase();
@@ -642,6 +709,7 @@
      control inside keeps its own keys. -->
 <div
 	class="db"
+	bind:this={rootEl}
 	data-database={id}
 	onkeydown={onKeydown}
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
@@ -931,6 +999,11 @@
 
 	.chips[hidden] {
 		display: none;
+	}
+
+	/* The row standing in the side panel beside the database. */
+	.db :global([data-row][aria-current='true']) {
+		background: var(--sel);
 	}
 
 	/* A line that says what went wrong, with its way out. */

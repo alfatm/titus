@@ -45,7 +45,38 @@
 	or a value's open editor, counts as unsaved as the rows do and is settled before the leave question and a lock. A row
 	moved out of its database loses those lines at once; a database it left while holding an edit of this tab stays joined,
 	unseen, until the page closes.
+	A view in the side panel beside its database (`panel`) leaves to the page behind it everything that stands once in a
+	window: the tab's title and icon, the topbar's ⋯ and lock badge, the history, the panel of comments, the search's
+	document, and the jumps to a block or a thread, which lead to the page itself. It keeps the rest. Its `leave` settles
+	what is open, waits a moment for the edits to be stored and asks only then; one navigation asks at most one question,
+	however many views hold something.
 -->
+<script lang="ts" module>
+	import * as m from '#lib/paraglide/messages.js';
+
+	/** The answer each navigation got: the page and the panel beside it both weigh it, and only the first one asks. */
+	const answers = new WeakMap<object, boolean>();
+
+	/** The member said to leave as the panel asked, before the navigation that follows: it asks no second time. */
+	let granted = false;
+
+	/** A leave already granted is this navigation's answer, whichever view weighs it first. */
+	function takeGrant(navigation: object): void {
+		if (!granted) return;
+		granted = false;
+		answers.set(navigation, true);
+	}
+
+	/** Whether the member leaves with what is not stored, asked once a navigation. */
+	function askOnce(navigation: object): boolean {
+		const was = answers.get(navigation);
+		if (was !== undefined) return was;
+		const go = confirm(m.page_leave_confirm());
+		answers.set(navigation, go);
+		return go;
+	}
+</script>
+
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { ALargeSmall, Copy, LayoutTemplate, Lock, MessageSquare, MoveHorizontal, Upload } from '@lucide/svelte';
@@ -55,7 +86,6 @@
 	import { api } from '#lib/api';
 	import type { CommentThread as CommentThreadWire, Page } from '#lib/api/generated';
 	import { queryClient } from '#lib/api/query-client';
-	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, dropBlockJump, holdBlockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
@@ -103,6 +133,7 @@
 	import { dropThreadJump, holdThreadJump, takeThreadJump, threadJump } from './thread-jump.svelte';
 	import { editOf, lastEditedLine, lastEditOf } from './last-edited';
 	import { placeOutside, whereIs } from '#lib/shell/places.svelte';
+	import { panelRow } from '#lib/shell/row-panel.svelte';
 	import { databaseKind } from '#lib/database/kind';
 	import DatabaseView, { PageRows } from '#lib/database/ui/DatabaseView.svelte';
 	import { versionStamp } from '#lib/history/history';
@@ -120,7 +151,27 @@
 	/** The tab icon of a database that has no icon of its own. */
 	const DATABASE_ICON = 'icon:database';
 
-	let { id, deps, hash = '', trashed: trashedDeps = {} }: { id: string; deps?: LivePageDeps; hash?: string; trashed?: Partial<TrashedDeps> } = $props();
+	let {
+		id,
+		deps,
+		hash = '',
+		trashed: trashedDeps = {},
+		panel = false,
+		lockShown = $bindable(false)
+	}: {
+		id: string;
+		deps?: LivePageDeps;
+		hash?: string;
+		trashed?: Partial<TrashedDeps>;
+		/** Shown in the side panel beside its database, the page behind it holding what stands once in a window. */
+		panel?: boolean;
+		/** Whether the page is drawn locked, for the panel's bar to say. */
+		lockShown?: boolean;
+	} = $props();
+	/** What stands once in a window is this view's: it is no panel. Bound to the first value, as the view stands as
+	 * the one or the other for its life. */
+	// svelte-ignore state_referenced_locally
+	const windowsOwn = !panel;
 
 	// Deliberately bound to the initial `id` and `deps`: a new id is a new page — the route remounts
 	// this view under `{#key}` — and the deps stand for the life of the connection.
@@ -451,9 +502,6 @@
 		];
 	}
 
-	// The offer stands while this view lives, at rank 5: before the export rows, as offidia's *View comments*.
-	const releaseCommentsMenu = offerPageMenu(commentsEntries, 5);
-
 	/** Whether the page is locked (D-039). */
 	const locked = $derived(live.look.locked === true);
 	/** Whether the editor is drawn locked, made afresh when this changes: it follows `locked`. */
@@ -517,18 +565,19 @@
 		];
 	}
 
-	// The offer stands while this view lives, at rank 1: above everything else in the ⋯, as offidia's.
-	const releaseLookMenu = offerPageMenu(lookEntries, 1);
-
 	/** The page was unlocked from the topbar's badge: the badge offers to lock it again until it is clicked or another
 	 * page opens. A lock from anywhere ends the offer. */
 	let relock = $state(false);
 	$effect(() => {
 		if (locked) relock = false;
 	});
+	// A panel says its lock in its own bar.
+	$effect(() => {
+		if (panel) lockShown = drawnLocked;
+	});
 	// The badge stands while the page is locked or the offer to lock again stands; this view's own, taken back with it.
 	$effect(() => {
-		if (!live.ready || (!locked && !relock)) return;
+		if (!windowsOwn || !live.ready || (!locked && !relock)) return;
 		const again = !locked;
 		return showLockBadge({
 			relock: again,
@@ -556,9 +605,9 @@
 			return;
 		}
 		if (at.kind !== 'page') return;
-		const box = thread.resolved === null ? document.querySelector<HTMLElement>('.page-discussion') : null;
+		const box = thread.resolved === null ? pageRoot().querySelector<HTMLElement>('.page-discussion') : null;
 		if (box === null) {
-			document.querySelector<HTMLElement>('[data-edit="title"]')?.scrollIntoView({ block: 'center' });
+			pageRoot().querySelector<HTMLElement>('[data-edit="title"]')?.scrollIntoView({ block: 'center' });
 			return;
 		}
 		box.scrollIntoView({ block: 'center' });
@@ -626,18 +675,12 @@
 		];
 	}
 
-	// The offer stands while this view lives, at rank 10: the export rows come before history's.
-	const releaseMdMenu = offerPageMenu(exportEntries, 10);
-
 	/** The ⋯'s *Save as template* (offidia's `saveAsTemplate`): a copy of the page and what stands under it as a template
 	 * (D-050). Not on a template's page, nor before the templates answered, which tells whether it is one. */
 	function templateEntries(): MenuEntry[] {
 		if (templates.data === undefined || template !== null) return [];
 		return [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(client, id) }];
 	}
-
-	// The offer stands while this view lives, at rank 15: after the export rows, before history's.
-	const releaseTemplateMenu = offerPageMenu(templateEntries, 15);
 
 	/** Whether the page's blocks are blank (offidia's `isBlankPage`): read at once and again at each change of them. */
 	let blank = $state(false);
@@ -690,6 +733,7 @@
 	 * before the menu is built (offidia's `selSnap`). */
 	let pressed: { selected: Selected | null; at: number } | null = null;
 	$effect(() => {
+		if (!windowsOwn) return;
 		const onPress = (event: PointerEvent): void => {
 			const target = event.target;
 			if (target instanceof Element && target.closest('[data-page-more]') !== null) {
@@ -737,15 +781,26 @@
 		return notes.map((note) => ({ note }));
 	}
 
-	// The offer stands while this view lives, at rank 100: the foot of the ⋯, under every row.
-	const releaseStatsMenu = offerPageMenu(statsEntries, 100);
+	// The page's offers to the topbar's ⋯, while this view stands, each at its rank: the look and lock above everything
+	// else, as offidia's; the comments before the export rows, as its *View comments*; the export rows before history's;
+	// *Save as template* after them; how long the page is at the foot, under every row. A view in the side panel offers
+	// none: the ⋯ is the page's behind it.
+	const releaseMenus = windowsOwn
+		? [
+				offerPageMenu(lookEntries, 1),
+				offerPageMenu(commentsEntries, 5),
+				offerPageMenu(exportEntries, 10),
+				offerPageMenu(templateEntries, 15),
+				offerPageMenu(statsEntries, 100)
+			]
+		: [];
 
 	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
 	// only once the document has arrived: until the first sync the live title is empty, and the row is
 	// better off keeping the server's copy than flashing *Untitled*. The document itself stands here too,
-	// for the search dialog's *In current page* scope to search inside.
+	// for the search dialog's *In current page* scope to search inside. The page's own: a panel's row claims neither.
 	$effect(() => {
-		if (!live.ready) return;
+		if (!windowsOwn || !live.ready) return;
 		openTitle.id = id;
 		openTitle.title = live.title;
 		openDocument.id = id;
@@ -790,7 +845,7 @@
 	// block once it shows, never before (D-036).
 	$effect(() => {
 		const pending = blockJump.pending;
-		if (pending === null || pending.pageId !== id) return;
+		if (!windowsOwn || pending === null || pending.pageId !== id) return;
 		if (!shows) {
 			untrack(() => holdBlockJump(id));
 			return;
@@ -828,7 +883,7 @@
 	// a thread no longer here leaves it unread.
 	$effect(() => {
 		const pending = threadJump.pending;
-		if (pending === null || pending.pageId !== id) return;
+		if (!windowsOwn || pending === null || pending.pageId !== id) return;
 		if (!shows) {
 			untrack(() => holdThreadJump(id));
 			return;
@@ -883,6 +938,12 @@
 
 	/** The live editor's entry, where the title is looked for. */
 	let entryEl = $state<HTMLDivElement | null>(null);
+	/** The trash's read-only version's entry. */
+	let trashedEl = $state<HTMLDivElement | null>(null);
+	/** Where this view's own elements are looked for: never the document, which may show a second view beside. */
+	function pageRoot(): ParentNode {
+		return entryEl ?? trashedEl ?? document;
+	}
 
 	/** Where the scroller stood as the editor is made afresh for a lock or an unlock: put back once it shows. */
 	let scrollAt: { el: Element; top: number } | null = null;
@@ -943,9 +1004,12 @@
 
 	onDestroy(() => {
 		destroyed = true;
-		// A jump this view held goes with it: opening the page later by hand jumps nowhere.
-		dropBlockJump(id);
-		dropThreadJump(id);
+		// A jump this view held goes with it: opening the page later by hand jumps nowhere. A panel holds none, and the
+		// page of its row may hold one now.
+		if (windowsOwn) {
+			dropBlockJump(id);
+			dropThreadJump(id);
+		}
 		live.onRows = null;
 		pageRows?.destroy();
 		rowDb?.destroy();
@@ -955,15 +1019,11 @@
 		tells.close();
 		releaseUnsaved();
 		releaseSignedIn();
-		releaseMdMenu();
-		releaseTemplateMenu();
-		releaseCommentsMenu();
-		releaseLookMenu();
-		releaseStatsMenu();
+		for (const release of releaseMenus) release();
 		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
 		// destroyed, and that view's claim must stand. The document goes with it, by the same rule.
-		if (openTitle.id === id) openTitle.id = null;
-		if (openDocument.id === id) {
+		if (windowsOwn && openTitle.id === id) openTitle.id = null;
+		if (windowsOwn && openDocument.id === id) {
 			openDocument.id = null;
 			openDocument.model = null;
 		}
@@ -975,20 +1035,55 @@
 	/** The way back for a sign-in opened in a new tab: this page's own path. */
 	const signInHref = $derived(`/sign-in?return_to=${encodeURIComponent(`/p/${id}`)}`);
 
-	beforeNavigate((navigation) => {
-		// A hash or a query change keeps this page open: nothing is left, nothing to ask. One that reloads
-		// the document (another origin, a reload link) does leave it.
-		const stays =
-			!navigation.willUnload &&
-			navigation.to !== null &&
-			navigation.to.url.pathname === navigation.from?.url.pathname;
-		// What an open editor of a cell or a value holds is handed on first, so it counts; one still open holds what is no
-		// value.
+	/** What is typed here and not stored, once what an open editor of a cell or a value holds is handed on: one still
+	 * open holds what is no value. A pick not told yet stops nothing: it is kept in this browser for the member's next
+	 * page. */
+	function holding(): boolean {
 		dbView?.settle();
 		rowHead?.settle();
-		// A pick not told yet stops nothing: it is kept in this browser for the member's next page.
-		const unsaved = live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true;
-		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => confirm(m.page_leave_confirm()));
+		return live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true;
+	}
+
+	/** How long `leave` waits for the edits to be stored before it asks. */
+	const LEAVE_WAIT_MS = 2000;
+	/** How often `leave` looks whether the rows of a database shown here are stored. */
+	const LEAVE_LOOK_MS = 50;
+
+	/** The rows on their way to the server stored, or `ms` gone by. */
+	async function rowsSaved(ms: number): Promise<void> {
+		for (let left = ms; left > 0 && rowsSaving; left -= LEAVE_LOOK_MS) {
+			await new Promise((resolve) => setTimeout(resolve, LEAVE_LOOK_MS));
+		}
+	}
+
+	/** The panel leaves this page by the navigation `go`: what is open is settled, the edits are given a moment to be
+	 * stored, and only what is still not stored asks the leave question. Declined, nothing goes. */
+	export async function leave(go: () => Promise<void>): Promise<void> {
+		if (holding()) {
+			await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS), rowsSaved(LEAVE_WAIT_MS)]);
+			// gone meanwhile by another navigation, which weighed what it held
+			if (destroyed) return;
+			if (holding()) {
+				const free = confirm(m.page_leave_confirm());
+				if (!free) return;
+				granted = true;
+			}
+		}
+		try {
+			await go();
+		} finally {
+			granted = false;
+		}
+	}
+
+	beforeNavigate((navigation) => {
+		// A hash or a query change keeps a page open: nothing is left, nothing to ask. One that reloads the document
+		// (another origin, a reload link) does leave it. The panel's row stays only while the address names it.
+		const to = navigation.willUnload ? null : navigation.to;
+		const stays = to !== null && (panel ? panelRow(to.url) === id : to.url.pathname === navigation.from?.url.pathname);
+		const unsaved = holding();
+		takeGrant(navigation);
+		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => askOnce(navigation));
 		if (blocked) navigation.cancel();
 		gotoHash = !blocked && navigation.type === 'goto' ? blockIdOf(navigation.to?.url.hash ?? '') : null;
 	});
@@ -1041,9 +1136,11 @@
 </script>
 
 <svelte:head>
-	<title>{headTitle}</title>
-	{#if faviconHref !== null}
-		<link rel="icon" href={faviconHref} />
+	{#if windowsOwn}
+		<title>{headTitle}</title>
+		{#if faviconHref !== null}
+			<link rel="icon" href={faviconHref} />
+		{/if}
 	{/if}
 </svelte:head>
 
@@ -1099,7 +1196,7 @@
 
 {#snippet liveBody()}
 	{#if isDatabase === true && pageRows !== null}
-		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} locked={drawnLocked} {today} />
+		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} locked={drawnLocked} {today} {panel} />
 	{:else if kindFailed}
 		<p class="kind-line" role="status" data-kind-failed>{m.db_kind_unknown_failed()}</p>
 	{/if}
@@ -1120,26 +1217,28 @@
 		{/if}
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
-	<div class="page-entry" class:db={isDatabase === true}>
+	<div class="page-entry" class:db={isDatabase === true} bind:this={trashedEl}>
 		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} {ops} readonly headEnd={trashedHeadEnd} comments={trashedComments} body={isDatabase === false ? undefined : trashedBody} />
 	</div>
 {/if}
 
-<CommentsPanel
-	open={panelOpen}
-	model={shownModel}
-	threads={allThreads}
-	{me}
-	ops={live.ready ? liveComments.ops : null}
-	{drafts}
-	pages={panelPages}
-	onclose={() => (panelOpen = false)}
-	ongo={goToThread}
-	at={panelAt}
-	failed={commentsFailed}
-/>
+{#if windowsOwn}
+	<CommentsPanel
+		open={panelOpen}
+		model={shownModel}
+		threads={allThreads}
+		{me}
+		ops={live.ready ? liveComments.ops : null}
+		{drafts}
+		pages={panelPages}
+		onclose={() => (panelOpen = false)}
+		ongo={goToThread}
+		at={panelAt}
+		failed={commentsFailed}
+	/>
 
-<PageHistory {id} {live} />
+	<PageHistory {id} {live} />
+{/if}
 
 <style>
 	/* offidia's faint tone: one quiet line above the title, nothing to click unless the session died. */

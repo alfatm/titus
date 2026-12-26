@@ -58,6 +58,7 @@
 	import { favoritesQuery } from './favorites.svelte';
 	import { openLibrary } from './library-dialog.svelte';
 	import { openMembers } from './members-dialog.svelte';
+	import { followEdge } from './edge-drag';
 	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
 	import { openShortcutHelp } from './shortcut-help.svelte';
 	import { RECENT_READ, sideSections } from './side-sections.svelte';
@@ -238,69 +239,48 @@
 	let endRz: (() => void) | null = null;
 
 	/**
-	 * offidia's `sideRzDown` (view-shell.js:195-216): a left press on the handle tracks the pointer across the
-	 * window. Moves under 3px are not a drag; once one starts, `document.body` wears `side-resizing` until the
-	 * release. Wanted widths under SIDE_SHUT put the sidebar away, and back over them in the same drag open it
-	 * again; anything else follows `clampWidth`. The release decides what was asked: a press that never dragged
-	 * closes the sidebar, a drag that ends closed stores nothing, and a drag that ends open keeps its width.
-	 * The handle captures the pointer, so a release outside the window still ends the drag; a `pointercancel`
-	 * ends it as a release would, and a second press while one runs ends the first before it starts.
+	 * offidia's `sideRzDown` (view-shell.js:195-216), followed by `followEdge`: wanted widths under SIDE_SHUT put the
+	 * sidebar away, and back over them in the same drag open it again; anything else follows `clampWidth`. The release
+	 * decides what was asked: a press that never dragged closes the sidebar, a drag that ends closed stores nothing, and
+	 * a drag that ends open keeps its width. A second press while one runs ends the first before it starts.
 	 */
 	function sideRzDown(event: PointerEvent): void {
 		if (event.button !== 0) return;
 		event.preventDefault();
 		if (endRz !== null) endRz();
-		const handle = event.currentTarget;
-		if (handle instanceof Element) {
-			try {
-				handle.setPointerCapture(event.pointerId);
-			} catch {
-				/* A pointer already gone has nothing to capture; the window's listeners still see its end. */
-			}
-		}
-		const x0 = event.clientX;
 		const w0 = sidebar.width;
 		let nw = w0;
-		let moved = false;
-
-		const move = (ev: PointerEvent): void => {
-			const want = w0 + ev.clientX - x0;
-			if (!moved) {
-				if (Math.abs(want - w0) < 3) return;
-				moved = true;
-				document.body.classList.add('side-resizing');
-			}
-			if (want < SIDE_SHUT) {
-				if (sidebar.open) sidebar.setOpen(false);
-				return;
-			}
-			if (!sidebar.open) sidebar.setOpen(true);
-			nw = clampWidth(want, window.innerWidth);
-			dragWidth = nw;
-		};
-		const up = (ev: PointerEvent): void => {
-			stop();
-			if (!moved) {
-				// A press alone is offidia's click-to-close on the handle; a cancelled press closes nothing.
-				if (ev.type === 'pointerup') sidebar.setOpen(false);
-				return;
-			}
-			// Ended closed: the width keeps its pre-drag value — nothing is stored.
-			if (!sidebar.open) return;
-			if (nw !== w0) sidebar.setWidth(nw);
-		};
-		const stop = (): void => {
-			window.removeEventListener('pointermove', move);
-			window.removeEventListener('pointerup', up);
-			window.removeEventListener('pointercancel', up);
-			document.body.classList.remove('side-resizing');
+		const done = (): void => {
 			dragWidth = null;
 			endRz = null;
 		};
-		endRz = stop;
-		window.addEventListener('pointermove', move);
-		window.addEventListener('pointerup', up);
-		window.addEventListener('pointercancel', up);
+		const stop = followEdge(event, 'side-resizing', {
+			move: (dx) => {
+				const want = w0 + dx;
+				if (want < SIDE_SHUT) {
+					if (sidebar.open) sidebar.setOpen(false);
+					return;
+				}
+				if (!sidebar.open) sidebar.setOpen(true);
+				nw = clampWidth(want, window.innerWidth);
+				dragWidth = nw;
+			},
+			end: (moved, released) => {
+				done();
+				if (!moved) {
+					// A press alone is offidia's click-to-close on the handle; a cancelled press closes nothing.
+					if (released) sidebar.setOpen(false);
+					return;
+				}
+				// Ended closed: the width keeps its pre-drag value — nothing is stored.
+				if (!sidebar.open) return;
+				if (nw !== w0) sidebar.setWidth(nw);
+			}
+		});
+		endRz = () => {
+			stop();
+			done();
+		};
 	}
 
 	/** Keys on the focused handle: the arrows walk 10px, Home and End go to the bounds; each stores at once. */
