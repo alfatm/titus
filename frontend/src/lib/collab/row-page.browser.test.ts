@@ -485,3 +485,183 @@ describe("a row's page with sub-items", () => {
 		await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe(`/p/${sent.rows[0].id}`);
 	});
 });
+
+describe("the layout of a row's page (D-070)", () => {
+	/** A database with *Notes*, *B* and *C*, text all three. */
+	function threeProps(): { room: Y.Doc; edit: DatabaseEdit; notes: string; b: string; c: string } {
+		const { room, notes, edit } = databaseRoom();
+		const b = edit.addProperty({ type: 'text', name: 'B' }) as string;
+		const c = edit.addProperty({ type: 'text', name: 'C' }) as string;
+		return { room, edit, notes, b, c };
+	}
+
+	const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-row-layout]');
+	const grip = (prop: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-rl-grip="${CSS.escape(prop)}"]`);
+	/** The names of a list of the page's properties. */
+	const names = (v: View, selector: string): string[] => [...v.container.querySelectorAll(`${selector} dt`)].map(text);
+	const place = (db: Y.Doc, prop: string): unknown => db.getMap<Y.Map<unknown>>('props').get(prop)?.get('place');
+
+	afterEach(() => {
+		localStorage.removeItem(`titus:db-sections:${MEMBER}:${DB}`);
+	});
+
+	async function openLayout(v: View): Promise<void> {
+		await userEvent.click(v.container.querySelector('[data-row-layout-open]') as HTMLElement);
+		await expect.poll(() => dialog()).not.toBeNull();
+	}
+
+	it('pins a property moved by keys in the dialog, its name above its value, and one Ctrl+Z takes back the last move', async () => {
+		// Mutation caught: a step that does not cross from the first group into the pinned, the pinned not drawn in their own
+		// line, the change written as more than one step of the database's undo (or under an origin it does not take), or
+		// Ctrl+Z in the dialog handed to the page's own undo.
+		const { room: db, notes, b, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		grip(b)?.focus();
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['B', 'Notes', 'C']);
+		await expect.poll(() => document.activeElement).toBe(grip(b));
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.poll(() => names(v, '[data-row-pins]')).toEqual(['B']);
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['Notes', 'C']);
+		expect(place(db, b)).toBeUndefined();
+		await expect.poll(() => sentPlace(v, db, b)).toBe('pin');
+		await expect.poll(() => document.activeElement).toBe(grip(b));
+
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => v.container.querySelector('[data-row-pins]')).toBeNull();
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['B', 'Notes', 'C']);
+		expect(text(titleEl(v))).toBe('Row');
+		void notes;
+		void c;
+	});
+
+	it('drags a property into the pinned in the dialog, and hides the names of the pinned by its switch', async () => {
+		// Mutation caught: a drop above a group's head placed in the group before it, a drop index off by one, or the switch
+		// of the names not read by the page.
+		const { room: db, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		const head = document.querySelector<HTMLElement>('[data-rl-group="pin"] [data-rl-head]') as HTMLElement;
+		const from = grip(c) as HTMLElement;
+		from.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, clientY: from.getBoundingClientRect().top + 2 }));
+		window.dispatchEvent(new PointerEvent('pointermove', { clientY: head.getBoundingClientRect().bottom - 1 }));
+		window.dispatchEvent(new PointerEvent('pointerup', {}));
+		await expect.poll(() => names(v, '[data-row-pins]')).toEqual(['C']);
+		const pinName = v.container.querySelector<HTMLElement>('[data-row-pins] dt') as HTMLElement;
+		expect(getComputedStyle(pinName).width).not.toBe('1px');
+
+		await userEvent.click(document.querySelector('[data-rl-switch="pinNames"]') as HTMLElement);
+		await expect.poll(() => getComputedStyle(v.container.querySelector('[data-row-pins] dt') as HTMLElement).width).toBe('1px');
+	});
+
+	it('hides a property when empty and another always, both shown by N more, and Hide in a property\'s menu', async () => {
+		// Mutation caught: *Hide when empty* hiding a value that holds something, *Always hide* showing one, *N more* not
+		// opening what hides, or *Hide* of a property's menu writing anything but `always` on its entry.
+		const { room: db, notes, b, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom({ [c]: { text: 'Kept' } }), db);
+		await openLayout(v);
+		await userEvent.selectOptions(document.querySelector(`[data-rl-shown="${notes}"]`) as HTMLSelectElement, 'empty');
+		await userEvent.selectOptions(document.querySelector(`[data-rl-shown="${c}"]`) as HTMLSelectElement, 'empty');
+		await userEvent.click(document.querySelector('[data-rl-close]') as HTMLElement);
+		await expect.poll(() => dialog()).toBeNull();
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['B', 'C']);
+		expect(text(v.container.querySelector('[data-row-more]'))).toBe('1 more property');
+
+		await userEvent.click(nameEl(v, b) as HTMLElement);
+		await userEvent.click(document.querySelector('[data-prop-hide-row]') as HTMLElement);
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['C']);
+		await expect.poll(() => sentHide(v, db, b)).toBe('always');
+		expect(text(v.container.querySelector('[data-row-more]'))).toBe('2 more properties');
+		await userEvent.click(v.container.querySelector('[data-row-more]') as HTMLElement);
+		expect(names(v, '[data-row-hidden]')).toEqual(['Notes', 'B']);
+		expect(text(v.container.querySelector('[data-row-more]'))).toBe('Hide 2 properties');
+	});
+
+	it('adds a section, names it, moves a property into it by keys, folds it by its name, and deletes it with Undo', async () => {
+		// Mutation caught: a section not written to the root map, its name not written on Enter, a step down from the first
+		// group's last not reaching the section, a fold not hiding its lines or not kept in this browser, or a deletion
+		// that offers no *Undo*.
+		const { room: db, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		await userEvent.click(document.querySelector('[data-rl-section-add]') as HTMLElement);
+		await expect.poll(() => (document.activeElement as HTMLElement | null)?.hasAttribute('data-rl-section-name')).toBe(true);
+		await userEvent.keyboard('Details{Enter}');
+		grip(c)?.focus();
+		await userEvent.keyboard('{ArrowDown}');
+		await userEvent.click(document.querySelector('[data-rl-close]') as HTMLElement);
+		const section = v.container.querySelector<HTMLElement>('[data-row-section]');
+		await expect.poll(() => text(section?.querySelector('.sec-hd') ?? null)).toBe('Details');
+		expect(names(v, '[data-row-section]')).toEqual(['C']);
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['Notes', 'B']);
+
+		const header = section?.querySelector<HTMLElement>('.sec-hd') as HTMLElement;
+		await userEvent.click(header);
+		await expect.poll(() => header.getAttribute('aria-expanded')).toBe('false');
+		expect(valueEl(v, c)).toBeNull();
+		expect(text(header)).toBe('Details 1');
+		expect(localStorage.getItem(`titus:db-sections:${MEMBER}:${DB}`)).toContain('"');
+
+		await openLayout(v);
+		await userEvent.click(document.querySelector('[data-rl-section-delete]') as HTMLElement);
+		await expect.poll(() => v.container.querySelector('[data-row-section]')).toBeNull();
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['C', 'Notes', 'B']);
+		const said = toastStub.mock.calls.at(-1);
+		expect(said?.[0]).toBe(m.db_deleted({ name: 'Details' }));
+		(said?.[1] as { action: { run: () => void } }).action.run();
+		await expect.poll(() => v.container.querySelector('[data-row-section]')).not.toBeNull();
+	});
+
+	it('a locked database shows its layout and offers no Layout', async () => {
+		// Mutation caught: the layout read only where it may be changed, or *Layout* offered on a locked database.
+		const { room: db, edit, b } = threeProps();
+		edit.placeOnRowPage(b, 'pin', 0);
+		db.getMap('page').set('locked', true);
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		expect(names(v, '[data-row-pins]')).toEqual(['B']);
+		expect(v.container.querySelector('[data-row-layout-open]')).toBeNull();
+	});
+
+	it("keeps the sub-items' lines last, under the sections and what hides", async () => {
+		// Mutation caught: the sub-items drawn before a section, or out of the group of properties.
+		const { room: db, edit, b, c } = threeProps();
+		edit.turnOnSubItems(DB, { parent: 'Parent item', children: 'Sub-items' });
+		const section = edit.addSection('More') as string;
+		edit.placeOnRowPage(c, section, 0);
+		edit.setRowHide(b, 'always');
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await expect.poll(() => v.container.querySelector('[data-row-subs]')).not.toBeNull();
+		const groups = v.container.querySelector('[data-row-groups]') as HTMLElement;
+		expect(groups.lastElementChild?.hasAttribute('data-row-subs')).toBe(true);
+		expect(groups.querySelector('[data-row-section]')).not.toBeNull();
+		expect(groups.querySelector('[data-row-more]')).not.toBeNull();
+	});
+});
+
+/** The database's document as the room would hold it after the tab sent every edit, each stored as it comes. */
+function sentDb(v: View, db: Y.Doc): Y.Doc {
+	const socket = socketOf(v, DB) as FakeSocket;
+	storeAll(socket, db);
+	const copy = new Y.Doc();
+	Y.applyUpdate(copy, Y.encodeStateAsUpdate(db));
+	for (const message of socket.sent) {
+		const frame = clientFrame(message);
+		if (frame.tag === 0x01) Y.applyUpdate(copy, frame.body);
+	}
+	return copy;
+}
+
+function sentPlace(v: View, db: Y.Doc, prop: string): unknown {
+	return sentDb(v, db).getMap<Y.Map<unknown>>('props').get(prop)?.get('place');
+}
+
+function sentHide(v: View, db: Y.Doc, prop: string): unknown {
+	return sentDb(v, db).getMap<Y.Map<unknown>>('props').get(prop)?.get('hide');
+}

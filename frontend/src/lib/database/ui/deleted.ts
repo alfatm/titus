@@ -1,4 +1,4 @@
-// A property, an option, a view or an automation deleted says so with *Undo*, which brings back exactly that (D-052): Ctrl+Z may already
+// A property, an option, a view, an automation or a section of a row's page deleted says so with *Undo*, which brings back exactly that (D-052): Ctrl+Z may already
 // have moved past it. Whoever offers the deletion — the database's page, a row's page — goes through here, over the
 // database's document.
 
@@ -24,7 +24,7 @@ export class Deletions {
 
 	constructor(doc: Y.Doc) {
 		this.#doc = doc;
-		this.#roots = [doc.getMap('props'), doc.getMap('views'), doc.getMap('automations')];
+		this.#roots = [doc.getMap('props'), doc.getMap('views'), doc.getMap('automations'), doc.getMap('sections')];
 		for (const root of this.#roots) root.observeDeep(this.#onDeep);
 	}
 

@@ -14,10 +14,18 @@
 	row locked, in the trash, a version) writes nothing, and the links in values still open. A change the owner sent
 	elsewhere and was refused there (the other side of a relation, written into the rows that hold it) is said at its
 	value from `faults`, with *Try again* and *Give up* handed back.
+
+	The database's layout of its rows' pages (D-070) arranges them: the pinned in a line at the top, their names above
+	their values unless the layout hides them; then the first group and each section, folded by a press on its name as
+	the owner keeps it (`folded`, `onfold`); what hides, under *N more properties* at the foot, opened for as long as this
+	list stands. Keys, presses, copies and pastes are the same in every group, ↑ and ↓ going through them in the order
+	drawn; what the owner hands as `foot` (the sub-items) stands last. *Layout* beside *Add a property* asks the owner for
+	the dialog, and a property's menu offers *Hide on rows' pages*.
 -->
 <script lang="ts">
-	import { Plus } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, LayoutTemplate, Plus } from '@lucide/svelte';
 	import { flushSync, tick } from 'svelte';
+	import type { Snippet } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/ui/toast.svelte';
@@ -34,6 +42,8 @@
 	import { filesIn } from '../files';
 	import { fileDrops, rowFiles } from './files-context';
 	import PropLine from './row-props/PropLine.svelte';
+	import { NO_LAYOUT, planRow } from '../row-layout';
+	import type { RowLayout } from '../row-layout';
 
 	interface Props {
 		/** Read from the database's document by the owner. */
@@ -56,15 +66,53 @@
 		faults?: ReadonlyMap<string, { fault: string | null }>;
 		onretry?(prop: string): void;
 		ongiveup?(prop: string): void;
+		/** The database's layout of its rows' pages (D-070). */
+		layout?: RowLayout;
+		/** The sections folded, by id. */
+		folded?: ReadonlySet<string>;
+		/** A press on section `id`'s name: the owner folds it or opens it. */
+		onfold?(id: string): void;
+		/** *Layout*: the owner opens the dialog; absent, no *Layout*. */
+		onlayout?(): void;
+		/** What stands last, under the groups (the sub-items). */
+		foot?: Snippet;
 	}
 
-	let { database, row, words, members, edit, readonly = false, onset, ondeleted, relations = null, faults, onretry, ongiveup }: Props = $props();
+	let {
+		database,
+		row,
+		words,
+		members,
+		edit,
+		readonly = false,
+		onset,
+		ondeleted,
+		relations = null,
+		faults,
+		onretry,
+		ongiveup,
+		layout = NO_LAYOUT,
+		folded = new Set(),
+		onfold,
+		onlayout,
+		foot
+	}: Props = $props();
 
 	const uid = $props.id();
 
 	let root = $state<HTMLElement | undefined>(undefined);
 
-	const fields = $derived(database.properties as readonly Field[]);
+	/** What the page shows, group by group (D-070). */
+	const plan = $derived(planRow(layout, database.properties as readonly Field[], row));
+	/** *N more properties* opened. */
+	let more = $state(false);
+	/** The properties drawn, in the order drawn: what ↑, ↓, Tab and Shift+Tab go through. */
+	const fields = $derived<readonly Field[]>([
+		...plan.pins,
+		...plan.first,
+		...plan.sections.flatMap((s) => (folded.has(s.section.id) ? [] : s.fields)),
+		...(more ? plan.hidden : [])
+	]);
 	/** The names open the property's menu, and properties may be added. */
 	const shaping = $derived(edit !== null && !readonly);
 
@@ -423,31 +471,88 @@
 	}
 </script>
 
-<div class="rp" bind:this={root} data-row-props>
-	<!-- the values' own keys and presses, handed up to the list: each value is a Tab stop with a role of its own -->
-	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<dl class="list" aria-label={m.db_row_props()} onkeydown={onKeydown} onclick={onClick} oncopy={onCopy} onpaste={onPaste} ondragover={drops?.over} ondrop={drops?.drop}>
-		{#each fields as field (field.id)}
-			<PropLine
-				{field}
-				{row}
-				{words}
-				menu={shaping}
-				edited={!readonly && !computed(field)}
-				editing={editing?.prop === field.id}
-				idBase={uid}
-				fault={faults?.get(field.id)?.fault ?? null}
-				onname={(f, anchor) => (propMenu = { field: f, anchor })}
-				{onretry}
-				{ongiveup}
-			/>
-		{/each}
-	</dl>
-	{#if shaping}
-		<button type="button" class="add" onclick={(event) => (newProp = event.currentTarget)}>
-			<Plus size={15} aria-hidden="true" /><span>{m.db_prop_add()}</span>
-		</button>
+{#snippet line(field: Field)}
+	<PropLine
+		{field}
+		{row}
+		{words}
+		menu={shaping}
+		edited={!readonly && !computed(field)}
+		editing={editing?.prop === field.id}
+		idBase={uid}
+		fault={faults?.get(field.id)?.fault ?? null}
+		onname={(f, anchor) => (propMenu = { field: f, anchor })}
+		{onretry}
+		{ongiveup}
+	/>
+{/snippet}
+
+<!-- the values' own keys and presses, handed up to the lists: each value is a Tab stop with a role of its own -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+	class="rp"
+	class:no-icons={!layout.icons}
+	bind:this={root}
+	data-row-props
+	onkeydown={onKeydown}
+	onclick={onClick}
+	oncopy={onCopy}
+	onpaste={onPaste}
+	ondragover={drops?.over}
+	ondrop={drops?.drop}
+>
+	{#if plan.pins.length > 0}
+		<dl class="pins" class:no-names={!layout.pinNames} aria-label={m.db_rl_pins_label()} data-row-pins>
+			{#each plan.pins as field (field.id)}{@render line(field)}{/each}
+		</dl>
 	{/if}
+	<div class="groups" data-row-groups>
+		<dl class="list" aria-label={m.db_row_props()}>
+			{#each plan.first as field (field.id)}{@render line(field)}{/each}
+		</dl>
+		{#each plan.sections as { section, fields: inSection } (section.id)}
+			{#if inSection.length > 0}
+				{@const shut = folded.has(section.id)}
+				{@const name = section.name.trim() === '' ? m.db_rl_section_new() : section.name}
+				<div class="sec" data-row-section={section.id}>
+					<button type="button" class="sec-hd" aria-expanded={!shut} onclick={() => onfold?.(section.id)}>
+						{#if shut}<ChevronRight size={14} aria-hidden="true" />{:else}<ChevronDown size={14} aria-hidden="true" />{/if}
+						<span class="sec-name">{name}</span>
+						{#if shut}<span class="faint">{inSection.length}</span>{/if}
+					</button>
+					{#if !shut}
+						<dl class="list" aria-label={name}>
+							{#each inSection as field (field.id)}{@render line(field)}{/each}
+						</dl>
+					{/if}
+				</div>
+			{/if}
+		{/each}
+		{#if plan.hidden.length > 0}
+			<button type="button" class="more" aria-expanded={more} onclick={() => (more = !more)} data-row-more>
+				{#if more}<ChevronDown size={14} aria-hidden="true" />{:else}<ChevronRight size={14} aria-hidden="true" />{/if}
+				<span>{more ? m.db_rl_fewer({ count: plan.hidden.length, n: plan.hidden.length }) : m.db_rl_more({ count: plan.hidden.length, n: plan.hidden.length })}</span>
+			</button>
+			{#if more}
+				<dl class="list" aria-label={m.db_row_props()} data-row-hidden>
+					{#each plan.hidden as field (field.id)}{@render line(field)}{/each}
+				</dl>
+			{/if}
+		{/if}
+		{#if shaping}
+			<div class="acts">
+				<button type="button" class="add" onclick={(event) => (newProp = event.currentTarget)}>
+					<Plus size={15} aria-hidden="true" /><span>{m.db_prop_add()}</span>
+				</button>
+				{#if onlayout !== undefined}
+					<button type="button" class="add layout" title={m.db_rl_open_label()} onclick={() => onlayout?.()} data-row-layout-open>
+						<LayoutTemplate size={15} aria-hidden="true" /><span>{m.db_rl_open()}</span>
+					</button>
+				{/if}
+			</div>
+		{/if}
+		{@render foot?.()}
+	</div>
 	{#if editing !== null && ask !== null && editAnchor !== null && editField !== undefined}
 		{#key editing.seq}
 			<CellEditor bind:this={cellEditor} {ask} anchor={editAnchor} {ondeleted} />
@@ -469,6 +574,7 @@
 		{ondeleted}
 		onclose={() => (propMenu = null)}
 		onopen={openPropMenu}
+		onhide={() => edit?.setRowHide(propMenu?.field.id ?? '', 'always')}
 	/>
 {/if}
 {#if newProp !== null && edit !== null && shaping}
@@ -499,6 +605,124 @@
 		display: flex;
 		flex-direction: column;
 		margin: 0;
+	}
+
+	.acts {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	/* offidia's `.db-layout-btn`: at the right, seen as the list is hovered or the button focused. */
+	.add.layout {
+		margin-left: auto;
+		opacity: 0;
+		transition: opacity 0.15s;
+	}
+
+	.rp:hover .add.layout,
+	.add.layout:focus-visible {
+		opacity: 1;
+	}
+
+	/* offidia's `.db-props.no-icons`. */
+	.rp.no-icons :global(.kb svg) {
+		display: none;
+	}
+
+	/* offidia's `.db-pins`: a line under the title, each name small above its value. */
+	.pins {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 14px;
+		margin: 0 0 8px;
+	}
+
+	.pins :global(.line) {
+		flex-direction: column;
+		gap: 0;
+		min-height: 0;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.pins :global(.k) {
+		width: auto;
+		max-width: 220px;
+	}
+
+	.pins :global(.kb) {
+		min-height: 0;
+		padding: 2px 6px;
+		font-size: 12px;
+		gap: 5px;
+	}
+
+	.pins :global(.vd) {
+		flex: none;
+		max-width: 360px;
+	}
+
+	.pins :global(.v) {
+		min-height: 28px;
+		padding: 3px 6px;
+	}
+
+	/* the names hidden stay for a screen reader: the values are labelled by them */
+	.pins.no-names :global(.k) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	/* offidia's `.db-sec` and `.db-more-props`. */
+	.sec {
+		margin-top: 6px;
+	}
+
+	.sec-hd,
+	.more {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		font: inherit;
+		cursor: pointer;
+		text-align: left;
+	}
+
+	.sec-hd {
+		width: 100%;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	.sec-hd .faint {
+		font-weight: 400;
+		color: var(--faint);
+	}
+
+	.more {
+		color: var(--faint);
+	}
+
+	.sec-hd:hover,
+	.more:hover {
+		background: var(--hover);
+		color: var(--muted);
+	}
+
+	.sec-hd:focus-visible,
+	.more:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
 	.add {
