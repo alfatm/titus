@@ -1,7 +1,8 @@
 <!--
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
-	gallery, beside them, what its cards preview and their size), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	gallery, beside them, what its cards preview and their size; a form, which draws no rows, neither groups nor shows
+	properties), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
 	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
 	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Everything here is shared at once
@@ -245,7 +246,8 @@
 								{/each}
 							</select>
 						</label>
-					{:else}
+					{:else if view.kind !== 'form'}
+						<!-- a form draws no rows: no grouping and no columns (D-067) -->
 						<label class="row">
 							<span class="lb">{m.db_view_group()}</span>
 							<select class="sel" value={view.group ?? ''} onchange={(event) => edit?.setGroup(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)}>
@@ -262,6 +264,7 @@
 							</label>
 						{/if}
 					{/if}
+					{#if view.kind !== 'form'}
 					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
 					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
 						{#each view.columns as column, i (column.prop)}
@@ -292,6 +295,7 @@
 							{/if}
 						{/each}
 					</div>
+					{/if}
 				{/if}
 				{#if self !== undefined && (edit !== null || parent !== undefined)}
 					<div class="sec" id={`${id}-sub`}>{m.db_sub_title()}</div>

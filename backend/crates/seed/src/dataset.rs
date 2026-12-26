@@ -165,6 +165,33 @@ pub struct ViewIn {
     pub cover: Option<String>,
     #[serde(default)]
     pub card: Option<String>,
+    /// A form's words and questions.
+    #[serde(default)]
+    pub form: Option<FormIn>,
+}
+
+/// What a form asks: its title, its description and its questions in order, none meaning every property a member
+/// fills.
+#[derive(Debug, Default, Deserialize)]
+pub struct FormIn {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub fields: Option<Vec<QuestionIn>>,
+}
+
+/// One question of a form: the property it asks, its own words, its note, and whether it must be answered.
+#[derive(Debug, Deserialize)]
+pub struct QuestionIn {
+    pub prop: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub required: bool,
 }
 
 /// One sort of a view.

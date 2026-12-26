@@ -17,6 +17,7 @@ import { byPos } from '#lib/editor/model/order';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
+import { readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { ROLES, SUB_MODES } from './sub-items';
@@ -261,6 +262,9 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (typeof set === 'string') view.set = set;
 			const sub = subOf(map.get('sub'));
 			if (sub !== undefined) view.sub = sub;
+			// a form's questions (D-067), kept whatever kind the view is turned into
+			const form = readForm(map.get('form'));
+			if (form !== undefined) view.form = form;
 			return view;
 		});
 	const viewIds = new Set(viewsRoot.keys());

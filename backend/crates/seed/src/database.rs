@@ -3,11 +3,11 @@
 //!
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
-//! database block goes to the database's document under that block's id as its place (D-056). What Titus has none
-//! for — a button property, a timeline, a chart, a form, a feed, an automation, sub-items, dependencies — is left out
-//! and counted by [`left_out`].
+//! database block goes to the database's document under that block's id as its place (D-056). A form's words and
+//! questions go to its view's `form` (D-067). What Titus has none for — a button property, a timeline, a chart, a
+//! feed, an automation, sub-items, dependencies — is left out and counted by [`left_out`].
 
-use crate::dataset::{ASSET, DatabaseIn, Demo, OffidiaPage, PropertyIn, ViewIn, translate};
+use crate::dataset::{ASSET, DatabaseIn, Demo, FormIn, OffidiaPage, PropertyIn, ViewIn, translate};
 use crate::doc::Reading;
 use erris::prelude::*;
 use model::values::FileRef;
@@ -19,14 +19,16 @@ use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
 const TITLE: &str = model::values::TITLE_ID;
 
 /// The kinds of view Titus draws, offidia's names and its own alike.
-const VIEW_KINDS: [&str; 5] = ["table", "board", "list", "calendar", "gallery"];
+const VIEW_KINDS: [&str; 6] = ["table", "board", "list", "calendar", "gallery", "form"];
 
-/// One entry of a document's map of maps: the key it stands under, its plain fields, and the maps of maps inside it.
+/// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
+/// the single maps inside it, each under its own id.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: String,
     pub fields: Vec<(&'static str, Any)>,
     pub under: Vec<(&'static str, Vec<Entry>)>,
+    pub maps: Vec<Entry>,
 }
 
 /// A database's document beside its title and icon: the entries of its roots `props` and `views`.
@@ -160,7 +162,8 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
         let name = translate(reading.english, &property.id, &property.name);
         if property.kind == TITLE {
             // The entry under the title's id renames its column and is nothing else.
-            props.push(Entry { id: TITLE.to_string(), fields: vec![("name", Any::from(name))], under: Vec::new() });
+            let fields = vec![("name", Any::from(name))];
+            props.push(Entry { id: TITLE.to_string(), fields, under: Vec::new(), maps: Vec::new() });
             continue;
         }
         let Some(kind) = property_type(&property.kind) else {
@@ -177,10 +180,10 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
             let color = option.color.as_deref().filter(|color| *color != "default");
             fields.extend(color.map(|color| ("color", Any::from(color))));
             fields.extend(option.group.as_deref().map(|group| ("group", Any::from(group))));
-            options.push(Entry { id: option.id.clone(), fields, under: Vec::new() });
+            options.push(Entry { id: option.id.clone(), fields, under: Vec::new(), maps: Vec::new() });
         }
         let under = if options.is_empty() { Vec::new() } else { vec![("options", options)] };
-        props.push(Entry { id: property.id.clone(), fields, under });
+        props.push(Entry { id: property.id.clone(), fields, under, maps: Vec::new() });
     }
     let mut views: Vec<Entry> = Vec::new();
     let mut keys = Keys::default();
@@ -189,7 +192,7 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
     let placed = placed.flat_map(|(block, views)| views.iter().map(move |view| (Some(*block), view)));
     for (set, view) in own.chain(placed) {
         if VIEW_KINDS.contains(&view.kind.as_str()) {
-            views.push(view_of(view, set, keys.next()?, database, reading));
+            views.push(view_of(view, set, keys.next()?, database, reading)?);
         }
     }
     Ok(Some(DatabaseOut { props, views }))
@@ -247,7 +250,13 @@ fn expr_of(property: &PropertyIn, expr: &str, database: &DatabaseIn, reading: &R
 }
 
 /// One view as the database's document stores it, at `pos`, belonging to the place `set` (none: the database's own).
-fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn, reading: &Reading<'_>) -> Entry {
+fn view_of(
+    view: &ViewIn,
+    set: Option<&str>,
+    pos: String,
+    database: &DatabaseIn,
+    reading: &Reading<'_>,
+) -> erris::Result<Entry> {
     let name = translate(reading.english, &view.id, &view.name);
     let mut fields = vec![("name", Any::from(name)), ("kind", Any::from(view.kind.as_str())), ("pos", Any::from(pos))];
     fields.extend(set.map(|set| ("set", Any::from(set))));
@@ -280,11 +289,46 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
         fields.extend(view.widths.get(&property.id).map(|width| ("width", any_of(width))));
         fields.extend(view.calc.get(&property.id).map(|calc| ("calc", Any::from(calc.as_str()))));
         if known && !fields.is_empty() {
-            cols.push(Entry { id: property.id.clone(), fields, under: Vec::new() });
+            cols.push(Entry { id: property.id.clone(), fields, under: Vec::new(), maps: Vec::new() });
         }
     }
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
-    Entry { id: view.id.clone(), fields, under }
+    let form = view.form.as_ref().map(|form| form_of(form, &view.id, database, reading)).transpose()?;
+    Ok(Entry { id: view.id.clone(), fields, under, maps: form.into_iter().flatten().collect() })
+}
+
+/// A form's words and questions as its view's `form` stores them (D-067): the words in English, each question under
+/// the property it asks with its order key, a question of a property Titus does not write left out; none when the form
+/// carries nothing.
+fn form_of(form: &FormIn, view: &str, database: &DatabaseIn, reading: &Reading<'_>) -> erris::Result<Option<Entry>> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    for (key, text) in [("title", &form.title), ("desc", &form.desc)] {
+        if !text.is_empty() {
+            fields.push((key, Any::from(translate(reading.english, view, text))));
+        }
+    }
+    let mut qs: Vec<Entry> = Vec::new();
+    let mut keys = Keys::default();
+    for question in form.fields.iter().flatten() {
+        let property = database.props.iter().find(|property| property.id == question.prop);
+        let known = property.is_some_and(|property| property.kind == TITLE || property_type(&property.kind).is_some());
+        if !known {
+            continue;
+        }
+        let mut fields = vec![("pos", Any::from(keys.next()?))];
+        for (key, text) in [("label", &question.label), ("desc", &question.desc)] {
+            if !text.is_empty() {
+                fields.push((key, Any::from(translate(reading.english, view, text))));
+            }
+        }
+        fields.extend(question.required.then(|| ("required", Any::from(true))));
+        qs.push(Entry { id: question.prop.clone(), fields, under: Vec::new(), maps: Vec::new() });
+    }
+    if fields.is_empty() && qs.is_empty() {
+        return Ok(None);
+    }
+    let under = if qs.is_empty() { Vec::new() } else { vec![("qs", qs)] };
+    Ok(Some(Entry { id: "form".to_string(), fields, under, maps: Vec::new() }))
 }
 
 /// One condition of offidia's, or a group of them, as Titus writes it (D-054): the operator under `is`, a group's
@@ -434,6 +478,7 @@ pub fn write_entries(txn: &mut TransactionMut<'_>, map: &MapRef, entries: &[Entr
             let inner = held.insert(txn, *key, MapPrelim::default());
             write_entries(txn, &inner, under);
         }
+        write_entries(txn, &held, &entry.maps);
     }
 }
 

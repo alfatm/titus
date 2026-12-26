@@ -400,4 +400,6 @@ enum ViewKind {
     calendar
     "Cards in rows across, each with a picture or a few lines of its page (D-062)."
     gallery
+    "Questions asked each time, each set of answers a new row (D-067)."
+    form
 }

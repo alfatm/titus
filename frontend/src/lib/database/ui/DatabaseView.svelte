@@ -28,6 +28,7 @@
 -->
 <script lang="ts" module>
 	import { FileUploads } from '../file-uploads.svelte';
+	import type { FormFill } from '../form-fill.svelte';
 	import { DatabaseRows } from '../rows.svelte';
 	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
@@ -74,12 +75,13 @@
 	}
 
 	/** Rows whose creation was refused: what was typed into them lives only in `again`; `plain`, for a row whose template
-	 * is gone (D-060), makes it empty instead. */
+	 * is gone (D-060), makes it empty instead. `rows`: the ids they are made under again. */
 	export interface Refusal {
 		id: number;
 		fault: Fault;
 		again: () => void;
 		plain?: () => void;
+		rows: readonly string[];
 	}
 
 	/** What a refused creation says: a template gone in words of its own. */
@@ -99,11 +101,13 @@
 		readonly store: DatabaseRows;
 		/** The uploads into the rows' files in this tab: they outlive the view, as what was typed does. */
 		readonly files = new FileUploads();
+		/** Each form's filling in this tab, by view (D-067): it outlives the view, as what was typed does. */
+		readonly forms = new Map<string, FormFill>();
 		#refusals = $state.raw<readonly Refusal[]>([]);
 		#next = 0;
 
 		constructor(database: string, calls: RowsCalls = rowsCalls(database)) {
-			this.store = new DatabaseRows({ ...calls, refused: (what, fault, again, plain) => this.refuse(what, fault, again, plain) });
+			this.store = new DatabaseRows({ ...calls, refused: (what, fault, again, plain, ids) => this.refuse(what, fault, again, plain, ids) });
 		}
 
 		/** The creations refused and not yet tried again or given up. */
@@ -174,14 +178,14 @@
 			toast(refusedManyText(what, refused), { action: { label: msg.db_cell_retry(), run: () => again(ids) } });
 		}
 
-		private refuse(what: Act, fault: Fault, again: () => void, plain?: () => void): void {
+		private refuse(what: Act, fault: Fault, again: () => void, plain?: () => void, ids: readonly string[] = []): void {
 			const said = refusedText(what, fault);
 			if (what !== 'create') {
 				toast(said, { action: { label: msg.db_cell_retry(), run: again } });
 				return;
 			}
 			const id = ++this.#next;
-			const refusal: Refusal = { id, fault, again, plain };
+			const refusal: Refusal = { id, fault, again, plain, rows: ids };
 			this.#refusals = [...this.#refusals, refusal];
 			toast(refusalText(refusal));
 		}
@@ -261,6 +265,10 @@
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
+	import { FormFill as Filling } from '../form-fill.svelte';
+	import { draftKey } from '../form';
+	import type { Checked } from '../form';
+	import DatabaseForm from './form/DatabaseForm.svelte';
 
 	let {
 		doc,
@@ -913,10 +921,16 @@
 
 	/** The ⋯: what the bar folded away when it did not fit. */
 	function openMore(anchor: HTMLElement): void {
+		const settings = { label: m.db_view_settings(), icon: Settings2, action: () => openSettings(moreEl ?? null) };
+		// a form draws no rows: no filter or sort (D-067)
+		if (view.kind === 'form') {
+			openMenu(anchor, [settings]);
+			return;
+		}
 		openMenu(anchor, [
 			{ label: m.db_filter_label(), icon: ListFilter, action: () => openChips('filter', moreEl) },
 			{ label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
-			{ label: m.db_view_settings(), icon: Settings2, action: () => openSettings(moreEl ?? null) }
+			settings
 		]);
 	}
 
@@ -1171,6 +1185,77 @@
 		if (b !== null && (fieldOf(database, b.field.id) === undefined || tickedShown.length === 0)) untrack(() => (bulk = null));
 	});
 
+	// ---- A form (D-067) --------------------------------------------------------------------------------------------
+
+	/** The database's title: what an untitled form shows. */
+	// svelte-ignore state_referenced_locally
+	const titleText = source.getText('title');
+	let pageTitle = $state(titleText.toString());
+	const onTitle = (): void => {
+		pageTitle = titleText.toString();
+	};
+	titleText.observe(onTitle);
+	onDestroy(() => titleText.unobserve(onTitle));
+
+	/** This member's filling of form `viewId` in this tab, kept by the page. */
+	function fillOf(viewId: string): FormFill {
+		const kept = rows.forms.get(viewId);
+		if (kept !== undefined) return kept;
+		const made = new Filling(draftKey(memberId, id, viewId));
+		rows.forms.set(viewId, made);
+		return made;
+	}
+
+	const formFill = $derived(view.kind === 'form' ? fillOf(view.id) : null);
+	/** The creation refused for the row the form sent, while it stands refused. */
+	const formRefusal = $derived.by(() => {
+		const sent = formFill?.sent ?? null;
+		return sent === null ? undefined : rows.refusals.find((one) => one.rows.includes(sent.row));
+	});
+	const formSending = $derived((formFill?.sent ?? null) !== null && formRefusal === undefined);
+
+	/** The answers checked: one row, made as *New* makes one from the default template, which fills only what was not
+	 * answered, and never with the filter's values. A press while the row sent is on its way makes none; after a refusal,
+	 * answers left as they were send that same row again, answers changed give it up and send anew. */
+	function submitForm(form: FormFill, checked: Checked): void {
+		if (readonly) return;
+		const sent = form.sent;
+		if (sent !== null) {
+			const refusal = rows.refusals.find((one) => one.rows.includes(sent.row));
+			if (refusal === undefined && store.has(sent.row)) return;
+			if (refusal !== undefined && form.unchanged()) {
+				rows.retry(refusal.id);
+				return;
+			}
+			if (refusal !== undefined) rows.giveUp(refusal.id);
+			form.unsend();
+		}
+		const after = all.at(-1)?.id ?? null;
+		const from = defaultTemplate;
+		const icon = from === null ? null : (templatesQuery.data?.find((one) => one.id === from)?.icon ?? null);
+		const row =
+			from === null
+				? store.create(after, [{ title: checked.title, icon: null, values: checked.values }])[0]
+				: store.createFrom(from, after, { title: checked.title, icon, values: checked.values });
+		if (row !== undefined && row !== null) form.send(row);
+	}
+
+	// A row a form sent: once the server took it, its files are uploaded into it as a drop is (D-059) and the draft goes;
+	// given up, the answers stand as typed. A form not shown now settles too: the page keeps it.
+	$effect(() => {
+		void store.rows;
+		void rows.refusals;
+		for (const form of rows.forms.values()) {
+			const sent = form.sent;
+			if (sent === null) continue;
+			untrack(() => {
+				if (store.made(sent.row)) {
+					for (const [prop, files] of form.taken()) if (files.length > 0) rowFiles.add(sent.row, prop, files);
+				} else if (!store.has(sent.row) && !rows.refusals.some((one) => one.rows.includes(sent.row))) form.unsend();
+			});
+		}
+	});
+
 	// ---- What the page asks ---------------------------------------------------------------------------------------------
 
 	let table = $state<DatabaseTable | undefined>(undefined);
@@ -1333,6 +1418,8 @@
 	<div class="db-bar">
 		<ViewTabs views={database.views} current={view.id} {edit} onselect={select} onsettings={openSettings} />
 		<div class="db-tools">
+			<!-- a form draws no rows: no filter, sort or search (D-067) -->
+			{#if view.kind !== 'form'}
 			<button
 				type="button"
 				class="db-tool fold"
@@ -1357,6 +1444,7 @@
 				<Search size={14} aria-hidden="true" />
 				<input bind:this={searchEl} class="db-search" type="text" placeholder={m.db_search()} aria-label={m.db_search_label()} bind:value={query} onkeydown={onSearchKey} />
 			</label>
+			{/if}
 			<button
 				type="button"
 				class="db-tool fold"
@@ -1397,7 +1485,7 @@
 		</div>
 	</div>
 
-	<div class="chips" hidden={!chipsShown && chips === null}>
+	<div class="chips" hidden={(!chipsShown && chips === null) || view.kind === 'form'}>
 		<ViewChips {view} {own} {database} {words} {members} related={relations} {edit} bind:opened={chips} anchor={chipsAnchor} />
 	</div>
 
@@ -1443,6 +1531,28 @@
 				<i></i><i></i><i></i>
 			</div>
 		{/if}
+	{:else if view.kind === 'form' && formFill !== null}
+		{@const fill = formFill}
+		<DatabaseForm
+			{database}
+			{view}
+			title={pageTitle}
+			total={all.length}
+			{words}
+			{members}
+			{relations}
+			{edit}
+			{readonly}
+			{fill}
+			sending={formSending}
+			refused={formRefusal === undefined ? null : { text: refusalText(formRefusal), plain: formRefusal.plain !== undefined }}
+			onsubmit={(checked) => submitForm(fill, checked)}
+			onplain={() => {
+				if (formRefusal !== undefined) rows.plain(formRefusal.id);
+			}}
+			onopen={(row) => openRow(row, 'panel')}
+			ondeleted={deleted}
+		/>
 	{:else if view.kind === 'board'}
 		<DatabaseBoard
 			{database}

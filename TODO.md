@@ -309,3 +309,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseView.svelte:468: *Parent items only* (counts, calculations, CSV, the panel's next and previous) and the nested lines' wiring are pinned by the node tests of `subLines` and the table's test alone; no test mounts the whole view.
 - frontend/src/lib/database/ui/DatabaseList.svelte:320: the list's nesting (toggle, keys, drag, dimmed parents) shares the table's helpers but has no browser test of its own.
 - frontend/src/lib/database/ui/gallery/GalleryCard.svelte:131: a gallery card's sub-items badge is the board card's, tested on the board only.
+- frontend/src/lib/database/edit.ts (`questions`): two members making the first change of a form's default questions at the same moment each write the whole list, and one list replaces the other, as two first column settings do (D-067).
+- frontend/src/lib/database/ui/form/FormBuild.svelte: the form's title, description and a question's words are committed on change; another member's edit of the same text meanwhile is overwritten by what this member had in the field.
+- frontend/src/lib/database/ui/form/FormField.svelte: a relation answered in a form picks among the related database's rows as a cell does, but no browser test opens that picker inside a form; a date and a person likewise.
+- frontend/src/lib/database/ui/form/FormBuild.svelte: moving a question by ↑ and ↓ on the grip and the property's menu opened from a question have no browser test (the drag and the node tests of `moveQuestion` pin the order).
+- frontend/src/lib/database/form-fill.svelte.ts: a draft is kept per member in this browser alone; filling the form in another browser starts empty, and a file must be picked again after a reload.

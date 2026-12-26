@@ -212,30 +212,31 @@ describe('the page rows', () => {
 	it('the Database section stands after Advanced blocks where its seam is given, its rows found by database and by their kinds', () => {
 		// Mutation caught: the section offered without its seam (an editor that reaches no page would be asked for a
 		// database); placed before Advanced blocks (`/table` + Enter would make a database instead of a simple table); a
-		// row wired to another kind (the gallery's among them); the word *database*, English or Russian, finding none of its
-		// rows.
+		// row wired to another kind (the gallery's and the form's among them); the word *database*, English or
+		// Russian, finding none of its rows.
 		const sections = (entries: MenuEntry[]): string[] =>
 			entries.flatMap((entry) => (isSection(entry) ? [entry.section] : []));
 		const databases = vi.fn<(row: SlashDatabase) => void>();
 		const entries = slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases);
 		expect(sections(entries)).toEqual(['Basic blocks', 'Pages', 'Advanced blocks', 'Database', 'Color', 'Actions']);
 		const list = shown(entries);
-		expect(list.slice(list.indexOf('Database'), list.indexOf('Database') + 7)).toEqual([
+		expect(list.slice(list.indexOf('Database'), list.indexOf('Database') + 8)).toEqual([
 			'Database',
 			'Table',
 			'Board',
 			'List',
 			'Calendar',
 			'Gallery',
+			'Form',
 			'Linked view of a database'
 		]);
 		expect(sections(slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}))).not.toContain('Database');
-		const db = entries.slice(list.indexOf('Database') + 1, list.indexOf('Database') + 7);
+		const db = entries.slice(list.indexOf('Database') + 1, list.indexOf('Database') + 8);
 		for (const row of db) if (isRow(row)) row.action?.();
-		expect(databases.mock.calls.map((call) => call[0])).toEqual(['table', 'board', 'list', 'calendar', 'gallery', 'linked']);
+		expect(databases.mock.calls.map((call) => call[0])).toEqual(['table', 'board', 'list', 'calendar', 'gallery', 'form', 'linked']);
 		const found = (q: string): string[] => labels(slashEntries(q, () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases));
 		for (const q of ['database', 'база данных']) {
-			expect(found(q), q).toEqual(expect.arrayContaining(['Table', 'Board', 'List', 'Calendar', 'Gallery', 'Linked view of a database']));
+			expect(found(q), q).toEqual(expect.arrayContaining(['Table', 'Board', 'List', 'Calendar', 'Gallery', 'Form', 'Linked view of a database']));
 			expect(found(q).filter((one) => one === 'Table'), q).toHaveLength(1);
 		}
 		const tables = slashEntries('table', () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases).filter(isRow);

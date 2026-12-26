@@ -9,6 +9,7 @@ sidebar, a row's properties under its title on its own page, a view exported as 
 database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
 or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
 database's templates, and a rollup shows what a row's related rows come to. Rows can stand as a tree of sub-items (D-064).
+A form asks a database's questions and makes a row of each set of answers (D-067).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -82,7 +83,7 @@ owner's word, formulas with it.
 | | First | Second | As missed |
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
-| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline, chart, form, feed |
+| Views | table, board, list | calendar, gallery, form, a database shown on another page with views of its own | timeline, chart, feed |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once, sub-items | dependencies, automations, a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
@@ -100,8 +101,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar* and *Gallery* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
-| A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar*, *Gallery* and *Form* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board with a *Status* and no row, a form with no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -178,6 +179,10 @@ Where the database's page differs from offidia, as a member meets it:
 | A sub-item whose parent the filter hides | its parents drawn dimmed above it, not counted, ticked or exported; offidia shows it at the top level, out of its place | a sub-item read without its parent loses what it is part of |
 | Open and folded sub-items | each member's own, kept in the browser per view, folded at first; offidia keeps them in the document for everyone | one member opening a branch should not open it under the team |
 | A parent's sub-items on a board's or a gallery's card | `↳ 2/5` with a bar of the share done; offidia shows the count alone | the share done is what a parent's card is read for |
+| A form's mode | *Edit form* or *Fill in*, each member's own in a tab, *Fill in* first once the form was saved with its questions; offidia opens every form on *Build* | a form already made is mostly filled in, and one member building should not change another's screen |
+| A form's questions | kept one by one under the property each asks (D-067); offidia keeps them as one list | two members wording two questions at once both stand |
+| A form submitted | the answers stay until the server took the row, refused they stand as typed with *Try again*; offidia adds the row at once | the server can refuse the row; offidia, with one document, cannot be refused |
+| Files asked by a form | held by the page and uploaded into the row once it stands; offidia keeps them in its file | an upload names its row (D-059) |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -603,3 +608,50 @@ the role of parent: its value names a row's parent, its other side lists the sub
 - The tree of pages (D-052): rows are already pages under their database; nesting their pages would move them out of it.
 - offidia's setting kept beside the properties: a role on the relation travels with it through a copy and a CSV of the
   database, and one place says whether sub-items are on.
+
+## D-067. A form asks a database's questions and makes a row of each set of answers (2026-12-26)
+
+**Problem:** a team gathers requests, bug reports or sign-ups into a database, and the one filling them in should not
+need to know its columns: a few questions in order, some required, and a row made of the answers. Notion and offidia
+both keep a form as a view of the database.
+
+**Decision:** a view of kind *Form* asks questions, each a property of the database, and each submission makes a row.
+What it asks is stored in the view; the answers are the member's own until submitted.
+
+| What | The contract |
+|---|---|
+| The kind | *Form*, among a view's layouts, the slash menu's *Database* rows and a new database's shapes, which starts with no row |
+| What is stored | the form's title and description, and its questions in order, each kept on its own under the property it asks: its own words (empty: the property's name), a note, *Required* |
+| No question stored | every property a member may fill, in the properties' order, the title required; the first change writes them all |
+| What may be asked | the title and every property a member writes; never a formula, a rollup, a time, a maker, the ID or the other side of a relation |
+| A property gone, retyped to one nobody fills, or worked out | not asked; its question stays stored and is asked again once the property is back |
+| The modes | *Edit form* and *Fill in*, each member's own in a tab; *Fill in* first once the form was saved with its questions; a locked database, or a member who may not edit it, *Fill in* alone |
+| *Edit form* | the title, the description, the questions dragged or moved by ↑ and ↓ on the grip, *Required*, taken off (the property stays); *+ Add question*: a property not asked, or a new one with its menu opened; a press on a property's name opens its menu; each change one step of Ctrl+Z |
+| *Fill in* | a field a property's kind: lines, a text, options as buttons, a checkbox, the pickers of a cell for people, dates and related rows, files dropped or picked |
+| Checked at *Submit* | a required answer missing, a required checkbox unticked, a number or a text that does not read: said at its question, the first focused, nothing sent |
+| *Submit* | one row with the answers, through the same path as *New*; the default template fills what is left unanswered; a filter's values are not written |
+| Submitted | *Fill in again* and *Open the row*; the answers stay on the screen until the server took the row; refused, they stand as typed with the reason and *Try again*, which sends that same row, never a second |
+| The draft | each member's own, kept by the browser for the form until submitted or cleared; files are not in it, and a reload that dropped some says how many |
+| Files | held by the page until the row stands, then uploaded into its cell as a drop is (D-059) |
+| Full screen | a dialog over the page; Escape closes it, the draft kept |
+| The bar | *N responses*, the database's rows; no filter, sort, search, columns, groups or ticks |
+| *Required* | asks only this form; a row made another way is not checked by it |
+| A public form | not built: a form is filled in by members, in the workspace |
+
+**Why:**
+- A form is a view (D-053): its questions travel with the database, a copy and an export, and need no table of their own.
+- Each question on its own, as a view's columns are: two members wording two questions at once both stand. The cost:
+  two members making the first change of a form's default questions at the same time conflict, as two first column
+  widths do, and one change is lost.
+- The answers a draft until submitted, never a half-made row: an abandoned form leaves nothing in the database, and a
+  row is counted as a response only once it stands.
+- The row made through the path of *New*: a refusal, a retry and the default template behave as everywhere else, and a
+  retry sends the same row id, so a row the server made after all is never made twice.
+- The cost: a draft lives in one browser only; a file must be picked again after a reload.
+
+**Rejected:**
+- Questions kept as one list in the view: a member moving a question and another wording one would overwrite each other.
+- A row made at the first answer and filled as the member types: the database would collect half-filled rows, and every
+  view would show them.
+- A public form for people outside the workspace: it needs a door without an account, its own limits and its own abuse
+  defences; members only until a team asks for it.

@@ -31,8 +31,9 @@ export interface RowsDeps extends RowsCalls {
 	/** Timers go through `setTimeout`, so tests use vitest's fake ones. */
 	now?(): number;
 	/** An act on whole rows was refused; `again` does it anew with all that was typed meanwhile. `plain`, for a row made
-	 * from a template that is gone (D-060): the same row made empty, with what was typed, only when the member asks. */
-	refused(what: 'create' | 'trash' | 'restore' | 'copy' | 'place', fault: Fault, again: () => void, plain?: () => void): void;
+	 * from a template that is gone (D-060): the same row made empty, with what was typed, only when the member asks.
+	 * `rows`, for a creation: the ids `again` makes the rows under, the same as before. */
+	refused(what: 'create' | 'trash' | 'restore' | 'copy' | 'place', fault: Fault, again: () => void, plain?: () => void, rows?: readonly string[]): void;
 }
 
 /** The first wait before what got no answer is sent again, doubled after each failure up to `RETRY_MAX`. */
@@ -954,7 +955,7 @@ export class DatabaseRows {
 		// a template gone (trashed, or no longer this database's) is said; an empty row only when the member asks
 		const gone = template !== undefined && (fault === 'gone' || fault === 'trashed');
 		const plain = gone ? () => this.make(after, again) : undefined;
-		this.deps.refused('create', fault, () => this.make(after, again, template), plain);
+		this.deps.refused('create', fault, () => this.make(after, again, template), plain, again.map((r) => r.id));
 	}
 
 	// --- the lines ---

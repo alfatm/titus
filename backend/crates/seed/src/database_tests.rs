@@ -40,7 +40,11 @@ fn workspace() -> erris::Result<Demo> {
               "sorts": [{ "prop": "when", "desc": false }, { "prop": "cost", "desc": true }],
               "filters": [{ "prop": "st", "op": "is_not", "value": "o1" },
                           { "group": "or", "items": [{ "prop": "tags", "op": "has", "value": "t1" }] }] },
-            { "id": "v2", "name": "", "type": "timeline" }
+            { "id": "v2", "name": "", "type": "timeline" },
+            { "id": "v4", "name": "", "type": "form",
+              "form": { "title": "요청", "desc": "",
+                        "fields": [{ "prop": "title", "required": true, "label": "무엇?" },
+                                   { "prop": "btn" }, { "prop": "when", "desc": "언제" }] } }
         ],
         "automations": [{}],
         "subitems": { "parent": "up" }
@@ -84,6 +88,9 @@ fn english() -> English {
         ("완료", "Done"),
         ("예산", "Budget"),
         ("표", "Table"),
+        ("v4::요청", "Request"),
+        ("무엇?", "What?"),
+        ("언제", "When"),
         ("하늘.svg", "haneul.svg"),
         ("prop(\"예산\") * 2", "prop(\"Budget\") * 2"),
     ];
@@ -192,7 +199,7 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let views: Vec<&str> = tasks.views.iter().map(|view| view.id.as_str()).collect();
-    be::eq!(views.as_slice(), ["v1", "v3"], "the table, and the block's board")?;
+    be::eq!(views.as_slice(), ["v1", "v4", "v3"], "the table, the form, and the block's board")?;
     let filter = json!({ "op": "and", "items": [
         { "prop": "st", "is": "is_not", "value": "o1" },
         { "op": "or", "items": [{ "prop": "tags", "is": "has", "value": "t1" }] }
@@ -221,6 +228,38 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
     let counted = [("automation", 1), ("button property", 1), ("sub-items", 1), ("timeline view", 1)];
     be::eq!(left.as_slice(), counted, "what is left out is counted")?;
+    Ok(())
+}
+
+/// A form's words in English and its questions in offidia's order, each its own map under the property it asks, the
+/// button's question left out.
+///
+/// Mutations this catches: the form left out (it would ask its defaults); the questions out of order or kept in one
+/// blob; a label or note left in Korean; `required` lost; a question of a property Titus does not write kept; an empty
+/// description written.
+#[test]
+fn a_form_is_written_as_the_client_reads_it() -> erris::Result<()> {
+    let demo = workspace()?;
+    let tasks = database(&demo, "tasks", &made(&demo))?;
+    let form = be::some!(tasks.views.iter().find(|view| view.id == "v4"), "the form is written")?;
+    be::eq!(fields(&tasks.views, "v4")?, wanted(&[("name", json!("")), ("kind", json!("form"))]), "a form")?;
+    let stored = be::some!(form.maps.first(), "with its `form`")?;
+    be::eq!(stored.id.as_str(), "form", "under `form`")?;
+    be::eq!(
+        fields(&form.maps, "form")?,
+        wanted(&[("title", json!("Request"))]),
+        "its title in English, no empty desc"
+    )?;
+    let (key, qs) = be::some!(stored.under.first(), "with its questions")?;
+    be::eq!(*key, "qs", "under `qs`")?;
+    let order: Vec<&str> = qs.iter().map(|question| question.id.as_str()).collect();
+    be::eq!(order.as_slice(), ["title", "when"], "in offidia's order, the button's gone")?;
+    let first = be::some!(qs.first().and_then(|q| q.fields.first()), "an order key")?;
+    let second = be::some!(qs.get(1).and_then(|q| q.fields.first()), "an order key")?;
+    let ordered = matches!((&first.1, &second.1), (Any::String(a), Any::String(b)) if a < b);
+    be::eq!(ordered, true, "the keys in that order")?;
+    be::eq!(fields(qs, "title")?, wanted(&[("label", json!("What?")), ("required", json!(true))]), "the title's")?;
+    be::eq!(fields(qs, "when")?, wanted(&[("desc", json!("When"))]), "a note")?;
     Ok(())
 }
 

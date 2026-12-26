@@ -1622,6 +1622,9 @@ pub enum ViewKind {
     /// Cards in rows across, each with a picture or a few lines of its page (D-062).
     #[serde(rename = "gallery")]
     Gallery,
+    /// Questions asked each time, each set of answers a new row (D-067).
+    #[serde(rename = "form")]
+    Form,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits
