@@ -3,7 +3,7 @@
 	steps in order, each with its settings and, when it would do nothing, why in words. A step moves by its arrows or
 	Alt+↑/↓, is added last from the kinds, and deleted with *Undo* (said by the owner). An edit or an added row sets
 	properties, each with how: emptied, *Today*, *Now*, whoever pressed, a value chosen in its cell's editor or typed
-	(`{Name}` in a text replaced by the pressed row's), a number added, a checkbox flipped, the pressed row or a made one
+	(`{{Name}}` in a text replaced by the pressed row's), a number added, a checkbox flipped, the pressed row or a made one
 	in a relation, a list added to or taken from, a copy of another property, a formula's result. Each change is one edit
 	of the database's document, at once; a text when Enter is pressed or the focus leaves it.
 -->
@@ -192,7 +192,7 @@
 		buttons.setStep(prop, step.id, { kind: 'open', target });
 	}
 
-	/** A typed text with `{Name}`s, stored with ids; a name no property has is said and nothing is stored. */
+	/** A typed text with `{{Name}}`s, stored with ids; a name no property has is said and nothing is stored. */
 	let templateFault = $state<{ at: string; name: string } | null>(null);
 
 	function storeTemplate(at: string, typed: string, write: (stored: string) => void): void {

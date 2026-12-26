@@ -84,7 +84,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 
 | | First | Second | Third |
 |---|---|---|---|
-| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
+| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071) |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form, feed |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
@@ -190,6 +190,11 @@ Where the database's page differs from offidia, as a member meets it:
 | An automation over a property deleted, retyped or worked out, or an option deleted | kept, its fault said in words in the list, acting again once mended; offidia drops it, or the part that no longer fits, as the document is read | a property's deletion is taken back by *Undo* (D-052); an automation dropped with it would not come back |
 | What an automation sets and is set off by | it also sets people (a member, or *Whoever acted*) and is set off by the title; offidia sets neither | a task given to whoever moved it is the most asked-for automation |
 | Who runs an automation | the browser of the member who acted, in the same step; a row changed by another member's browser without automations, or by a restored version, is not followed; offidia has one browser | D-069: no server runs them |
+| A button with a step at fault, or a database it needs not read | the press does nothing at all and says which step and why; offidia skips the steps that find nothing and runs the rest | a press half done leaves rows no one meant (D-071) |
+| A press over many rows | past 50 it asks with the number, past 500 it is refused; offidia runs it whatever the count | one press must not rewrite a database unawares |
+| Rows a press added | said with *Undo*, which sends them to the trash; offidia says how many | a row is a page made on the server, which no Ctrl+Z takes back |
+| A press that changes values, and who may press | anyone who may edit the rows, a locked database too; offidia only in its edit mode, a locked page refused | the lock holds the properties, not the rows (D-039) |
+| A button's press on a card or a row | presses, never opens the row; Enter and Space on its cell in a table press it | a press that also opened the row would hide what it did |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -777,3 +782,45 @@ of that act.
 - A server that runs automations after each stored edit: every edit of every row read again on the server, a second
   writer of the row's document beside its member, a write named after nobody, and an undo that cannot take it back.
 - Automations kept as one value: two members changing two parts of one automation at once would lose one's.
+
+## D-071. A button is pressed in the browser of the member who presses it, read whole before anything is written (2026-12-26)
+
+**Problem:** a team wants one press to do a routine: close a task and stamp the day, log a call in another database
+linked back to the contact, ask *Sure?* before archiving a project's rows, open a form's link. offidia's button property
+runs its steps in its one browser over its one document. In Titus rows are documents of their own, other databases are
+read only when something names them, and the server reads no row's values to act on them (D-052, D-069).
+
+**Decision:** a button is a property that holds no value. Its steps are kept on the property and run by the browser of
+the member who presses it, which reads everything the steps need first and refuses the press whole when it cannot.
+
+| What | The contract |
+|---|---|
+| Stored | on the property in the database's document: a label (blank: the property's name), a colour, and a map of steps, ordered and deleted as views are, each step's sets a map by property, so two members editing two sets keep both. At most 20 steps, 20 sets each |
+| Steps | *Edit properties*, *Add a row* (here or in another database), *Open a page or link* (the pressed row, a row made, a page, an `http(s)` or `mailto` address with `{{Property}}` filled in, in a new tab), *Ask first* (a question, its two answers), *Set the icon* |
+| Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter |
+| What a step sets | what an automation sets (D-069), and: a list added to, taken from or turned over; a number moved by +n or −n; a checkbox flipped; *Now*; the pressed row or a made row in a relation; a copy of another property of the same kind; a formula's result over the pressed row; a text with `{{Property}}` filled in, stored by id; the title too. Never files, a worked-out property or an other side |
+| A press | refused whole, with the step and why in words, when a step is at fault or a database it needs cannot be read; past 50 rows changed it asks with the number, past 500 it is refused |
+| Writes | the values between two questions are one step of Ctrl+Z; at most six calls at once, a refusal said once with *Try again*; rows added said with *Undo*, which trashes them; *Ask first* refused leaves the rest undone; automations and dependencies follow in the pressed row's database only |
+| While it runs | the button is off and says so |
+| Never | sorted, filtered, grouped, calculated, exported to CSV, pasted into, read by a formula or a rollup; its type is not changed, nor another changed to it |
+| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps |
+| A locked database | pressed as ever; its steps not changed |
+| A copy of the database | its steps name the copy's own properties, options and this database |
+
+**Why:**
+- The presser's browser already holds the row, the database and what it relates to; reading the other databases the
+  steps name before writing anything makes a press all or nothing, as a member expects of one press.
+- Faults are kept and said rather than steps skipped: a property deleted and brought back by *Undo* brings its button
+  back whole (D-052), and a button that quietly does half its work is worse than one that says it does nothing.
+- One Ctrl+Z per part between questions: each question is a point the member may stop at, so what came before it stands
+  on its own.
+- The cost: a press acts only where a browser of this version presses. An icon set is not taken back by Ctrl+Z (a row's
+  icon is its page's header, written by its own call). Rows of another database read by a filter are seen without
+  their formulas' results.
+
+**Rejected:**
+- Steps run by the server: every row a press touches read again on the server, a second writer of rows beside their
+  member, and an undo that cannot take its writes back.
+- A press half done (offidia's: skip what finds nothing, run the rest): the member cannot tell from the outcome which
+  steps acted.
+

@@ -122,6 +122,13 @@ pub struct PropertyIn {
     pub target: Option<String>,
     #[serde(default)]
     pub calc: Option<String>,
+    /// A button's label, its colour, and its steps under `steps`.
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub action: Option<serde_json::Value>,
 }
 
 /// An option of a select, a multi-select or a status.

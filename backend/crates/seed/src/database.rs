@@ -3,9 +3,9 @@
 //!
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
-//! database block goes to the database's document under that block's id as its place (D-056). What Titus has none
-//! for — a button property, a form, a feed, an automation, sub-items, dependencies — is left out and counted by
-//! [`left_out`].
+//! database block goes to the database's document under that block's id as its place (D-056). A button's steps are
+//! written in Titus's words (D-071), a step Titus cannot carry left out. What Titus has none for — a form, a feed, an
+//! automation, sub-items, dependencies, a button's step it cannot carry — is left out and counted by [`left_out`].
 
 use crate::dataset::{ASSET, ChartIn, DatabaseIn, Demo, OffidiaPage, PropertyIn, TimelineIn, ViewIn, translate};
 use crate::doc::Reading;
@@ -35,13 +35,13 @@ const CHART_WORDS: [(&str, &[&str]); 5] = [
 ];
 
 /// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
-/// the maps of plain fields inside it.
+/// the maps of plain fields inside it, keyed by a word or by an id (a button's sets, by property).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: String,
     pub fields: Vec<(&'static str, Any)>,
     pub under: Vec<(&'static str, Vec<Entry>)>,
-    pub maps: Vec<(&'static str, Vec<(&'static str, Any)>)>,
+    pub maps: Vec<(&'static str, Vec<(String, Any)>)>,
 }
 
 /// A database's document beside its title and icon: the entries of its roots `props` and `views`.
@@ -128,7 +128,7 @@ pub fn row_files(demo: &Demo) -> BTreeSet<&str> {
 fn property_type(kind: &str) -> Option<&str> {
     match kind {
         "text" | "number" | "checkbox" | "select" | "multi_select" | "status" | "date" | "url" | "email" | "phone"
-        | "files" | "relation" | "formula" | "rollup" => Some(kind),
+        | "files" | "relation" | "formula" | "rollup" | "button" => Some(kind),
         "unique_id" => Some("row_number"),
         "created_time" => Some("created_at"),
         "last_edited_time" => Some("edited_at"),
@@ -157,6 +157,11 @@ pub fn left_out(page: &OffidiaPage, book: &Book<'_>) -> BTreeMap<String, usize> 
     for view in database.views.iter().chain(placed) {
         let known = VIEW_KINDS.contains(&view.kind.as_str());
         count(format!("{} view", view.kind), usize::from(!known));
+    }
+    for property in database.props.iter().filter(|property| property.kind == "button") {
+        let steps = steps_in(property);
+        let kept = steps.iter().filter(|step| step_of(step, steps, database, &page.id, book, None).is_some()).count();
+        count("button step".to_string(), steps.len().saturating_sub(kept));
     }
     count("automation".to_string(), database.automations.len());
     count("sub-items".to_string(), usize::from(database.subitems.is_some()));
@@ -199,7 +204,13 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
             fields.extend(option.group.as_deref().map(|group| ("group", Any::from(group))));
             options.push(Entry { id: option.id.clone(), fields, under: Vec::new(), maps: Vec::new() });
         }
-        let under = if options.is_empty() { Vec::new() } else { vec![("options", options)] };
+        let mut under = if options.is_empty() { Vec::new() } else { vec![("options", options)] };
+        if property.kind == "button" {
+            let (settings, steps) = button_of(property, database, &page.id, book, reading)?;
+            fields.extend(settings);
+            // the map of steps stands from the start, as the web client makes it with the property
+            under.push(("steps", steps));
+        }
         props.push(Entry { id: property.id.clone(), fields, under, maps: Vec::new() });
     }
     let mut views: Vec<Entry> = Vec::new();
@@ -266,6 +277,282 @@ fn expr_of(property: &PropertyIn, expr: &str, database: &DatabaseIn, reading: &R
     text
 }
 
+/// An entry's plain fields, each under its key.
+type Fields = Vec<(&'static str, Any)>;
+
+/// A button's steps as offidia keeps them, under its action.
+fn steps_in(property: &PropertyIn) -> &[Json] {
+    let steps = property.action.as_ref().and_then(|action| action.get("steps")).and_then(Json::as_array);
+    steps.map(Vec::as_slice).unwrap_or_default()
+}
+
+/// A button's label and colour, and each step Titus carries as the database's document stores it (D-071): its kind,
+/// its order key, its settings in Titus's words, its sets in a map by property.
+fn button_of(
+    property: &PropertyIn,
+    database: &DatabaseIn,
+    own: &str,
+    book: &Book<'_>,
+    reading: &Reading<'_>,
+) -> erris::Result<(Fields, Vec<Entry>)> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    let label = property.label.as_deref().filter(|label| !label.is_empty());
+    fields.extend(label.map(|label| ("label", Any::from(translate(reading.english, &property.id, label)))));
+    // `default` is offidia's word for no colour.
+    let color = property.color.as_deref().filter(|color| *color != "default");
+    fields.extend(color.map(|color| ("color", Any::from(color))));
+    let steps = steps_in(property);
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut keys = Keys::default();
+    for step in steps {
+        let Some(read) = step_of(step, steps, database, own, book, Some(reading)) else {
+            continue;
+        };
+        let mut fields = vec![("pos", Any::from(keys.next()?))];
+        fields.extend(read.fields);
+        let maps = read.sets.map(|sets| vec![("sets", sets)]).unwrap_or_default();
+        entries.push(Entry { id: read.id, fields, under: Vec::new(), maps });
+    }
+    Ok((fields, entries))
+}
+
+/// A step of offidia's in Titus's words: its id, its settings, and for an edit or a row added its sets by property.
+struct StepOut {
+    id: String,
+    fields: Vec<(&'static str, Any)>,
+    sets: Option<Vec<(String, Any)>>,
+}
+
+/// `step` of a button standing in `here` (offidia's page `own`), among `steps`, as Titus keeps it; `None` for a step
+/// Titus cannot carry: a kind it has none for, rows chosen by offidia's conditions, a database or a step it names that
+/// is not there, a set it cannot write. Without `reading` the step is only judged, its pages not turned into Titus's.
+fn step_of(
+    step: &Json,
+    steps: &[Json],
+    here: &DatabaseIn,
+    own: &str,
+    book: &Book<'_>,
+    reading: Option<&Reading<'_>>,
+) -> Option<StepOut> {
+    let text = |key: &str| step.get(key).and_then(Json::as_str).unwrap_or_default();
+    let id = text("id");
+    if !model::values::is_id(id) {
+        return None;
+    }
+    // A page of the document as the run made it; judged alone, any page the document names.
+    let page = |offidia: &str| -> Option<String> {
+        match reading {
+            Some(reading) => reading.pages.get(offidia).map(ToString::to_string),
+            None => (!offidia.is_empty()).then(|| offidia.to_string()),
+        }
+    };
+    // Another database by its page, written by its Titus page; this one written as none.
+    let database = |db: &str, fields: &mut Vec<(&'static str, Any)>| -> Option<&DatabaseIn> {
+        if db == own {
+            return Some(here);
+        }
+        let held = book.databases.get(db).copied()?;
+        fields.push(("db", Any::from(page(db)?)));
+        Some(held)
+    };
+    let made_db = |from: &str| -> Option<&str> {
+        let made = steps.iter().find(|one| one.get("id").and_then(Json::as_str) == Some(from))?;
+        (made.get("type").and_then(Json::as_str) == Some("add"))
+            .then(|| made.get("db").and_then(Json::as_str))
+            .flatten()
+    };
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    let kind = text("type");
+    let into = match kind {
+        "edit" | "icon" => {
+            fields.push(("kind", Any::from(kind)));
+            match text("target") {
+                "made" => {
+                    let from = text("from");
+                    fields.extend([("target", Any::from("made")), ("from", Any::from(from))]);
+                    let db = made_db(from)?;
+                    if db == own { Some(here) } else { Some(book.databases.get(db).copied()?) }
+                }
+                "rel" => {
+                    let rel =
+                        here.props.iter().find(|property| property.id == text("rel") && property.kind == "relation")?;
+                    fields.extend([("target", Any::from("rel")), ("rel", Any::from(rel.id.as_str()))]);
+                    let db = rel.db.as_deref()?;
+                    if db == own { Some(here) } else { Some(book.databases.get(db).copied()?) }
+                }
+                "db" => {
+                    let chosen =
+                        step.get("where").and_then(Json::as_array).is_some_and(|conditions| !conditions.is_empty());
+                    if chosen {
+                        return None;
+                    }
+                    fields.push(("target", Any::from("db")));
+                    Some(database(text("db"), &mut fields)?)
+                }
+                _this => {
+                    fields.push(("target", Any::from("this")));
+                    Some(here)
+                }
+            }
+        }
+        "add" => {
+            fields.push(("kind", Any::from("add")));
+            Some(database(text("db"), &mut fields)?)
+        }
+        "open" => {
+            fields.push(("kind", Any::from("open")));
+            match text("target") {
+                "made" => fields.extend([("target", Any::from("made")), ("from", Any::from(text("from")))]),
+                "page" => fields.extend([("target", Any::from("page")), ("page", Any::from(page(text("page"))?))]),
+                "url" => {
+                    fields.extend([("target", Any::from("url")), ("url", Any::from(template_of(text("url"), here)))])
+                }
+                _this => fields.push(("target", Any::from("this"))),
+            }
+            fields.extend((text("how") == "full").then(|| ("how", Any::from("page"))));
+            None
+        }
+        "confirm" => {
+            fields.push(("kind", Any::from("ask")));
+            for key in ["text", "ok", "cancel"] {
+                let said = text(key);
+                let said = reading.map_or_else(|| said.to_string(), |reading| translate(reading.english, id, said));
+                fields.extend((!said.is_empty()).then(|| (key, Any::from(said))));
+            }
+            None
+        }
+        _other => return None,
+    };
+    if kind == "icon" {
+        fields.extend((!text("icon").is_empty()).then(|| ("icon", Any::from(text("icon")))));
+        return Some(StepOut { id: id.to_string(), fields, sets: None });
+    }
+    let Some(into) = into else {
+        return Some(StepOut { id: id.to_string(), fields, sets: None });
+    };
+    let mut sets: Vec<(String, Any)> = Vec::new();
+    for set in step.get("sets").and_then(Json::as_array).map(Vec::as_slice).unwrap_or_default() {
+        let (prop, to) = set_of(set, into, here, page)?;
+        sets.push((prop, any_of(&to)));
+    }
+    Some(StepOut { id: id.to_string(), fields, sets: Some(sets) })
+}
+
+/// One set of offidia's as Titus writes it into a property of `into` (D-071), a text's `{{Name}}` and a formula's
+/// `prop("Name")` naming a property of `here` by id; the related rows as `page` gives them. `None` for what Titus
+/// cannot write: a person (offidia's members are not carried), a property it does not set, a value its shape refuses.
+fn set_of(
+    set: &Json,
+    into: &DatabaseIn,
+    here: &DatabaseIn,
+    page: impl Fn(&str) -> Option<String>,
+) -> Option<(String, Json)> {
+    let text = |key: &str| set.get(key).and_then(Json::as_str).unwrap_or_default();
+    let prop = text("prop");
+    let kind = into.props.iter().find(|property| property.id == prop).map(|property| property.kind.as_str())?;
+    let list = matches!(kind, "multi_select" | "relation");
+    let mode = Some(text("mode")).filter(|mode| list && matches!(*mode, "add" | "remove" | "toggle"));
+    let moded = |mut to: Json| {
+        if let (Some(mode), Some(fields)) = (mode, to.as_object_mut()) {
+            fields.insert("mode".to_string(), json!(mode));
+        }
+        to
+    };
+    let to = match text("src") {
+        "clear" => json!({ "clear": true }),
+        "today" if kind == "date" => json!({ "today": true }),
+        "now" if kind == "date" => json!({ "now": true }),
+        "this" if kind == "relation" => moded(json!({ "self": true })),
+        "made" if kind == "relation" => moded(json!({ "made": text("from") })),
+        "copy" if here.props.iter().any(|property| property.id == text("copy")) => json!({ "copy": text("copy") }),
+        "fx" => json!({ "formula": formula_of(text("fx"), here) }),
+        "" => moded(value_of(set.get("value").unwrap_or(&Json::Null), kind, here, &page)?),
+        _other => return None,
+    };
+    let value = to.get("value");
+    let admitted = value.is_none_or(|value| prop == TITLE || model::values::read(prop, value).is_some());
+    admitted.then(|| (prop.to_string(), to))
+}
+
+/// offidia's value of a set (D-071's words): a checkbox's `true`, `false` or `toggle`; a number, `+n`, `-n` or `=-n`; a
+/// day, `today` or `now`; an option's id; a list of ids; a text.
+fn value_of(raw: &Json, kind: &str, here: &DatabaseIn, page: impl Fn(&str) -> Option<String>) -> Option<Json> {
+    let said = match raw {
+        Json::Number(number) => number.to_string(),
+        Json::Bool(flag) => flag.to_string(),
+        other => other.as_str().unwrap_or_default().trim().to_string(),
+    };
+    let clear = json!({ "clear": true });
+    let ids = || -> Vec<String> {
+        match raw {
+            Json::Array(items) => items.iter().filter_map(Json::as_str).map(ToString::to_string).collect(),
+            Json::String(one) if !one.is_empty() => vec![one.clone()],
+            _other => Vec::new(),
+        }
+    };
+    let to = match kind {
+        "checkbox" => {
+            match said.as_str() {
+                "toggle" => json!({ "flip": true }),
+                "false" => clear,
+                _true => json!({ "value": { "check": true } }),
+            }
+        }
+        "number" if said.is_empty() => clear,
+        "number" => {
+            let (by, figure) = if let Some(rest) = said.strip_prefix('+') {
+                (Some(1.0), rest)
+            } else if let Some(rest) = said.strip_prefix('-') {
+                (Some(-1.0), rest)
+            } else {
+                (None, said.strip_prefix('=').unwrap_or(&said))
+            };
+            let figure: f64 = figure.trim().parse().ok()?;
+            match by {
+                Some(sign) => json!({ "plus": sign * figure }),
+                None => json!({ "value": { "number": figure } }),
+            }
+        }
+        "date" => {
+            match said.as_str() {
+                "" | "clear" => clear,
+                "now" => json!({ "now": true }),
+                "today" => json!({ "today": true }),
+                day => json!({ "value": { "date": day } }),
+            }
+        }
+        "select" | "status" if said.is_empty() => clear,
+        "select" | "status" => json!({ "value": { "options": [said] } }),
+        "multi_select" => json!({ "value": { "options": ids() } }),
+        "relation" => {
+            let rows: Option<Vec<String>> = ids().iter().map(|row| page(row)).collect();
+            json!({ "value": { "rows": rows? } })
+        }
+        "title" | "text" | "url" | "email" | "phone" if said.is_empty() => clear,
+        "title" | "text" | "url" | "email" | "phone" => json!({ "value": { "text": template_of(&said, here) } }),
+        _other => return None,
+    };
+    Some(to)
+}
+
+/// A text of offidia's, each `{{Name}}` of a property of `here` written `{{#<id>}}`.
+fn template_of(text: &str, here: &DatabaseIn) -> String {
+    let mut text = text.to_string();
+    for named in &here.props {
+        text = text.replace(&format!("{{{{{}}}}}", named.name), &format!("{{{{#{}}}}}", named.id));
+    }
+    text
+}
+
+/// A formula of offidia's over the pressed row, each `prop("Name")` of a property of `here` naming it by id.
+fn formula_of(text: &str, here: &DatabaseIn) -> String {
+    let mut text = text.to_string();
+    for named in &here.props {
+        text = text.replace(&format!("prop(\"{}\")", named.name), &format!("prop(\"#{}\")", named.id));
+    }
+    text
+}
+
 /// One view as the database's document stores it, at `pos`, belonging to the place `set` (none: the database's own).
 fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn, reading: &Reading<'_>) -> Entry {
     let name = translate(reading.english, &view.id, &view.name);
@@ -310,7 +597,10 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
     // a chart's map stands from the start, as the web client makes it with the view, so that two members' first
     // settings land in one map
-    let chart = (view.kind == "chart").then(|| ("chart", chart_of(view.chart.as_ref(), database)));
+    let chart = (view.kind == "chart").then(|| {
+        let fields = chart_of(view.chart.as_ref(), database);
+        ("chart", fields.into_iter().map(|(key, value)| (key.to_string(), value)).collect())
+    });
     Entry { id: view.id.clone(), fields, under, maps: chart.into_iter().collect() }
 }
 
@@ -322,7 +612,10 @@ fn chart_of(chart: Option<&ChartIn>, database: &DatabaseIn) -> Vec<(&'static str
     let Some(chart) = chart else {
         return fields;
     };
-    let stands = |id: &&str| database.props.iter().any(|p| p.id == *id && property_type(&p.kind).is_some());
+    // a button is drawn by no chart (D-071)
+    let stands = |id: &&str| {
+        database.props.iter().any(|p| p.id == *id && p.kind != "button" && property_type(&p.kind).is_some())
+    };
     let words = [
         ("kind", &chart.kind),
         ("unit", &chart.x_unit),
@@ -519,7 +812,7 @@ pub fn write_entries(txn: &mut TransactionMut<'_>, map: &MapRef, entries: &[Entr
         for (key, fields) in &entry.maps {
             let inner = held.insert(txn, *key, MapPrelim::default());
             for (name, value) in fields {
-                inner.insert(txn, *name, value.clone());
+                inner.insert(txn, name.as_str(), value.clone());
             }
         }
     }
