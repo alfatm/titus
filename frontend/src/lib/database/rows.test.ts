@@ -516,6 +516,20 @@ describe('creation', () => {
 		expect((second.args[1] as unknown[]).length).toBe(200);
 	});
 
+	// Mutation: a creation cut by its count of rows alone (200 long rows in one request, which the server refuses whole).
+	it('cuts a creation by the server’s body limit too', async () => {
+		const h = harness();
+		await load(h, []);
+		const long = new Map([['x', t('w'.repeat(15_000))]]);
+		const many = h.store.create(null, Array.from({ length: 200 }, () => ({ title: '', icon: null, values: long })));
+		const first = h.take('create');
+		const sent = (first.args[1] as unknown[]).length;
+		expect(sent).toBeLessThan(200);
+		await answer(first, many.slice(0, sent).map((id, i) => R(id, `a${String(i).padStart(3, '0')}1`)));
+		const second = h.take('create');
+		expect(second.args[0]).toBe(many[sent - 1]);
+	});
+
 	// Mutation: a creation with no answer dropped, sent under new ids, or sent again at once.
 	it('sends a creation with no answer again under the same ids, by the retry timing', async () => {
 		const h = harness();

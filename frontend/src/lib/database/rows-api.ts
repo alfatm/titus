@@ -4,7 +4,7 @@
 
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
-import type { DatabaseRow, RowValue, RowValueInput } from '#lib/api/generated';
+import type { DatabaseRow, DatabaseRowInput, RowValue, RowValueInput } from '#lib/api/generated';
 import { readValue } from './values';
 import type { Row, Value } from './types';
 
@@ -87,6 +87,52 @@ export interface NewRow {
 	values: ReadonlyMap<string, Value>;
 }
 
+/** A row to make as the server takes it. */
+export function rowInput(row: NewRow): DatabaseRowInput {
+	return {
+		id: row.id,
+		title: row.title,
+		icon: row.icon ?? undefined,
+		values: [...row.values].map(([prop, value]) => valueInput(prop, value))
+	};
+}
+
+/** The most rows one call makes (`createRows`). */
+export const ROWS_PER_CALL = 200;
+
+/** The largest body the server reads: axum's own limit, which it keeps. */
+export const BODY_MAX_BYTES = 2 * 2 ** 20;
+
+/** The length of an id drawn for a page: a UUID's. */
+const ID_CHARS = 36;
+
+/** The bytes of `value` written as JSON, as a request's body. */
+export function jsonBytes(value: unknown): number {
+	return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+/** `rows` cut into calls of `createRows`, in order: each of at most `ROWS_PER_CALL` rows and `BODY_MAX_BYTES` bytes as
+ * `wire` writes them, measured with a database's and an `after_id`'s ids as long as drawn ones. A row past the bytes
+ * alone goes in a call of its own, which the server refuses by name. */
+export function rowCalls<T>(rows: readonly T[], wire: (row: T) => DatabaseRowInput): T[][] {
+	const envelope = jsonBytes({ database_id: '0'.repeat(ID_CHARS), after_id: '0'.repeat(ID_CHARS), rows: [] });
+	const calls: T[][] = [];
+	let call: T[] = [];
+	let bytes = envelope;
+	for (const row of rows) {
+		const size = jsonBytes(wire(row)) + 1; // and the comma before it
+		if (call.length > 0 && (call.length >= ROWS_PER_CALL || bytes + size > BODY_MAX_BYTES)) {
+			calls.push(call);
+			call = [];
+			bytes = envelope;
+		}
+		call.push(row);
+		bytes += size;
+	}
+	if (call.length > 0) calls.push(call);
+	return calls;
+}
+
 /** What the rows' store asks of the server. */
 export interface RowsCalls {
 	/** The rows named, or all of them (null); the caller keeps to 500 ids. */
@@ -94,7 +140,7 @@ export interface RowsCalls {
 	setValues(row: string, values: ReadonlyMap<string, Value | null>): Promise<Row>;
 	/** The title as stored. */
 	setTitle(row: string, title: string): Promise<string>;
-	/** The caller keeps to 200 rows. */
+	/** The caller keeps to one call's rows and bytes (`rowCalls`). */
 	create(after: string | null, rows: readonly NewRow[]): Promise<Row[]>;
 	trash(row: string): Promise<void>;
 	restore(row: string): Promise<void>;
@@ -126,12 +172,7 @@ export function rowsCalls(database: string): RowsCalls {
 			const wire = await api.databasesservice.createRows.call({
 				database_id: database,
 				after_id: after ?? undefined,
-				rows: rows.map((r) => ({
-					id: r.id,
-					title: r.title,
-					icon: r.icon ?? undefined,
-					values: [...r.values].map(([prop, value]) => valueInput(prop, value))
-				}))
+				rows: rows.map(rowInput)
 			});
 			return wire.map(rowOf);
 		},

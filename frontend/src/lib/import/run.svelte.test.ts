@@ -19,7 +19,8 @@ import { pasteTooLarge, PASTE_MAX_BYTES } from '#lib/editor/paste-blocks';
 import type { NewBlock } from '#lib/editor/model/schema';
 import { fileRef, mentionHtml, pageRef } from './links';
 import type { ImportOutcome, RunDeps } from './run';
-import { BODY_MAX_BYTES, RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
+import { BODY_MAX_BYTES } from '#lib/database/rows-api';
+import { RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
 import type { ImportFile, ImportPage, ImportPlan, ImportRow } from './types';
 
 const page = (key: string, parent: string | null, blocks: NewBlock[] = [], title = key): ImportPage => ({

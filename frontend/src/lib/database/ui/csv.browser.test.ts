@@ -1,6 +1,7 @@
 /**
- * A database's view as a CSV in real Chromium: *Export as CSV* in the view's menu writes the rows as this member sees
- * them, over the real rows' store with its calls stood in for. Each test names the mutation it catches.
+ * A database's view as a CSV in real Chromium, over the real rows' store with its calls stood in for: *Export as CSV*
+ * in the view's menu writes the rows as this member sees them; *Import CSV…* asks before it makes anything, then makes
+ * the new properties and the rows. Each test names the mutation it catches.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +27,10 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}), replaceState: v
 
 const toastStub = vi.hoisted(() => vi.fn());
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
+
+/** The system's file picker: answers the file a test hands it. */
+const pickStub = vi.hoisted(() => vi.fn<(accept: string) => Promise<File | null>>());
+vi.mock('#lib/editor/media/pick', () => ({ pickFile: pickStub }));
 
 const ID = 'db-1';
 const MEMBER = 'u-1';
@@ -150,6 +155,7 @@ afterEach(async () => {
 	}
 	vi.restoreAllMocks();
 	toastStub.mockReset();
+	pickStub.mockReset();
 	localStorage.clear();
 });
 
@@ -197,8 +203,101 @@ describe('Export as CSV', () => {
 		await expect.poll(() => v.container.querySelectorAll('[role="row"][data-row]').length).toBe(3);
 		const got = downloads();
 		await openMenu(v);
+		expect(menuButton(m.db_view_csv_import())).toBeNull();
 		menuButton(m.db_view_csv())?.click();
 		await expect.poll(() => got.length).toBe(1);
 		expect(await got[0].text).toBe('\uFEFFTitle,Kind\r\nC,\r\nA,Late\r\nB,Soon');
+	});
+});
+
+/** The dialog *Import CSV…* opens, once it stands. */
+const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-csv-into]');
+
+/** A button of the dialog by its words. */
+function dialogButton(words: string): HTMLButtonElement | null {
+	return [...(dialog()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent?.trim() === words) ?? null;
+}
+
+/** *Import CSV…* pressed in the view's menu, the picker answering `file`. */
+async function importFile(v: Mounted, file: File): Promise<void> {
+	pickStub.mockResolvedValue(file);
+	await openMenu(v);
+	menuButton(m.db_view_csv_import())?.click();
+}
+
+describe('Import CSV…', () => {
+	it('asks first, then makes the new property once and the rows after the last one with their values', async () => {
+		// Mutation: rows made before the member answered, a new property made twice or not at all, rows' values naming
+		// the ids the file's read drew instead of the database's, rows placed first instead of after the last row, the
+		// dialog left open, the rows unsaid.
+		const { doc, notes } = plans();
+		const calls = fakeCalls([stored('r1', 'Old')]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.container.querySelectorAll('[role="row"][data-row]').length).toBe(1);
+		await importFile(v, new File(['Name,Notes,Phase\nOne,first,Early\nTwo,second,Late\nThree,,Early\n'], 'more.csv'));
+		await expect.poll(dialog).not.toBeNull();
+		expect(pickStub).toHaveBeenCalledWith('.csv,.tsv');
+		const shown = dialog()?.textContent ?? '';
+		expect(shown).toContain('more.csv');
+		expect(dialog()?.querySelector('[data-csv-rows]')?.textContent).toBe(m.db_csv_rows({ n: 3 }));
+		expect(dialog()?.querySelector('[data-csv-columns]')?.textContent).toContain(m.db_csv_column({ column: 'Notes', property: 'Notes' }));
+		expect(dialog()?.querySelector('[data-csv-new]')?.textContent).toContain('Phase');
+		expect(shown).toContain(m.db_csv_no_undo());
+		expect(calls.made).toEqual([]);
+		expect(readDatabase(doc).properties.map((p) => p.name)).toEqual(['Notes', 'Size']);
+
+		dialogButton(m.db_csv_import())?.click();
+		await expect.poll(dialog).toBeNull();
+		await expect.poll(() => calls.made.length).toBe(1);
+		const phase = readDatabase(doc).properties.filter((p) => p.name === 'Phase');
+		expect(phase).toHaveLength(1);
+		const [made] = calls.made;
+		expect(made.map((r) => r.title)).toEqual(['One', 'Two', 'Three']);
+		expect(made[0].values.get(notes)).toEqual({ text: 'first' });
+		const early = phase[0].options.find((o) => o.name === 'Early')?.id;
+		expect(made[0].values.get(phase[0].id)).toEqual({ options: [early] });
+		expect(made[2].values.get(phase[0].id)).toEqual({ options: [early] });
+		await expect.poll(() => v.container.querySelectorAll('[role="row"][data-row]').length).toBe(4);
+		expect(v.container.querySelector('[role="row"][data-row]')?.getAttribute('data-row')).toBe('r1');
+		expect(toastStub).toHaveBeenCalledWith(m.db_csv_added({ n: 3 }));
+	});
+
+	it('writes nothing on Cancel', async () => {
+		// Mutation: the properties or the rows made before *Import*, or *Cancel* taken for it.
+		const { doc } = plans();
+		const calls = fakeCalls([]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.rows.store.loaded).toBe(true);
+		let writes = 0;
+		doc.on('afterTransaction', () => (writes += 1));
+		await importFile(v, new File(['Name,Phase\nOne,Early\n'], 'one.csv'));
+		await expect.poll(dialog).not.toBeNull();
+		dialogButton(m.db_csv_cancel())?.click();
+		await expect.poll(dialog).toBeNull();
+		expect(writes).toBe(0);
+		expect(calls.made).toEqual([]);
+		expect(toastStub).not.toHaveBeenCalled();
+	});
+
+	it('says a file with nothing in it and opens no dialog; with names and no row, Import stands disabled and says why', async () => {
+		// Mutation: an empty file taken on to an empty dialog, or unsaid; *Import* pressable with no row to add (a call of
+		// none, refused by the server).
+		const { doc } = plans();
+		const calls = fakeCalls([]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.rows.store.loaded).toBe(true);
+		await importFile(v, new File([''], 'blank.csv'));
+		await expect.poll(() => toastStub.mock.calls.length).toBe(1);
+		expect(toastStub).toHaveBeenCalledWith(m.db_csv_empty({ name: 'blank.csv' }));
+		expect(dialog()).toBeNull();
+
+		await importFile(v, new File(['Name,Notes\n'], 'head.csv'));
+		await expect.poll(dialog).not.toBeNull();
+		const button = dialogButton(m.db_csv_import());
+		expect(button?.disabled).toBe(true);
+		expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(m.db_csv_no_rows());
+		dialogButton(m.db_csv_cancel())?.click();
+		await expect.poll(dialog).toBeNull();
+		expect(calls.made).toEqual([]);
 	});
 });

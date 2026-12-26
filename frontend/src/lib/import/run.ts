@@ -15,7 +15,7 @@ import type {
 	RowValuesSetInput
 } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
-import { valueInput } from '#lib/database/rows-api';
+import { rowCalls, valueInput } from '#lib/database/rows-api';
 import type { Property, Value } from '#lib/database/types';
 import type { UploadedAsset } from '#lib/editor/media/upload';
 import * as Y from 'yjs';
@@ -104,12 +104,6 @@ export interface RunOptions {
 	signal: AbortSignal;
 	progress(step: RunStep, done: number, total: number): void;
 }
-
-/** The most rows one call makes (`createRows`). */
-export const ROWS_PER_CALL = 200;
-
-/** The largest body the server reads: axum's own limit, which it keeps. */
-export const BODY_MAX_BYTES = 2 * 2 ** 20;
 
 /** The waits between the tries of a request the network lost: four tries in all, then the run stops. */
 export const RETRY_WAITS: readonly number[] = [1000, 3000, 9000];
@@ -271,18 +265,10 @@ function valuesInput(values: ReadonlyMap<string, Value>): RowValuesSetInput['val
  * (its key). */
 type Unit = { page: ImportPage } | { database: string; rows: DatabaseRowInput[] };
 
-/** The length of an id `newId` draws: a UUID's. */
-const ID_CHARS = 36;
-
-/** The bytes of `value` written as JSON, as a request's body. */
-function jsonBytes(value: unknown): number {
-	return new TextEncoder().encode(JSON.stringify(value)).length;
-}
-
 /**
  * The run's steps in order, every row's id drawn: each page, parents first, and right after a database its rows in
- * order — a row's page in its place, the rows with no page between them in calls of at most `ROWS_PER_CALL` rows and
- * `BODY_MAX_BYTES` bytes, measured with an id after them as long as one drawn. Also the values of each row's page.
+ * order — a row's page in its place, the rows with no page between them in calls as `rowCalls` cuts them. Also the
+ * values of each row's page.
  */
 function stepsOf(plan: ImportPlan, ids: ReadonlyMap<string, string>, newId: () => string): { units: Unit[]; values: Map<string, ReadonlyMap<string, Value>> } {
 	const byKey = new Map(plan.pages.map((p) => [p.key, p]));
@@ -295,13 +281,10 @@ function stepsOf(plan: ImportPlan, ids: ReadonlyMap<string, string>, newId: () =
 		units.push({ page });
 		const database = page.database;
 		if (database === undefined) return;
-		const envelope = jsonBytes({ database_id: ids.get(page.key), after_id: '0'.repeat(ID_CHARS), rows: [] });
 		let batch: DatabaseRowInput[] = [];
-		let bytes = envelope;
 		const flush = (): void => {
-			if (batch.length > 0) units.push({ database: page.key, rows: batch });
+			for (const call of rowCalls(batch, (input) => input)) units.push({ database: page.key, rows: call });
 			batch = [];
-			bytes = envelope;
 		};
 		for (const row of database.rows) {
 			if (row.page !== null) {
@@ -312,11 +295,7 @@ function stepsOf(plan: ImportPlan, ids: ReadonlyMap<string, string>, newId: () =
 				place(own);
 				continue;
 			}
-			const input: DatabaseRowInput = { id: newId(), title: row.title, values: valuesInput(row.values) };
-			const size = jsonBytes(input) + 1; // and the comma before it
-			if (batch.length >= ROWS_PER_CALL || bytes + size > BODY_MAX_BYTES) flush();
-			batch.push(input);
-			bytes += size;
+			batch.push({ id: newId(), title: row.title, values: valuesInput(row.values) });
 		}
 		flush();
 	};
