@@ -314,3 +314,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/form/FormField.svelte: a relation answered in a form picks among the related database's rows as a cell does, but no browser test opens that picker inside a form; a date and a person likewise.
 - frontend/src/lib/database/ui/form/FormBuild.svelte: moving a question by ↑ and ↓ on the grip and the property's menu opened from a question have no browser test (the drag and the node tests of `moveQuestion` pin the order).
 - frontend/src/lib/database/form-fill.svelte.ts: a draft is kept per member in this browser alone; filling the form in another browser starts empty, and a file must be picked again after a reload.
+- frontend/src/lib/database/ui/feed/DatabaseFeed.svelte: a feed draws every card of the rows shown (only their texts are read near the window), so a feed of thousands of rows draws thousands of cards; the gallery's windowing works by lines of one height, which a feed's cards are not.
+- frontend/src/lib/database/ui/feed/DatabaseFeed.svelte: a card is moved within its group only; a drag into another group, and a drop of files onto a card, are not offered.
+- frontend/src/lib/database/ui/feed/FeedBody.svelte: printing a feed prints whole only the texts already read; a card never near the window prints without its text.
+- frontend/src/lib/database/feed-bodies.svelte.ts: the texts read are kept while the view stands, each row's last, with nothing let go as cards leave the window.
+- frontend/src/lib/database/ui/feed/feed.browser.test.ts: grouping, folding, ticks, *+ New*, the grip's drag and keys, and *Try again* on a card have no browser test of the feed's own (the reader's retry is pinned by its node test).

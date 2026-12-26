@@ -168,6 +168,9 @@ pub struct ViewIn {
     /// A form's words and questions.
     #[serde(default)]
     pub form: Option<FormIn>,
+    /// A feed's setting.
+    #[serde(default)]
+    pub feed: Option<FeedIn>,
 }
 
 /// What a form asks: its title, its description and its questions in order, none meaning every property a member
@@ -192,6 +195,13 @@ pub struct QuestionIn {
     pub desc: String,
     #[serde(default)]
     pub required: bool,
+}
+
+/// A feed's setting: `body` false hides the pages' text.
+#[derive(Debug, Default, Deserialize)]
+pub struct FeedIn {
+    #[serde(default)]
+    pub body: Option<bool>,
 }
 
 /// One sort of a view.

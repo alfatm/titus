@@ -262,9 +262,10 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (typeof set === 'string') view.set = set;
 			const sub = subOf(map.get('sub'));
 			if (sub !== undefined) view.sub = sub;
-			// a form's questions (D-067), kept whatever kind the view is turned into
+			// a form's questions and a feed's setting (D-067, D-068), kept whatever kind the view is turned into
 			const form = readForm(map.get('form'));
 			if (form !== undefined) view.form = form;
+			if (map.get('noBody') === true) view.noBody = true;
 			return view;
 		});
 	const viewIds = new Set(viewsRoot.keys());

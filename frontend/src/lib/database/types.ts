@@ -86,8 +86,8 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'form';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'form'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'form' | 'feed';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'form', 'feed'];
 
 /** A gallery's card size (D-062); absent: medium. */
 export type CardSize = 'small' | 'large';
@@ -286,6 +286,8 @@ export interface View {
 	sub?: SubMode;
 	/** What a form asks (D-067), kept whatever kind the view is turned into; absent: nothing stored. */
 	form?: StoredForm;
+	/** A feed's cards without their pages' text (D-068). */
+	noBody?: true;
 }
 
 /** A row as the server answers it, its values by property id. */

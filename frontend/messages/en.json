@@ -1681,7 +1681,10 @@
 	"db_fx_does_hour": "The date's hour, 0 to 23",
 	"db_fx_does_minute": "The date's minute",
 	"db_kind_form": "Form",
+	"db_kind_feed": "Feed",
 	"slash_db_form_hint": "A new database here, filled in as a form",
+	"slash_db_feed_hint": "A new database here, its rows read as posts",
+	"db_view_feed_body": "Show page content",
 	"db_form_mode": "Form mode",
 	"db_form_edit": "Edit form",
 	"db_form_fill": "Fill in",
@@ -1723,5 +1726,12 @@
 	"db_form_done": "Submitted",
 	"db_form_done_note": "Your response was added to the database as a new row.",
 	"db_form_again": "Fill in again",
-	"db_form_open_row": "Open the row"
+	"db_form_open_row": "Open the row",
+	"db_feed_label": "Posts",
+	"db_feed_database": "Database",
+	"db_feed_video": "Video",
+	"db_feed_embed": "Embed",
+	"db_feed_reading": "Reading the page…",
+	"db_feed_failed": "Could not read this page.",
+	"db_feed_retry": "Try again"
 }

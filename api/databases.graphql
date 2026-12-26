@@ -402,4 +402,6 @@ enum ViewKind {
     gallery
     "Questions asked each time, each set of answers a new row (D-067)."
     form
+    "The rows one after another, each with its page's text, as posts (D-068)."
+    feed
 }

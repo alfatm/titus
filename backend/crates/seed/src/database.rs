@@ -4,8 +4,9 @@
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
 //! database block goes to the database's document under that block's id as its place (D-056). A form's words and
-//! questions go to its view's `form` (D-067). What Titus has none for — a button property, a timeline, a chart, a
-//! feed, an automation, sub-items, dependencies — is left out and counted by [`left_out`].
+//! questions go to its view's `form` (D-067), a feed's hidden text to its `noBody` (D-068). What Titus has none for —
+//! a button property, a timeline, a chart, an automation, sub-items, dependencies — is left out and counted by
+//! [`left_out`].
 
 use crate::dataset::{ASSET, DatabaseIn, Demo, FormIn, OffidiaPage, PropertyIn, ViewIn, translate};
 use crate::doc::Reading;
@@ -19,7 +20,7 @@ use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
 const TITLE: &str = model::values::TITLE_ID;
 
 /// The kinds of view Titus draws, offidia's names and its own alike.
-const VIEW_KINDS: [&str; 6] = ["table", "board", "list", "calendar", "gallery", "form"];
+const VIEW_KINDS: [&str; 7] = ["table", "board", "list", "calendar", "gallery", "form", "feed"];
 
 /// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
 /// the single maps inside it, each under its own id.
@@ -265,6 +266,8 @@ fn view_of(
     fields.extend(named.filter_map(|(key, value)| value.as_deref().map(|value| (key, Any::from(value)))));
     let hide_empty = view.group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
     fields.extend(hide_empty.then(|| ("hideEmpty", Any::from(true))));
+    let no_body = view.feed.as_ref().is_some_and(|feed| feed.body == Some(false));
+    fields.extend(no_body.then(|| ("noBody", Any::from(true))));
     if !view.filters.is_empty() {
         let items: Vec<Json> = view.filters.iter().map(filter_of).collect();
         fields.push(("filter", any_of(&json!({ "op": "and", "items": items }))));

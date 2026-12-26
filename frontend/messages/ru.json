@@ -1681,7 +1681,10 @@
 	"db_fx_does_hour": "Час даты, от 0 до 23",
 	"db_fx_does_minute": "Минута даты",
 	"db_kind_form": "Форма",
+	"db_kind_feed": "Лента",
 	"slash_db_form_hint": "Новая база данных здесь, заполняемая формой",
+	"slash_db_feed_hint": "Новая база данных здесь, строки читаются как посты",
+	"db_view_feed_body": "Показывать текст страниц",
 	"db_form_mode": "Режим формы",
 	"db_form_edit": "Изменить форму",
 	"db_form_fill": "Заполнить",
@@ -1723,5 +1726,12 @@
 	"db_form_done": "Отправлено",
 	"db_form_done_note": "Ваш ответ добавлен в базу данных новой строкой.",
 	"db_form_again": "Заполнить ещё раз",
-	"db_form_open_row": "Открыть строку"
+	"db_form_open_row": "Открыть строку",
+	"db_feed_label": "Посты",
+	"db_feed_database": "База данных",
+	"db_feed_video": "Видео",
+	"db_feed_embed": "Встраивание",
+	"db_feed_reading": "Читаем страницу…",
+	"db_feed_failed": "Не удалось прочитать страницу.",
+	"db_feed_retry": "Повторить"
 }

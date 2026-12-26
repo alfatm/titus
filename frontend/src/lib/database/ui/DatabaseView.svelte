@@ -269,6 +269,8 @@
 	import { draftKey } from '../form';
 	import type { Checked } from '../form';
 	import DatabaseForm from './form/DatabaseForm.svelte';
+	import { FeedBodies } from '../feed-bodies.svelte';
+	import DatabaseFeed from './feed/DatabaseFeed.svelte';
 
 	let {
 		doc,
@@ -743,7 +745,7 @@
 	});
 
 	/** *New* in the bar: a row first, from the default template or `from` (null: empty); the table edits its title, a list
-	 * focuses its line, a gallery its card, a board opens it, and a calendar opens it on today in its month, else on the first
+	 * focuses its line, a gallery and a feed its card, a board opens it, and a calendar opens it on today in its month, else on the first
 	 * day of the month shown. */
 	function newFromBar(from: string | null = defaultTemplate): void {
 		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined, from);
@@ -752,8 +754,8 @@
 			opening = row;
 			return;
 		}
-		if (view.kind === 'list' || view.kind === 'gallery') {
-			void tick().then(() => (view.kind === 'list' ? listView : galleryView)?.focusRow(row));
+		if (view.kind === 'list' || view.kind === 'gallery' || view.kind === 'feed') {
+			void tick().then(() => focusRow(row));
 			return;
 		}
 		void tick().then(() => {
@@ -1042,7 +1044,7 @@
 	let ticked = $state.raw<ReadonlySet<string>>(new Set());
 	/** The row the last tick without Shift was on: a tick with Shift runs from it. */
 	let tickFrom: string | null = null;
-	const ticking = $derived(view.kind === 'table' || view.kind === 'list' || view.kind === 'gallery');
+	const ticking = $derived(view.kind === 'table' || view.kind === 'list' || view.kind === 'gallery' || view.kind === 'feed');
 	/** The rows ticks act on: those shown, and where the view nests, only those drawn (a folded row's sub-items are not). */
 	const tickable = $derived.by(() => {
 		if (nest === null) return list;
@@ -1185,6 +1187,13 @@
 		if (b !== null && (fieldOf(database, b.field.id) === undefined || tickedShown.length === 0)) untrack(() => (bulk = null));
 	});
 
+	// ---- A feed (D-068) --------------------------------------------------------------------------------------------
+
+	let feedView = $state<DatabaseFeed | undefined>(undefined);
+	/** The pages' text a feed's cards show, read as the cards come near the window, kept while the view stands. */
+	const bodies = new FeedBodies();
+	onDestroy(() => bodies.destroy());
+
 	// ---- A form (D-067) --------------------------------------------------------------------------------------------
 
 	/** The database's title: what an untitled form shows. */
@@ -1309,6 +1318,7 @@
 		if (view.kind === 'board') return focusCard(row);
 		if (view.kind === 'list') return listView?.focusRow(row) === true;
 		if (view.kind === 'gallery') return galleryView?.focusRow(row) === true;
+		if (view.kind === 'feed') return feedView?.focusRow(row) === true;
 		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
@@ -1598,6 +1608,30 @@
 			{rowEntries}
 			onretry={retryCell}
 			ongiveup={giveUpCell}
+		/>
+	{:else if view.kind === 'feed'}
+		<DatabaseFeed
+			bind:this={feedView}
+			{database}
+			{view}
+			rows={list}
+			{groups}
+			total={all.length}
+			{words}
+			{readonly}
+			{unstored}
+			{folded}
+			onfold={fold}
+			onplace={(row, after) => store.place(row, after)}
+			sorted={shown.sorts.length > 0}
+			onadd={(group) => addRow(group, false)}
+			{onopen}
+			{rowEntries}
+			onretry={retryCell}
+			ongiveup={giveUpCell}
+			{bodies}
+			{ticked}
+			ontick={tickRow}
 		/>
 	{:else if view.kind === 'gallery'}
 		<DatabaseGallery

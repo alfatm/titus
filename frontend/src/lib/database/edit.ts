@@ -788,7 +788,7 @@ export class DatabaseEdit {
 		});
 	}
 
-	// ---- a form (D-067) ----
+	// ---- a form (D-067) and a feed (D-068) ----
 
 	/** The questions of view `viewId`'s form, written first when none is stored: every property it asks by default, in
 	 * order, the title required. Call inside `write`. */
@@ -904,6 +904,16 @@ export class DatabaseEdit {
 			if (key === undefined || !(entry instanceof Y.Map)) return false;
 			entry.set('pos', key);
 			return true;
+		});
+	}
+
+	/** Whether view `viewId`'s feed hides its pages' text (D-068). */
+	setNoBody(viewId: string, noBody: boolean): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.noBody === true) === noBody) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'noBody', noBody ? true : undefined);
 		});
 	}
 

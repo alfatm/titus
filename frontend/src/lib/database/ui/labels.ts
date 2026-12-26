@@ -18,6 +18,7 @@ import {
 	LayoutGrid,
 	Link,
 	List,
+	Newspaper,
 	Paperclip,
 	Phone,
 	Search,
@@ -111,7 +112,8 @@ const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	list: m.db_kind_list,
 	calendar: m.db_kind_calendar,
 	gallery: m.db_kind_gallery,
-	form: m.db_kind_form
+	form: m.db_kind_form,
+	feed: m.db_kind_feed
 };
 
 /** offidia's icons of the views (`VIEW_TYPES`). */
@@ -121,7 +123,8 @@ const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = {
 	list: List,
 	calendar: CalendarDays,
 	gallery: LayoutGrid,
-	form: ClipboardList
+	form: ClipboardList,
+	feed: Newspaper
 };
 
 /** The name of a kind of view: what a view with no name of its own shows. */

@@ -44,7 +44,8 @@ fn workspace() -> erris::Result<Demo> {
             { "id": "v4", "name": "", "type": "form",
               "form": { "title": "요청", "desc": "",
                         "fields": [{ "prop": "title", "required": true, "label": "무엇?" },
-                                   { "prop": "btn" }, { "prop": "when", "desc": "언제" }] } }
+                                   { "prop": "btn" }, { "prop": "when", "desc": "언제" }] } },
+            { "id": "v5", "name": "", "type": "feed", "feed": { "body": false } }
         ],
         "automations": [{}],
         "subitems": { "parent": "up" }
@@ -199,7 +200,7 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let views: Vec<&str> = tasks.views.iter().map(|view| view.id.as_str()).collect();
-    be::eq!(views.as_slice(), ["v1", "v4", "v3"], "the table, the form, and the block's board")?;
+    be::eq!(views.as_slice(), ["v1", "v4", "v5", "v3"], "the table, the form, the feed, and the block's board")?;
     let filter = json!({ "op": "and", "items": [
         { "prop": "st", "is": "is_not", "value": "o1" },
         { "op": "or", "items": [{ "prop": "tags", "is": "has", "value": "t1" }] }
@@ -232,13 +233,13 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
 }
 
 /// A form's words in English and its questions in offidia's order, each its own map under the property it asks, the
-/// button's question left out.
+/// button's question left out; a feed's hidden text as `noBody`.
 ///
 /// Mutations this catches: the form left out (it would ask its defaults); the questions out of order or kept in one
 /// blob; a label or note left in Korean; `required` lost; a question of a property Titus does not write kept; an empty
-/// description written.
+/// description written; the feed's `body: false` dropped, which shows the pages' text.
 #[test]
-fn a_form_is_written_as_the_client_reads_it() -> erris::Result<()> {
+fn a_form_and_a_feed_are_written_as_the_client_reads_them() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let form = be::some!(tasks.views.iter().find(|view| view.id == "v4"), "the form is written")?;
@@ -260,6 +261,8 @@ fn a_form_is_written_as_the_client_reads_it() -> erris::Result<()> {
     be::eq!(ordered, true, "the keys in that order")?;
     be::eq!(fields(qs, "title")?, wanted(&[("label", json!("What?")), ("required", json!(true))]), "the title's")?;
     be::eq!(fields(qs, "when")?, wanted(&[("desc", json!("When"))]), "a note")?;
+    let feed = [("name", json!("")), ("kind", json!("feed")), ("noBody", json!(true))];
+    be::eq!(fields(&tasks.views, "v5")?, wanted(&feed), "a feed with its text hidden")?;
     Ok(())
 }
 

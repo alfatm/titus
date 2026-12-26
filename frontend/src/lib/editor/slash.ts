@@ -388,7 +388,7 @@ function pagesSection(pages: (row: 'subpage' | 'link') => void): SlashSection {
 	};
 }
 
-/** The *Database* section (offidia's database rows of its slash menu, D-056): *Table*, *Board*, *List*, *Calendar*, *Gallery* and *Form*
+/** The *Database* section (offidia's database rows of its slash menu, D-056): *Table*, *Board*, *List*, *Calendar*, *Gallery*, *Form* and *Feed*
  * make a new database under this page shown here as that view; *Linked view of a database* shows a standing one with views of its
  * own. Each row is found by the word *database* too, in English and Russian. */
 function databaseSection(databases: (row: SlashDatabase) => void): SlashSection {
@@ -406,6 +406,7 @@ function databaseSection(databases: (row: SlashDatabase) => void): SlashSection 
 			row('calendar', () => kindLabel('calendar'), m.slash_db_calendar_hint, kindIcon('calendar'), 'calendar month календарь месяц'),
 			row('gallery', () => kindLabel('gallery'), m.slash_db_gallery_hint, kindIcon('gallery'), 'gallery cards pictures галерея карточки картинки'),
 			row('form', () => kindLabel('form'), m.slash_db_form_hint, kindIcon('form'), 'form survey questions answers форма опрос вопросы ответы'),
+			row('feed', () => kindLabel('feed'), m.slash_db_feed_hint, kindIcon('feed'), 'feed posts blog лента посты блог'),
 			row('linked', m.slash_db_linked, m.slash_db_linked_hint, DatabaseZap, 'linked view link связанное представление ссылка')
 		]
 	};

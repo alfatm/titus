@@ -1,8 +1,8 @@
 <!--
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
-	gallery, beside them, what its cards preview and their size; a form, which draws no rows, neither groups nor shows
-	properties), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	gallery, beside them, what its cards preview and their size; for a feed, whether its cards show their pages' text; a
+	form, which draws no rows, neither groups nor shows properties), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
 	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
 	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Everything here is shared at once
@@ -232,6 +232,12 @@
 								<option value="">{m.db_view_card_medium()}</option>
 								<option value="large">{m.db_view_card_large()}</option>
 							</select>
+						</label>
+					{/if}
+					{#if view.kind === 'feed'}
+						<label class="row">
+							<input type="checkbox" checked={view.noBody !== true} onchange={(event) => edit?.setNoBody(given.id, !event.currentTarget.checked)} data-feed-body />
+							<span class="lb">{m.db_view_feed_body()}</span>
 						</label>
 					{/if}
 					{#if view.kind === 'calendar'}
