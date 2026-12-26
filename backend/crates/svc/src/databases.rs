@@ -2,7 +2,8 @@
 //! made as a page made with its content is (`page_fill`): its row, its mark and its first edit in one transaction,
 //! under an id the caller drew. Rows are made so too, many at once, all or none, under the tree lock that counts them
 //! against the database's limit. A row's values are set through its room, as one edit by the caller, as a to-do is
-//! ticked (D-046). The rows are read from the tree and the copies of their values the journal keeps, in one query.
+//! ticked (D-046). The rows are read from the tree and the copies of their values the journal keeps, in one query; what
+//! a gallery's cards show of them (D-062) is read from their documents, as the index reads their text.
 //!
 //! What the browser sends is checked against the stored shape before anything is written, and written exactly as the
 //! web editor writes it: what the server writes into a document is what [`model::values::read`] admits, and what the
@@ -13,6 +14,7 @@ use crate::page_fill::FillRefused;
 use crate::pages::{answered, iso_utc, to_wire};
 use async_trait::async_trait;
 use erris::{OkOrReport, WrapReport};
+use futures_util::StreamExt;
 use generated_api::generated::{
     ApiError,
     ApiResponse,
@@ -24,6 +26,7 @@ use generated_api::generated::{
     DatabasesServiceCreateRowFromTemplateCodes,
     DatabasesServiceCreateRowTemplateCodes,
     DatabasesServiceCreateRowsCodes,
+    DatabasesServiceRowPreviewsCodes,
     DatabasesServiceRowTemplatesCodes,
     DatabasesServiceRowsCodes,
     DatabasesServiceService,
@@ -34,6 +37,8 @@ use generated_api::generated::{
     RowFile,
     RowFileInput,
     RowFromTemplateCreateInput,
+    RowPreview,
+    RowPreviewsInput,
     RowTemplateCreateInput,
     RowTemplatesInput,
     RowValue,
@@ -43,7 +48,7 @@ use generated_api::generated::{
     success,
 };
 use model::id::{PageId, UserId};
-use model::journal::EditMeta;
+use model::journal::{EditMeta, Journal};
 use model::values::{
     FILE_LINK_MAX_CHARS,
     FILE_NAME_MAX_CHARS,
@@ -75,6 +80,10 @@ use treat::rpc::Narrow;
 
 /// The most rows one request makes.
 pub(crate) const ROWS_MADE_MAX: usize = 200;
+/// The most previews one request reads (D-062).
+const PREVIEWS_MAX: usize = 100;
+/// How many rows' documents one request of previews reads at once.
+const PREVIEWS_AT_ONCE: usize = 8;
 /// The most properties a database holds.
 const PROPERTIES_MAX: usize = 100;
 /// The most views a database holds.
@@ -141,6 +150,42 @@ impl DatabasesServiceService for Databases {
         let ids: Option<Vec<PageId>> = input.ids.map(|ids| ids.into_iter().map(PageId).collect());
         let found = answered(pages::databases::rows(&self.pool, PageId(input.database_id), ids.as_deref()).await)?;
         Ok(success(answered(rows_to_wire(found))?))
+    }
+
+    async fn row_previews(
+        &self,
+        _ctx: &Caller,
+        input: RowPreviewsInput,
+    ) -> Result<ApiResponse<Vec<RowPreview>>, ApiError<DatabasesServiceRowPreviewsCodes>> {
+        let count = input.ids.len();
+        let fits = (1..=PREVIEWS_MAX).contains(&count);
+        if !fits {
+            let message = format!("a request reads 1 to {PREVIEWS_MAX} previews, not {count}");
+            return Err(error_and_message(ErrorCode::limit_out_of_range, message)).narrow();
+        }
+        let mut asked: Vec<PageId> = Vec::with_capacity(count);
+        for id in input.ids {
+            let id = PageId(id);
+            if !asked.contains(&id) {
+                asked.push(id);
+            }
+        }
+        // The rows that stand, as `rows` answers them: a database in the trash answers its own.
+        let found = answered(pages::databases::rows_in_order(&self.pool, PageId(input.database_id), &asked).await)?;
+        let journal = self.rooms.journal();
+        let read = futures_util::stream::iter(found.into_iter().map(|row| row.id))
+            .map(|id| async move { (id, preview_of(journal.as_ref(), id).await) })
+            .buffered(PREVIEWS_AT_ONCE)
+            .collect::<Vec<_>>()
+            .await;
+        let mut previews = Vec::with_capacity(read.len());
+        for (id, outcome) in read {
+            match outcome.into_std() {
+                Ok(preview) => previews.push(preview_to_wire(id, preview)),
+                Err(report) => tracing::warn!(page = %id, error = ?report, "a row's preview could not be read"),
+            }
+        }
+        Ok(success(previews))
     }
 
     async fn create_rows(
@@ -868,6 +913,18 @@ fn value_to_wire(key: &str, value: Value) -> RowValue {
 }
 
 /// One file of a files value into its wire shape.
+/// The preview of the page `id` (D-062), read from its stored edits as the index reads its text.
+async fn preview_of<J: Journal>(journal: &J, id: PageId) -> erris::Result<search::preview::Preview> {
+    let updates = journal.load(id).await?;
+    let doc = search::text::document(&updates)?;
+    erris::Result::Ok(search::preview::preview(&doc))
+}
+
+fn preview_to_wire(id: PageId, preview: search::preview::Preview) -> RowPreview {
+    let search::preview::Preview { cover, cover_pos, image, text } = preview;
+    RowPreview { id: id.0, cover, cover_pos, image, text }
+}
+
 fn file_to_wire(file: FileRef) -> RowFile {
     // A size is at most 2^53 - 1, which a float holds exactly.
     #[expect(clippy::cast_precision_loss, reason = "a size of at most 2^53 - 1, held exactly")]
