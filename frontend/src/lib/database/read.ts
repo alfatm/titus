@@ -16,6 +16,7 @@ import * as Y from 'yjs';
 import { byPos } from '#lib/editor/model/order';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
+import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
@@ -270,6 +271,9 @@ export function readDatabase(doc: Y.Doc): Database {
 			const scale = TIMELINE_SCALES.find((one) => one === map.get('scale'));
 			if (scale !== undefined) view.scale = scale;
 			if (map.get('noSide') === true) view.noSide = true;
+			// a chart's settings (D-066): each key that fits kept, read against the properties by `chartOf`
+			const chart = map.get('chart');
+			if (chart instanceof Y.Map) view.chart = readChart(chart.toJSON());
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
 			const sub = subOf(map.get('sub'));

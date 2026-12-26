@@ -4,6 +4,7 @@
 // by. The group of rows without a value comes first; a row holding several options or people stands in each of
 // theirs. What a row made in a view starts with, so that it shows there, is read from the same rules.
 
+import { addDays, weekdayOf } from './calendar';
 import { conditionActive, opKind } from './filter';
 import { collator } from './sort';
 import { momentDay, momentOf, rowValue, validPageId } from './values';
@@ -40,20 +41,45 @@ export interface Group {
 	rows: Row[];
 }
 
-/** The keys of the groups `row` stands in by `field`; `['']` for no value. */
-export function groupKeys(field: Field, row: Row): string[] {
+/** What a day is counted under: itself, the week holding it, its month, its year. */
+export type DateUnit = 'day' | 'week' | 'month' | 'year';
+
+/** The key of `day` (`YYYY-MM-DD`) by `unit`: the day, the first day of its week (`first`: Sunday 0, Monday 1),
+ * `YYYY-MM`, `YYYY`. A week is counted on the calendar, so one across a year's turn keeps its first day's year. */
+export function dayKey(day: string, unit: DateUnit, first: 0 | 1): string {
+	if (unit === 'year') return day.slice(0, 4);
+	if (unit === 'month') return day.slice(0, 7);
+	return unit === 'week' ? addDays(day, -weekdayOf(day, first)) : day;
+}
+
+/**
+ * The keys `row` stands under by `field`, any type: each option, member, related row and file (by its name) apart; a
+ * date or a moment by `unit`; a checkbox `1` ticked and `0` not; a number as written in JavaScript; a text whole. Empty
+ * for no value. What a group and a chart read of a row, one reading of each kind of value.
+ */
+export function keysOf(field: Field, row: Row, unit: DateUnit, first: 0 | 1): string[] {
 	const moment = momentOf(field, row);
 	if (moment !== undefined) {
 		const day = momentDay(moment);
-		return [day === undefined ? '' : day.slice(0, 7)];
+		return day === undefined ? [] : [dayKey(day, unit, first)];
 	}
 	const v = rowValue(field, row);
 	if (field.type === 'checkbox') return [v === undefined ? '0' : '1'];
-	if (v === undefined) return [''];
+	if (v === undefined) return [];
 	if ('options' in v) return v.options;
 	if ('people' in v) return v.people;
-	if ('date' in v) return [v.date.slice(0, 7)];
-	return [''];
+	if ('rows' in v) return v.rows;
+	if ('files' in v) return v.files.map((f) => f.name);
+	if ('date' in v) return [dayKey(v.date.slice(0, 10), unit, first)];
+	if ('number' in v) return [String(v.number)];
+	if ('text' in v) return [v.text];
+	return ['1'];
+}
+
+/** The keys of the groups `row` stands in by `field`, a type grouped by; `['']` for no value. */
+export function groupKeys(field: Field, row: Row): string[] {
+	const keys = field.type !== 'title' && GROUPED_TYPES.has(field.type) ? keysOf(field, row, 'month', 1) : [];
+	return keys.length === 0 ? [''] : keys;
 }
 
 /** A month (`YYYY-MM`) as `locale` names it: `December 2026`, `декабрь 2026 г.`. */

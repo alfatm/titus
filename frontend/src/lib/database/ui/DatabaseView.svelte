@@ -191,7 +191,7 @@
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Trash2 } from '@lucide/svelte';
+	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2 } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -246,6 +246,7 @@
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseCalendar from './DatabaseCalendar.svelte';
+	import DatabaseChart from './chart/DatabaseChart.svelte';
 	import DatabaseGallery from './DatabaseGallery.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
@@ -480,8 +481,9 @@
 	});
 	const sorted = $derived(applySorts(kept, shown.sorts, database, words));
 	const list = $derived(holdPlace(sorted, held, heldOrder));
-	// A calendar lays its rows by their dates: a grouping stored for another kind stays stored and groups nothing here.
-	const grouped = $derived(view.kind !== 'calendar' && (view.kind === 'board' || view.group !== undefined));
+	// A calendar lays its rows by their dates, a chart counts them by its own settings (D-066): a grouping stored for another
+	// kind stays stored and groups nothing here.
+	const grouped = $derived(view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
@@ -739,13 +741,13 @@
 	});
 
 	/** *New* in the bar: a row first, from the default template or `from` (null: empty); the table edits its title, a list
-	 * focuses its line, a gallery its card, a board opens it, and a calendar opens it on today in its month, else on the first
+	 * focuses its line, a gallery its card, a board and a chart open it, and a calendar opens it on today in its month, else on the first
 	 * day of the month shown. */
 	function newFromBar(from: string | null = defaultTemplate): void {
 		const day = view.kind === 'calendar' ? calendar?.dayForNew() : view.kind === 'timeline' ? todayOf(today) : undefined;
 		const row = addRow(null, true, day, from);
 		if (row === null) return;
-		if (view.kind === 'board' || view.kind === 'calendar' || view.kind === 'timeline') {
+		if (view.kind === 'board' || view.kind === 'calendar' || view.kind === 'timeline' || view.kind === 'chart') {
 			opening = row;
 			return;
 		}
@@ -902,7 +904,7 @@
 	let settingsAt = $state<HTMLElement | null>(null);
 	let searchEl = $state<HTMLInputElement | undefined>(undefined);
 	let moreEl = $state<HTMLButtonElement | undefined>(undefined);
-	const chipsShown = $derived(shown.sorts.length > 0 || shown.filter !== null || own.differs(view));
+	const chipsShown = $derived((view.kind !== 'chart' && shown.sorts.length > 0) || shown.filter !== null || own.differs(view));
 
 	function openChips(kind: 'filter' | 'sort', anchor: HTMLElement | undefined): void {
 		chipsAnchor = anchor;
@@ -920,7 +922,10 @@
 	function openMore(anchor: HTMLElement): void {
 		openMenu(anchor, [
 			{ label: m.db_filter_label(), icon: ListFilter, action: () => openChips('filter', moreEl) },
-			{ label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
+			// a chart sorts nothing; its figures show as a table instead (D-066)
+			view.kind === 'chart'
+				? { label: m.db_chart_show_table(), icon: Table2, action: () => (chartTable = !chartTable) }
+				: { label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
 			{ label: m.db_view_settings(), icon: Settings2, action: () => openSettings(moreEl ?? null) }
 		]);
 	}
@@ -1184,6 +1189,16 @@
 	// What a gallery's cards show of their rows' pages (D-062), read by the server for the cards drawn.
 	// svelte-ignore state_referenced_locally
 	const previews = new RowPreviews(() => id, (database, ids) => api.databasesservice.rowPreviews.call({ database_id: database, ids }));
+	// A chart (D-066): the rows of the mark a row was last opened from, which the panel then walks, and whether its figures
+	// show as a table, this member's own choice while the page stands.
+	let chartWalk = $state.raw<{ view: string; rows: string[] } | null>(null);
+	let chartTable = $state(false);
+
+	/** A row opened from a chart's mark: the panel walks the mark's rows. */
+	function openFromChart(row: string, rows: string[], newTab: boolean): void {
+		chartWalk = { view: view.id, rows };
+		openRow(row, newTab ? 'tab' : 'panel');
+	}
 	let calendar = $state<DatabaseCalendar | undefined>(undefined);
 	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
 	const months = new SvelteMap<string, string>();
@@ -1262,10 +1277,11 @@
 
 	// ---- The side panel ---------------------------------------------------------------------------------------------
 
-	/** The rows shown, in the order drawn, a folded group's left out, a calendar's in the month it shows: what the
-	 * panel's previous and next walk. */
+	/** The rows shown, in the order drawn, a folded group's left out, a calendar's in the month it shows, a chart's those of
+	 * the mark a row was last opened from: what the panel's previous and next walk. */
 	const drawnOrder = $derived.by(() => {
 		if (view.kind === 'calendar') return calendar?.order() ?? [];
+		if (view.kind === 'chart') return chartWalk?.view === view.id ? chartWalk.rows : list.map((row) => row.id);
 		if (nest !== null) {
 			const drawn: string[] = [];
 			for (const [key, lines] of nest) {
@@ -1374,6 +1390,7 @@
 				aria-expanded={chips === 'filter'}
 				onclick={(event) => openChips('filter', event.currentTarget)}><ListFilter size={15} aria-hidden="true" /></button
 			>
+			{#if view.kind !== 'chart'}
 			<button
 				type="button"
 				class="db-tool fold"
@@ -1384,6 +1401,18 @@
 				aria-expanded={chips === 'sort'}
 				onclick={(event) => openChips('sort', event.currentTarget)}><ArrowUpDown size={15} aria-hidden="true" /></button
 			>
+			{:else}
+				<button
+					type="button"
+					class="db-tool fold"
+					class:on={chartTable}
+					title={m.db_chart_show_table()}
+					aria-label={m.db_chart_show_table()}
+					aria-pressed={chartTable}
+					onclick={() => (chartTable = !chartTable)}
+					data-chart-table-toggle><Table2 size={15} aria-hidden="true" /></button
+				>
+			{/if}
 			<label class="db-sbox" class:on={query !== ''} title={m.db_search_label()}>
 				<Search size={14} aria-hidden="true" />
 				<input bind:this={searchEl} class="db-search" type="text" placeholder={m.db_search()} aria-label={m.db_search_label()} bind:value={query} onkeydown={onSearchKey} />
@@ -1553,6 +1582,17 @@
 				ondeleted={deleted}
 			/>
 		{/key}
+	{:else if view.kind === 'chart'}
+		<DatabaseChart
+			{database}
+			{view}
+			rows={filtered}
+			total={all.length}
+			{words}
+			table={chartTable}
+			onopen={openFromChart}
+			onsettings={edit === null ? undefined : openSettings}
+		/>
 	{:else if view.kind === 'gallery'}
 		<DatabaseGallery
 			bind:this={galleryView}

@@ -47,6 +47,15 @@ describe('firstShape', () => {
 		expect(shape.rows).toBe(0);
 	});
 
+	it('a chart has a Status to count its rows by, its one view grouped by nothing, and no row', () => {
+		// Mutation caught: a chart made with no status (it opens on nothing to count by), its view written as a board or
+		// with a grouping it has no use for, or empty rows made under it.
+		const shape = firstShape('chart', NAMES);
+		expect(shape.properties.map((p) => p.type)).toEqual(['status']);
+		expect(shape.views).toEqual([{ id: expect.any(String), name: '', kind: 'chart' }]);
+		expect(shape.rows).toBe(0);
+	});
+
 	it('a calendar has a Date to lay its days by, its one view, and no row', () => {
 		// Mutation caught: a calendar made with no date property (it opens on nothing to lay its days by), its view
 		// written as another kind, or empty rows made that no day shows.

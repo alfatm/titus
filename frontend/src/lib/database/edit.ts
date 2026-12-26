@@ -19,6 +19,8 @@ import type { Keyed } from '#lib/editor/model/order';
 import { LOCAL } from '#lib/editor/model/page';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
+import { chartValueFits } from './chart';
+import type { ChartKey, ChartStored } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
@@ -466,6 +468,7 @@ export class DatabaseEdit {
 			view.set('name', cut(name));
 			view.set('pos', key);
 			if (this.set !== undefined) view.set('set', this.set);
+			if (kind === 'chart') child(view, 'chart');
 			return id;
 		});
 	}
@@ -484,6 +487,7 @@ export class DatabaseEdit {
 		if (shown === undefined || shown.view.kind === kind) return false;
 		return this.write(() => {
 			const view = this.viewEntry(viewId);
+			if (view !== undefined && kind === 'chart') child(view, 'chart');
 			return view !== undefined && put(view, 'kind', kind);
 		});
 	}
@@ -502,7 +506,7 @@ export class DatabaseEdit {
 			const view = new Y.Map<unknown>();
 			this.views.set(id, view);
 			source.forEach((value: unknown, k: string) => {
-				if (k === 'pos' || k === 'name' || k === 'cols') return;
+				if (k === 'pos' || k === 'name' || k === 'cols' || k === 'chart') return;
 				view.set(k, value);
 			});
 			view.set('name', cut(name));
@@ -516,6 +520,11 @@ export class DatabaseEdit {
 					copy.set(prop, c);
 					settings.forEach((v: unknown, k: string) => c.set(k, v));
 				});
+			}
+			const chart = source.get('chart');
+			if (chart instanceof Y.Map) {
+				const copy = child(view, 'chart');
+				chart.forEach((v: unknown, k: string) => copy.set(k, v));
 			}
 			return id;
 		});
@@ -691,6 +700,21 @@ export class DatabaseEdit {
 	setSideColumn(viewId: string, prop: string, side: boolean): boolean {
 		if (prop === TITLE) return false;
 		return this.column(viewId, prop, (c) => (c.side === true) !== side, (s) => put(s, 'side', side ? true : undefined));
+	}
+
+	/** One setting of view `viewId`'s chart (D-066): `value` under `key`, or the key deleted for null, its default. Each
+	 * key is its own write, so two members changing two settings at once keep both. A value that does not fit the key, or a
+	 * property that does not stand, is refused. Kept whatever kind the view is turned into. */
+	setChart<K extends ChartKey>(viewId: string, key: K, value: NonNullable<ChartStored[K]> | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (value !== null && !chartValueFits(key, value))) return false;
+		const property = key === 'x' || key === 'y' || key === 'series';
+		if (property && value !== null && !shown.database.properties.some((p) => p.id === value)) return false;
+		if ((shown.view.chart?.[key] ?? null) === value) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(child(view, 'chart'), key, value ?? undefined);
+		});
 	}
 
 	setHideEmpty(viewId: string, hideEmpty: boolean): boolean {

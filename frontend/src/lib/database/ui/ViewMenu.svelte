@@ -5,7 +5,8 @@
 	left, each property there or not beside it), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
 	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
-	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Everything here is shared at once
+	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. A chart shows its own settings in place of the grouping and the
+	properties, which it has no use for (D-066). Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
 	gone the menu closes.
@@ -21,6 +22,7 @@
 	import { CARD_SIZES, NO_COVER, TIMELINE_SCALES, TITLE, VIEW_KINDS, fieldMap } from '../types';
 	import type { CardSize, Database, TimelineScale, View } from '../types';
 	import { childrenProperty, parentCandidates, parentProperty, progressOf } from '../sub-items';
+	import ChartSettings from './chart/ChartSettings.svelte';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -278,7 +280,9 @@
 							<span class="lb">{m.db_view_timeline_side()}</span>
 						</label>
 					{/if}
-					{#if view.kind === 'calendar'}
+					{#if view.kind === 'chart'}
+						<ChartSettings {database} {view} {edit} />
+					{:else if view.kind === 'calendar'}
 						<label class="row">
 							<span class="lb">{m.db_view_calendar_by()}</span>
 							<select class="sel" value={view.date ?? ''} disabled={dates.length === 0} onchange={(event) => edit?.setDate(given.id, event.currentTarget.value)} data-calendar-by>
@@ -307,6 +311,7 @@
 							</label>
 						{/if}
 					{/if}
+					{#if view.kind !== 'chart'}
 					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
 					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
 						{#each view.columns as column, i (column.prop)}
@@ -349,6 +354,7 @@
 							{/if}
 						{/each}
 					</div>
+					{/if}
 				{/if}
 				{#if self !== undefined && (edit !== null || parent !== undefined)}
 					<div class="sec" id={`${id}-sub`}>{m.db_sub_title()}</div>
