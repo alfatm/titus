@@ -12,6 +12,8 @@
 	import type { Field, Row, Words } from '../../types';
 	import CellValue from '../CellValue.svelte';
 	import RowFault from '../RowFault.svelte';
+	import MarkedValue from './MarkedValue.svelte';
+	import type { ValueChange } from '#lib/history/row-compare';
 	import { fieldName, madeAs, typeIcon } from '../labels';
 
 	let {
@@ -25,7 +27,8 @@
 		fault = null,
 		onname,
 		onretry,
-		ongiveup
+		ongiveup,
+		mark
 	}: {
 		field: Field;
 		row: Row;
@@ -43,6 +46,8 @@
 		onname: (field: Field, anchor: HTMLElement) => void;
 		onretry?: (prop: string) => void;
 		ongiveup?: (prop: string) => void;
+		/** What a version of the row changed in the value (D-073), drawn read only; absent: the value alone. */
+		mark?: ValueChange;
 	} = $props();
 
 	const Icon = $derived(typeIcon(madeAs(field)));
@@ -56,7 +61,7 @@
 	const faultId = $derived(fault === null ? undefined : `${nameId}-f`);
 </script>
 
-<div class="line" data-prop={field.id}>
+<div class="line" data-prop={field.id} data-diff={mark?.mark}>
 	<dt class="k">
 		{#if menu}
 			<button type="button" class="kb" id={nameId} aria-haspopup="dialog" data-name={field.id} onclick={(event) => onname(field, event.currentTarget)}>
@@ -84,6 +89,10 @@
 			>
 				<CellValue {field} {row} {words} wrap />
 				{#if empty}<span class="faint">{m.db_value_empty()}</span>{/if}
+			</div>
+		{:else if mark !== undefined}
+			<div class="v" role="textbox" tabindex="0" aria-readonly="true" aria-labelledby={nameId} data-value={field.id}>
+				<MarkedValue {field} {row} {words} {mark} />
 			</div>
 		{:else}
 			<div class="v" role="textbox" tabindex="0" aria-readonly="true" aria-labelledby={nameId} aria-describedby={faultId} data-value={field.id}>

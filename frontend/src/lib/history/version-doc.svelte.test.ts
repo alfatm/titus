@@ -3,11 +3,12 @@
  * base64 and the model the preview draws. The client project (jsdom): no DOM rendering here, only
  * the decode and the isolation of the fresh document. Each test names the mutation it catches.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { DatabaseEdit } from '#lib/database/edit';
 import { PageModel } from '#lib/editor/model/page';
-import { decodeUpdate, versionModel } from './version-doc';
+import { decodeUpdate, todayDatabase, versionModel } from './version-doc';
 
 /** The server's base64 (standard alphabet, padded) of `doc`'s state, as `version/get` sends it. */
 function encodeBase64(state: Uint8Array): string {
@@ -47,5 +48,30 @@ describe('a version document', () => {
 	it('throws on an update that is not base64', () => {
 		// Catches: a failure swallowed into an empty page.
 		expect(() => versionModel('not base64!')).toThrow();
+	});
+});
+
+describe('a database read as it stands', () => {
+	it('reads the newest version through the history, with its properties and layout, and frees the document', async () => {
+		// Catches: an older version read than the newest; the document left alive; a database with no edit throwing.
+		const source = new Y.Doc();
+		const edit = new DatabaseEdit(source);
+		const id = edit.addProperty({ type: 'text', name: 'Note' }) as string;
+		const update = encodeBase64(Y.encodeStateAsUpdate(source));
+		source.destroy();
+		const list = vi.fn().mockResolvedValue({ versions: [{ seq: 9 }, { seq: 4 }], next: null });
+		const get = vi.fn().mockResolvedValue({ seq: 9, update });
+		const destroy = vi.spyOn(Y.Doc.prototype, 'destroy');
+		try {
+			const read = await todayDatabase({ list, get }, 'db1');
+			expect(get).toHaveBeenCalledWith({ id: 'db1', seq: 9 }, { signal: undefined });
+			expect(read.database.properties.map((p) => [p.id, p.name])).toEqual([[id, 'Note']]);
+			expect(read.layout.sections).toEqual([]);
+			expect(destroy).toHaveBeenCalledTimes(1);
+		} finally {
+			destroy.mockRestore();
+		}
+		const empty = await todayDatabase({ list: vi.fn().mockResolvedValue({ versions: [], next: null }), get }, 'db2');
+		expect(empty.database.properties).toEqual([]);
 	});
 });
