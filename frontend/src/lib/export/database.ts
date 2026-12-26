@@ -4,27 +4,40 @@
 // A cell reads as the app shows it (`shown`): a value its property cannot read is empty, a deleted option is gone. A
 // row's files (D-059) are links: an upload to where the export's links put it (beside the row's page when the archive
 // carries it, else the workspace's address, as a file block's), a link elsewhere to its address.
+// A database shown in another page (D-056) goes out as the table of the block's first view (D-073): its shown columns
+// in its order, its saved filter and sorts, its groups as its CSV orders them, each row once, cells written as the
+// database's own table writes them.
 
-import { toCsv } from '#lib/database/csv';
+import { groupedOnce, toCsv } from '#lib/database/csv';
+import { applyFilter } from '#lib/database/filter';
+import { groupRows, leavesOf } from '#lib/database/group';
 import { viewsOf } from '#lib/database/read';
+import { applySorts } from '#lib/database/sort';
 import { fieldName } from '#lib/database/ui/labels';
-import { TITLE, fieldOf } from '#lib/database/types';
+import { TITLE, fieldOf, holdsNothing } from '#lib/database/types';
 import type { Database, Field, Row, View, Words } from '#lib/database/types';
 import { shown, valueFor } from '#lib/database/values';
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { escHtml } from '#lib/editor/model/html';
 import { mdEsc } from '#lib/editor/model/markdown';
+import * as m from '#lib/paraglide/messages.js';
 import { iconText } from '#lib/ui/page-icon';
 
 /** A database with no document to read: the title alone. */
 export const NO_DATABASE: Database = { titleName: '', properties: [], views: [] };
+
+/** The property `id` as an export's column: none for one that is gone, or a button, which holds nothing (D-071). */
+function writtenField(database: Database, id: string): Field[] {
+	const field = fieldOf(database, id);
+	return field === undefined || holdsNothing(field) ? [] : [field];
+}
 
 /** The columns of a database's export: the title first, then every property in the columns' order of its own first view
  * (never a view of a block's, D-056), the ones it hides after the ones it shows. */
 export function exportFields(database: Database): Field[] {
 	const columns = (viewsOf(database).views[0]?.columns ?? []).filter((column) => column.prop !== TITLE);
 	const ordered = [...columns.filter((column) => !column.hidden), ...columns.filter((column) => column.hidden)];
-	const fields = ordered.map((column) => fieldOf(database, column.prop)).filter((field) => field !== undefined);
+	const fields = ordered.flatMap((column) => writtenField(database, column.prop));
 	const title: Field = { id: TITLE, name: database.titleName, type: 'title', options: [] };
 	return [title, ...fields];
 }
@@ -97,23 +110,75 @@ function htmlCell(cell: readonly Piece[]): string {
 		.join(' ');
 }
 
-/** A database's rows as one Markdown table: the columns' names, then a line a row in the rows' order. */
-export function databaseMarkdown(database: Database, rows: readonly Row[], words: Words, links: ExportLinks): string {
-	const fields = exportFields(database);
+/** Rows as one Markdown table of `fields`: the columns' names, then a line a row in the rows' order. */
+function mdTable(fields: readonly Field[], rows: readonly Row[], words: Words, links: ExportLinks): string {
 	const line = (cells: readonly string[]): string => '| ' + cells.join(' | ') + ' |';
 	const head = line(fields.map((field) => mdCell([{ text: fieldName(field) }])));
 	const body = rows.map((row) => line(fields.map((field) => mdCell(pieces(field, row, words, links)))));
 	return [head, line(fields.map(() => '---')), ...body].join('\n');
 }
 
-/** A database's rows as one HTML table: the columns' names in its head, a row a line in the rows' order. */
-export function databaseHtml(database: Database, rows: readonly Row[], words: Words, links: ExportLinks): string {
-	const fields = exportFields(database);
+/** Rows as one HTML table of `fields`: the columns' names in its head, a row a line in the rows' order. */
+function htmlTable(fields: readonly Field[], rows: readonly Row[], words: Words, links: ExportLinks): string {
 	const head = fields.map((field) => `<th>${escHtml(fieldName(field))}</th>`).join('');
 	const body = rows
 		.map((row) => `<tr>${fields.map((field) => `<td>${htmlCell(pieces(field, row, words, links))}</td>`).join('')}</tr>`)
 		.join('');
 	return `<table class="database"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+/** A database's rows as one Markdown table: every property in the export's order, a line a row in the rows' order. */
+export function databaseMarkdown(database: Database, rows: readonly Row[], words: Words, links: ExportLinks): string {
+	return mdTable(exportFields(database), rows, words, links);
+}
+
+/** A database's rows as one HTML table: every property in the export's order, a line a row in the rows' order. */
+export function databaseHtml(database: Database, rows: readonly Row[], words: Words, links: ExportLinks): string {
+	return htmlTable(exportFields(database), rows, words, links);
+}
+
+/** The most rows a database shown in a page writes into an export (D-073). */
+export const SHOWN_ROWS_MAX = 1000;
+
+/** A database shown in a page as its export writes it: the columns, the rows written, and how many more there were. */
+export interface ShownTable {
+	fields: Field[];
+	rows: Row[];
+	more: number;
+}
+
+/** The first view of place `set` of `database` (D-056) as a table over `rows`, in their own order: its shown columns in
+ * its order, its saved filter and sorts (nobody's own, D-054), its groups as its CSV orders them, each row once, at
+ * most `SHOWN_ROWS_MAX` of them; null for a form, which shows no rows. A view of any other kind reads as a table. */
+export function shownTable(database: Database, rows: readonly Row[], set: string | undefined, words: Words): ShownTable | null {
+	const view = viewsOf(database, set).views[0];
+	if (view === undefined || view.kind === 'form') return null;
+	const fields = view.columns.filter((column) => !column.hidden).flatMap((column) => writtenField(database, column.prop));
+	const passed = applyFilter(rows, view.filter, database, words);
+	const sorted = applySorts(passed, view.sorts, database, words);
+	// as the view groups them: a calendar and a chart lay rows by their own settings, and group nothing here
+	const grouped = view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined);
+	const list = grouped ? groupedOnce(leavesOf(groupRows(sorted, view, database, words))) : sorted;
+	return { fields, rows: list.slice(0, SHOWN_ROWS_MAX), more: Math.max(0, list.length - SHOWN_ROWS_MAX) };
+}
+
+/** What follows a table cut at its limit: *N more rows*, leading to the database's page; empty for none. */
+function moreWords(table: ShownTable, words: Words): string {
+	return table.more === 0 ? '' : m.export_db_more({ count: table.more, n: table.more.toLocaleString(words.locale) });
+}
+
+/** A database shown in a page as a Markdown table, *N more rows* after it as a link to `database`'s page. */
+export function shownMarkdown(table: ShownTable, database: string, words: Words, links: ExportLinks): string {
+	const more = moreWords(table, words);
+	const tail = more === '' ? '' : `\n\n[${mdEsc(more)}](${mdHref(links.page(database))})`;
+	return mdTable(table.fields, table.rows, words, links) + tail;
+}
+
+/** A database shown in a page as an HTML table, *N more rows* after it as a link to `database`'s page. */
+export function shownHtml(table: ShownTable, database: string, words: Words, links: ExportLinks): string {
+	const more = moreWords(table, words);
+	const tail = more === '' ? '' : `<p><a href="${escHtml(links.page(database))}">${escHtml(more)}</a></p>`;
+	return htmlTable(table.fields, table.rows, words, links) + tail;
 }
 
 /** A database's rows as a CSV: every property in the export's order, the title's column under its word when it has

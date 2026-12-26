@@ -21,7 +21,9 @@
 	let {
 		id,
 		live,
-		api = historyApi
+		api = historyApi,
+		row = null,
+		database = false
 	}: {
 		/** The page's id. */
 		id: string;
@@ -29,6 +31,10 @@
 		 * edits are stored (a restore waits for them). */
 		live: Pick<LivePage, 'title' | 'status' | 'model' | 'saved'> & Partial<Pick<LivePage, 'look'>>;
 		api?: HistoryApi;
+		/** The database the page is a row of; null: none, or not known yet. */
+		row?: string | null;
+		/** The page is a database. */
+		database?: boolean;
 	} = $props();
 
 	let open = $state(false);
@@ -110,6 +116,8 @@
 		restoreLocked={live.look?.locked === true}
 		nameOnOpen={nameRequested}
 		saved={() => live.saved()}
+		{row}
+		{database}
 		onClose={() => {
 			open = false;
 			nameRequested = false;

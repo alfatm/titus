@@ -83,4 +83,40 @@ describe('a database exported and read back', () => {
 		expect(value !== undefined && ('options' in value || 'text' in value)).toBe(true);
 		expect(plan.skipped).toEqual([]);
 	});
+
+	it('a page showing a database comes back with its link and a plain table, never a second database (D-073)', async () => {
+		// Catches: the page's table of the database read back as a database of its own (a CSV written beside the page,
+		// or a table the import takes for one); the link lost.
+		const page = wire('P', 'Plan', null);
+		const base = wire('D', 'Tasks', 'P', true);
+		const first = wire('A', 'First', 'D');
+		const shows = { id: 'blk-db', type: 'database' as const, pos: 'a', indent: 0, page: 'D' };
+		const pages: Record<string, ReadPage> = {
+			P: { id: 'P', title: 'Plan', blocks: [shows] },
+			D: { id: 'D', title: 'Tasks', blocks: [], database: { ...DATABASE, views: [] } },
+			A: { id: 'A', title: 'First', blocks: [], values: FIRST_VALUES }
+		};
+		const downloads: Blob[] = [];
+		const deps: Partial<RunDeps> = {
+			under: async () => ({ page, above: [], pages: [base, first], total: 2 }),
+			readPage: async (id) => pages[id] ?? { id, title: '', blocks: [] },
+			rows: async () => [row('A', 'First', FIRST_VALUES)],
+			members: async () => MEMBERS,
+			uploading: () => undefined,
+			download: (blob) => downloads.push(blob)
+		};
+		const outcome = await runExport(
+			{ pageId: 'P', format: 'md', subpages: true, files: false, signal: new AbortController().signal, progress: () => {} },
+			deps
+		);
+		expect(outcome).toEqual({ kind: 'done', name: 'Plan.zip' });
+		const plan = await readImport(await unzip(downloads[0]!));
+		expect(plan.pages.filter((one) => one.database !== undefined).map((one) => one.key)).toEqual(['Plan/Tasks']);
+		const blocks = plan.pages.find((one) => one.key === 'Plan')?.blocks ?? [];
+		// the link to the database's page comes back as its sub-page's block, the table as a plain table under it
+		expect(blocks.map((block) => block.type)).toEqual(['page', 'table']);
+		expect(JSON.stringify(blocks[1])).toContain('First');
+		expect(plan.skipped).toEqual([]);
+	});
 });
+

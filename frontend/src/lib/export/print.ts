@@ -40,7 +40,8 @@ export function printDocument(
 		file: (src) => links.file(src),
 		shows: (src) => links.shows(src),
 		picture: links.picture,
-		anchors: anchors.get(page.id) ?? new Map()
+		anchors: anchors.get(page.id) ?? new Map(),
+		table: links.table
 	});
 	const shown = (title: string): string => escHtml(title === '' ? untitled : title);
 	const articles = pages.map((page) => {

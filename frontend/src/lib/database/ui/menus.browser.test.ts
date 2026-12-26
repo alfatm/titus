@@ -12,7 +12,9 @@ import { SvelteMap } from 'svelte/reactivity';
 import '../../../app.css';
 import { DatabaseEdit } from '../edit';
 import { observeDatabase, readDatabase } from '../read';
-import { words } from '../test-rows';
+import { allGroups, levelOf } from '../group';
+import type { Group } from '../group';
+import { row, words } from '../test-rows';
 import { fieldOf } from '../types';
 import type { Database, Sort } from '../types';
 import NewProperty from './NewProperty.svelte';
@@ -271,7 +273,7 @@ describe('a new property', () => {
 });
 
 describe("a view's settings", () => {
-	async function openView(base: ReturnType<typeof makeDatabase>, locked = false) {
+	async function openView(base: ReturnType<typeof makeDatabase>, locked = false, groups?: () => Group[]) {
 		const seen = { closes: 0, deleted: [] as string[], opened: [] as string[], csv: 0 };
 		const { anchor, target } = place();
 		const first = base.db().views[0];
@@ -287,7 +289,10 @@ describe("a view's settings", () => {
 				onclose: () => (seen.closes += 1),
 				ondeleted: (name: string) => seen.deleted.push(name),
 				oncsv: () => (seen.csv += 1),
-				onopen: (id: string) => seen.opened.push(id)
+				onopen: (id: string) => seen.opened.push(id),
+				get groups() {
+					return groups?.() ?? [];
+				}
 			}
 		});
 		cleanups.push(() => {
@@ -302,7 +307,7 @@ describe("a view's settings", () => {
 
 	it('renames, changes the kind and the grouping, each one edit shared at once', async () => {
 		// Mutation caught: the name written blank as the kind's English word, the kind not told as checked, or grouping by a
-		// property of a type not grouped by offered.
+		// property of a type not grouped by offered, or a number (grouped by since D-072) left out.
 		const base = makeDatabase();
 		await openView(base);
 		await userEvent.keyboard('Open bugs{Enter}');
@@ -312,11 +317,42 @@ describe("a view's settings", () => {
 		expect(base.db().views.find((v) => v.id === id)?.kind).toBe('board');
 		expect(vm()?.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain('Board');
 		const group = vm()?.querySelector<HTMLSelectElement>('select') as HTMLSelectElement;
-		expect([...group.options].map((o) => o.textContent)).toEqual(['None', 'Kind', 'Made']);
+		expect([...group.options].map((o) => o.textContent)).toEqual(['None', 'Cost', 'Kind', 'Made']);
 		await userEvent.selectOptions(group, 'Made');
 		expect(base.db().views[0].group).toBe(base.ids.made);
-		await userEvent.click(vm()?.querySelector('input[type="checkbox"]') as HTMLInputElement);
+		await userEvent.click(vm()?.querySelector('input[data-hide-empty]') as HTMLInputElement);
 		expect(base.db().views[0].hideEmpty).toBe(true);
+	});
+
+	it('hides a group by its tick, says how many are hidden, and groups dates by the unit chosen', async () => {
+		// Mutation caught: a group's tick not writing its key, the count of hidden groups not said, the tick left on, the
+		// hidden groups kept for another property, or no unit offered or written for a date.
+		const base = makeDatabase();
+		const viewId = base.db().views[0].id;
+		base.edit.setGroup(viewId, base.ids.kind);
+		const bug = base.db().properties.find((p) => p.id === base.ids.kind)?.options[0]?.id ?? '';
+		const rows = [row('a', { [base.ids.kind]: { options: [bug] } }), row('b')];
+		const groups = (): Group[] => {
+			const level = levelOf(base.db().views[0], base.db(), words());
+			return level === undefined ? [] : allGroups(rows, level, words());
+		};
+		await openView(base, false, groups);
+		const item = (key: string): HTMLInputElement => vm()?.querySelector(`[data-group-item="${key}"] input`) as HTMLInputElement;
+		expect([...(vm()?.querySelectorAll<HTMLElement>('[data-group-item]') ?? [])].map((el) => el.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['No Kind 1', 'Bug 1']);
+		expect(vm()?.querySelector('[data-group-hidden]')).toBeNull();
+		await userEvent.click(item(bug));
+		expect(base.db().views[0].grouping?.hidden).toEqual([bug]);
+		await expect.poll(() => vm()?.querySelector('[data-group-hidden]')?.textContent).toBe('Hidden groups: 1');
+		expect(item(bug).checked).toBe(false);
+		const group = vm()?.querySelector<HTMLSelectElement>('select') as HTMLSelectElement;
+		await userEvent.selectOptions(group, 'Made');
+		expect(base.db().views[0].grouping).toBeUndefined();
+		const unit = vm()?.querySelector<HTMLSelectElement>('[data-group-unit]') as HTMLSelectElement;
+		expect([...unit.options].map((o) => o.textContent)).toEqual(['Relative', 'Day', 'Week', 'Month', 'Year']);
+		expect(unit.value).toBe('month');
+		await userEvent.selectOptions(unit, 'Week');
+		expect(base.db().views[0].grouping).toEqual({ by: 'week' });
+		await expect.poll(() => (vm()?.querySelector('[data-group-unit]') as HTMLSelectElement).value).toBe('week');
 	});
 
 	it('lays a calendar by a date property where the grouping stands, the grouping kept', async () => {

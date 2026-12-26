@@ -6,6 +6,7 @@
 import type { Button } from './buttons';
 import type { ChartStored } from './chart';
 import type { DepShift } from './dependencies';
+import type { GroupSettings } from './group';
 import type { StoredForm } from './form';
 import type { Role, SubMode } from './sub-items';
 
@@ -299,6 +300,13 @@ export interface View {
 	columns: Column[];
 	/** The property grouped by, live and of a type grouped by; a board falls back to the first status, then select. */
 	group?: string;
+	/** How the groups are made (D-072), each setting kept under a key of its own beside `group`; absent: the defaults. */
+	grouping?: GroupSettings;
+	/** The property grouped by within each group (D-072): live, of a type grouped by, not `group`'s; read only beside a
+	 * `group`. Kept on every kind, drawn by a table, a list, a gallery and a board. */
+	subgroup?: string;
+	/** How the groups within groups are made, under keys of their own as `grouping`. */
+	subgrouping?: GroupSettings;
 	hideEmpty: boolean;
 	filter: Filter | null;
 	sorts: Sort[];

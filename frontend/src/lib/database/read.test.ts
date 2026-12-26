@@ -123,7 +123,7 @@ describe('readDatabase', () => {
 	// Mutation: a board left ungrouped when it names nothing, or falling back to a select before a status.
 	it('groups a board by its first status, then select', () => {
 		const doc = docOf(
-			{ s: entry({ name: 'S', type: 'select', pos: 'a1' }), st: entry({ name: 'St', type: 'status', pos: 'a2' }), n: entry({ name: 'N', type: 'number', pos: 'a3' }) },
+			{ s: entry({ name: 'S', type: 'select', pos: 'a1' }), st: entry({ name: 'St', type: 'status', pos: 'a2' }), n: entry({ name: 'N', type: 'files', pos: 'a3' }) },
 			{ b: entry({ kind: 'board', pos: 'a0', group: 'n' }), t: entry({ kind: 'table', pos: 'a1' }) }
 		);
 		const [board, table] = readDatabase(doc).views;

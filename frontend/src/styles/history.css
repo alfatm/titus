@@ -418,3 +418,15 @@
 	text-decoration-color: var(--diff-del);
 	text-decoration-thickness: 2px;
 }
+
+/* A row's property and a database's property or view a version changed (D-073): the bar and ground of a block. */
+.hist-prev [data-prop][data-diff],
+.hist-prev .d-line[data-diff] {
+	border-radius: 4px;
+	box-shadow: inset 3px 0 0 var(--diff-chg);
+}
+.hist-prev [data-prop][data-diff='add'],
+.hist-prev .d-line[data-diff='add'] { background: var(--diff-add-bg); box-shadow: inset 3px 0 0 var(--diff-add); }
+.hist-prev [data-prop][data-diff='del'],
+.hist-prev .d-line[data-diff='del'] { background: var(--diff-del-bg); box-shadow: inset 3px 0 0 var(--diff-del); }
+.hist-prev .d-line[data-diff='del'] > b { text-decoration: line-through; text-decoration-color: var(--diff-del); }

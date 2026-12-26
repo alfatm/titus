@@ -242,11 +242,13 @@ function blockHtml(
 			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
 		case 'page':
 		case 'database': {
-			// a database shown in the page as a link to its page, for now (D-056); the title read like Markdown's: the placeholder stands for a known-empty one too
+			// a database shown in the page as a link to its page, its first view's table under it where the export read the
+			// database (D-073); the title read like Markdown's: the placeholder stands for a known-empty one too
 			const title = titleOf(b.page ?? '');
 			const name = title === null || title === '' ? untitled : title;
 			const href = links === undefined ? `#p/${b.page ?? ''}` : links.page(b.page ?? '');
-			return `<p><a href="${escHtml(href)}">${escHtml(name)}</a></p>`;
+			const table = b.type === 'database' && links !== undefined ? links.table?.(b.page ?? '', b.set, 'html', links) : undefined;
+			return `<p><a href="${escHtml(href)}">${escHtml(name)}</a></p>${table ?? ''}`;
 		}
 		case 'table':
 			return b.table === undefined ? '' : tableHtml(b.table, links);

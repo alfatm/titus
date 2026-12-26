@@ -13,6 +13,7 @@ import '../../app.css';
 import { api } from '#lib/api';
 import type { Page, PageVersionDocument } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
+import { DatabaseEdit } from '#lib/database/edit';
 import { PageModel } from '#lib/editor/model/page';
 import * as m from '#lib/paraglide/messages.js';
 import type { HistoryApi } from './history';
@@ -523,5 +524,122 @@ describe('the version view', () => {
 		expect(container?.querySelectorAll('.r-add, .r-del, .c-add, .c-del, .c-chg, ins.d-ins')).toHaveLength(0);
 		expect(container?.querySelectorAll(`.tbl [data-col="${c1}"]`)).toHaveLength(0);
 		expect(container?.querySelectorAll('.tbl tr[data-row]')).toHaveLength(4);
+	});
+});
+
+describe('a version of a row or of a database (D-073)', () => {
+	/** A database's document with a text *Note* and a multi-select *Tags* (X, Y, Z); its ids. */
+	function databaseDoc(): { doc: Y.Doc; note: string; tags: string; x: string; y: string; z: string } {
+		const doc = new Y.Doc();
+		const edit = new DatabaseEdit(doc);
+		const note = edit.addProperty({ type: 'text', name: 'Note' }) as string;
+		const tags = edit.addProperty({ type: 'multi_select', name: 'Tags' }) as string;
+		const x = edit.addOption(tags, 'X') as string;
+		const y = edit.addOption(tags, 'Y') as string;
+		const z = edit.addOption(tags, 'Z') as string;
+		return { doc, note, tags, x, y, z };
+	}
+
+	/** A row's version: titled `Task`, holding `values`. */
+	function rowUpdate(values: Record<string, unknown>): string {
+		const doc = new Y.Doc();
+		new PageModel(doc).setTitle('Task');
+		const root = doc.getMap<unknown>('values');
+		for (const [key, value] of Object.entries(values)) root.set(key, value);
+		const out = encodeDoc(doc);
+		doc.destroy();
+		return out;
+	}
+
+	/** A history whose `get` answers the row `r1` at 7 and 6 and the database `db1` at its newest, 3. */
+	function rowApi(own: string, base: string, db: string, list?: HistoryApi['list']): HistoryApi {
+		const versions = { versions: [{ seq: 3 }], next: null } as unknown as Awaited<ReturnType<HistoryApi['list']>>;
+		return {
+			list: list ?? vi.fn().mockResolvedValue(versions),
+			get: vi.fn(async (input: { id: string; seq: number }) => ({ seq: input.seq, update: input.id === 'db1' ? db : input.seq === 7 ? own : base })),
+			setName: vi.fn(),
+			restore: vi.fn()
+		};
+	}
+
+	function openWith(props: Record<string, unknown>): void {
+		closeView();
+		container = document.createElement('div');
+		container.classList.add('hist-prev');
+		document.body.append(container);
+		app = mount(VersionView, { target: container, props: { id: 'r1', seq: 7, base: 6, rows: vi.fn().mockResolvedValue([]), ...props } as never });
+	}
+
+	const line = (prop: string): HTMLElement | null => container?.querySelector<HTMLElement>(`[data-prop="${prop}"]`) ?? null;
+
+	it('shows the row’s properties under its title, what changed marked and counted, and off the values alone', async () => {
+		// Catches: the properties not drawn in a version; the old value or what came and went not shown; the changes
+		// not counted in the legend; marks left once *Show changes* is off; a value of a deleted property shown.
+		const { doc, note, tags, x, y, z } = databaseDoc();
+		const db = encodeDoc(doc);
+		doc.destroy();
+		const base = rowUpdate({ [note]: { text: 'old words' }, [tags]: { options: [x, y] } });
+		const own = rowUpdate({ [note]: { text: 'new words' }, [tags]: { options: [x, z] }, gone1: { text: 'lost' } });
+		openWith({ api: rowApi(own, base, db), row: 'db1' });
+		await expect.poll(() => line(note)?.getAttribute('data-diff')).toBe('chg');
+		expect(line(note)?.textContent).toContain('new words');
+		expect(line(note)?.querySelector('[data-diff-was]')?.textContent).toContain('old words');
+		expect(line(tags)?.querySelector('[data-diff-came]')?.textContent).toContain('Z');
+		expect(line(tags)?.querySelector('[data-diff-went]')?.textContent).toContain('Y');
+		expect(boxText()).toContain(m.history_diff_chg_n({ n: 2 }));
+		expect(boxText()).toContain(m.history_props_gone({ count: 1, n: 1 }));
+		expect(boxText()).not.toContain('lost');
+		const check = container?.querySelector<HTMLInputElement>('[data-hist-diff]') ?? null;
+		await userEvent.click(check!);
+		await expect.poll(() => container?.querySelectorAll('[data-prop][data-diff]').length).toBe(0);
+		expect(line(note)?.textContent).toContain('new words');
+		expect(line(note)?.textContent).not.toContain('old words');
+		expect(line(tags)?.textContent).not.toContain('Y');
+	});
+
+	it('a database that cannot be read leaves the text and one line with Try again, which reads it again', async () => {
+		// Catches: a refused database failing the whole version; *Try again* not reading the database again.
+		const { doc, note } = databaseDoc();
+		const db = encodeDoc(doc);
+		doc.destroy();
+		const versions = { versions: [{ seq: 3 }], next: null } as unknown as Awaited<ReturnType<HistoryApi['list']>>;
+		const list = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(versions);
+		const own = rowUpdate({ [note]: { text: 'kept' } });
+		openWith({ api: rowApi(own, own, db, list), row: 'db1' });
+		await expect.poll(() => container?.querySelector('[data-hist-props-failed]')?.textContent).toContain(m.history_props_failed());
+		expect(titleEl()?.textContent).toBe('Task');
+		const retry = container?.querySelector<HTMLButtonElement>('[data-hist-props-failed] button') ?? null;
+		await userEvent.click(retry!);
+		await expect.poll(() => line(note)?.textContent).toContain('kept');
+		expect(container?.querySelector('[data-hist-props-failed]')).toBeNull();
+		expect(list).toHaveBeenCalledTimes(2);
+	});
+
+	it('a version of a database lists its properties and views, what changed marked, and says its rows are elsewhere', async () => {
+		// Catches: a database's version showing nothing of its shape; a view's settings change not said; the changes
+		// not counted.
+		const doc = new Y.Doc();
+		new PageModel(doc).setTitle('Tasks');
+		const edit = new DatabaseEdit(doc);
+		const keep = edit.addProperty({ type: 'text', name: 'Keep' }) as string;
+		const view = edit.addView('table', 'All') as string;
+		const base = encodeDoc(doc);
+		edit.addProperty({ type: 'number', name: 'Cost' });
+		edit.renameProperty(keep, 'Kept');
+		edit.saveFilters(view, null, [{ prop: keep }]);
+		const own = encodeDoc(doc);
+		doc.destroy();
+		const api = rowApi(own, base, '');
+		openWith({ id: 'd9', api, database: true });
+		await expect.poll(() => container?.querySelector('[data-hist-db]') !== null).toBe(true);
+		const props = [...(container?.querySelectorAll<HTMLElement>('[data-hist-prop]') ?? [])];
+		expect(props.map((one) => one.getAttribute('data-diff'))).toEqual([null, 'chg', 'add']);
+		expect(props[1]?.querySelector('del')?.textContent).toBe('Keep');
+		expect(container?.querySelector(`[data-hist-view="${view}"]`)?.getAttribute('data-diff')).toBe('chg');
+		expect(container?.querySelector('[data-hist-view-settings]')?.textContent).toBe(m.history_db_view_settings());
+		expect(boxText()).toContain(m.history_db_rows());
+		expect(boxText()).toContain(m.history_diff_add_n({ n: 1 }));
+		expect(boxText()).toContain(m.history_diff_chg_n({ n: 2 }));
+		expect(api.list).not.toHaveBeenCalled(); // no database read beside it: the version is the database
 	});
 });

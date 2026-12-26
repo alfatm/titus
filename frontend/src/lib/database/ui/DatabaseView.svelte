@@ -227,8 +227,9 @@
 	import type { CsvChoices, CsvPlan } from '../csv-merge';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
-	import { groupRows, presetValues } from '../group';
-	import type { Group } from '../group';
+	import { allGroups, groupRows, groupWait, laneKey, leavesOf, levelsOf } from '../group';
+	import type { Group, Level } from '../group';
+	import { presetValues } from '../group-move';
 	import { OwnView } from '../own-view.svelte';
 	import { RowPreviews } from '../previews.svelte';
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
@@ -534,6 +535,31 @@
 	// kind stays stored and groups nothing here.
 	const grouped = $derived(view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
+	// ---- How the view groups (D-072) ----
+	/** The levels the view groups by, as they read against the database: none, one, or two. */
+	const groupLevels = $derived(grouped ? levelsOf(view, database, words) : []);
+	/** The groups that hold rows, in order: each group's own groups in two levels. */
+	const leaves = $derived(leavesOf(groups));
+	/** Where a related database grouped by stands while it is not read: the view says so in place of its groups. */
+	const groupWaits = $derived(groupWait(groupLevels, database, words));
+	/** Every group of the rows this member sees at each level, hidden and empty ones too, with their counts: the view's
+	 * settings list them. Worked out only while the settings are open. */
+	const groupsAll = $derived(groupLevels[0] === undefined ? [] : allGroups(list, groupLevels[0], words, view.kind === 'board'));
+	const subgroupsAll = $derived(groupLevels[1] === undefined ? [] : allGroups(list, groupLevels[1], words));
+	/** What a row made in `group` is given by the view's levels: its key at each. */
+	function groupPresets(group: Group | null): Array<{ level: Level; key: string }> {
+		if (group === null) return [];
+		return groupLevels.flatMap((level, i) => {
+			const key = group.path[i];
+			return key === undefined ? [] : [{ level, key }];
+		});
+	}
+	/** Whether `group` is folded, or stands within a folded one; on a board, whether it stands in a folded lane. */
+	function shut(group: Group): boolean {
+		const sub = group.path[1];
+		if (view.kind === 'board') return sub !== undefined && folded.has(laneKey(sub));
+		return folded.has(group.key) || (group.within !== undefined && folded.has(group.within.key));
+	}
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
 	function holdPlace(rowsNow: Row[], row: string | null, order: string[] | null): Row[] {
@@ -644,7 +670,7 @@
 		const base = { rows: rowsById, tree, open: query.trim() === '' ? opened : ('all' as const), add: !readonly };
 		const out = new Map<string | null, readonly SubLine[]>();
 		if (!grouped) out.set(null, subLines({ ...base, shown: list, dim: true }));
-		else for (const group of groups) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
+		else for (const group of leaves) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
 		return out;
 	});
 
@@ -969,8 +995,7 @@
 	 * standing over the template's (D-060). Its id; null when none is made. */
 	function addRow(group: Group | null, first: boolean, day?: string, from: string | null = defaultTemplate, under?: { parent: string; after: string }): string | null {
 		if (readonly) return null;
-		const groupBy = view.group;
-		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const values = presetValues(shown.filter, groupPresets(group), database);
 		if (under !== undefined && parentField !== undefined) values.set(parentField.id, { rows: [under.parent] });
 		const dated = view.date === undefined ? undefined : fieldOf(database, view.date);
 		// a date worked out (a formula's) is nobody's to write: the row is made with nothing of it
@@ -990,8 +1015,7 @@
 	 * was pasted. */
 	function addRows(group: Group | null, made: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>): void {
 		if (readonly || made.length === 0) return;
-		const groupBy = view.group;
-		const preset = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const preset = presetValues(shown.filter, groupPresets(group), database);
 		const after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		store.create(
 			after,
@@ -1240,7 +1264,7 @@
 			titleName: fieldName({ id: TITLE, name: database.titleName, type: 'title', options: [] }),
 			properties: database.properties.map((p) => ({ ...p, name: fieldName(p) }))
 		};
-		const text = toCsv(grouped ? groupedOnce(groups) : list, view, named, words);
+		const text = toCsv(grouped ? groupedOnce(leaves) : list, view, named, words);
 		const viewName = view.name.trim() === '' ? kindLabel(view.kind) : view.name;
 		download(new Blob([text], { type: 'text/csv;charset=utf-8' }), csvFileName(source.getText('title').toString(), viewName, words.untitled));
 	}
@@ -1623,7 +1647,7 @@
 		if (view.kind === 'timeline') return timelineView?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
-			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
+			const card = leaves.find((g) => g.rows.length > 0)?.rows[0];
 			return card !== undefined && focusCard(card.id);
 		}
 		return focusRow(first.id);
@@ -1650,16 +1674,18 @@
 		if (view.kind === 'chart') return chartWalk?.view === view.id ? chartWalk.rows : list.map((row) => row.id);
 		if (nest !== null) {
 			const drawn: string[] = [];
+			const byKey = new Map(leaves.map((g) => [g.key, g]));
 			for (const [key, lines] of nest) {
-				if (key !== null && folded.has(key)) continue;
+				const group = key === null ? undefined : byKey.get(key);
+				if (group !== undefined && shut(group)) continue;
 				for (const one of lines) if (one.kind === 'row' && !one.dimmed) drawn.push(one.row.id);
 			}
 			return [...new Set(drawn)];
 		}
 		if (!grouped) return list.map((row) => row.id);
 		const ids = new Set<string>();
-		for (const group of groups) {
-			if (view.kind !== 'board' && folded.has(group.key)) continue;
+		for (const group of leaves) {
+			if (shut(group)) continue;
 			for (const row of group.rows) ids.add(row.id);
 		}
 		return [...ids];
@@ -1909,11 +1935,25 @@
 			onopen={(row) => openRow(row, 'panel')}
 			ondeleted={deleted}
 		/>
+	{:else if groupWaits !== undefined}
+		<!-- the related database grouped by is not read: no group of *No …* stands for a moment in its place (D-072) -->
+		{#if groupWaits === 'reading'}
+			<div class="db-quiet" aria-busy="true" data-groups-reading>
+				<span class="sr">{m.db_related_reading()}</span>
+				<i></i><i></i><i></i>
+			</div>
+		{:else}
+			<p class="db-unread" data-groups-unread>
+				{groupWaits === 'trashed' ? m.db_related_trashed() : groupWaits === 'gone' ? m.db_related_gone() : m.db_related_refused()}
+			</p>
+		{/if}
 	{:else if view.kind === 'board'}
 		<DatabaseBoard
 			{database}
 			{view}
 			{groups}
+			{folded}
+			onfold={fold}
 			total={all.length}
 			{words}
 			{edit}
@@ -2164,6 +2204,8 @@
 		onopenall={nesting ? openAll : undefined}
 		{ownViews}
 		onlayout={() => (layoutOpen = true)}
+		groups={groupsAll}
+		subgroups={subgroupsAll}
 	/>
 {/if}
 
@@ -2382,6 +2424,12 @@
 		color: var(--fg);
 		font: inherit;
 		cursor: pointer;
+	}
+
+	.db-unread {
+		margin: 0;
+		padding: 14px 8px;
+		color: var(--muted);
 	}
 
 	/* offidia's quiet lines while the rows are on their way: faint bars where rows will stand, nothing to read. */

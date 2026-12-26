@@ -21,7 +21,7 @@ interface Options {
 	rows?: (ids: ReturnType<typeof makeDatabase>['ids'] & { due: string; site: string }) => Row[];
 	readonly?: boolean;
 	sorted?: boolean;
-	group?: 'kind' | 'due';
+	group?: 'kind' | 'due' | 'site';
 	height?: number;
 	unstored?: Map<string, Map<string, { fault: string | null }>>;
 }
@@ -50,7 +50,8 @@ function mountList(options: Options = {}) {
 	const state = new SvelteMap<string, unknown>();
 	state.set('db', readDatabase(base.doc));
 	const stop = observeDatabase(base.doc, () => state.set('db', readDatabase(base.doc)));
-	if (options.group !== undefined) base.edit.setGroup((state.get('db') as Database).views[0].id, options.group === 'kind' ? ids.kind : due);
+	if (options.group !== undefined) base.edit.setGroup((state.get('db') as Database).views[0].id, options.group === 'kind' ? ids.kind : options.group === 'site' ? site : due);
+	if (options.group === 'site') base.edit.setGroupBy((state.get('db') as Database).views[0].id, 'alpha');
 	state.set('rows', options.rows?.(ids) ?? [makeRow('r1', 'One'), makeRow('r2', 'Two'), makeRow('r3', 'Three')]);
 	const folded = new SvelteSet<string>();
 	const seen: Seen = { sets: [], places: [], opened: [], adds: [], menus: [], holds: [] };
@@ -390,16 +391,16 @@ describe('a line dragged', () => {
 	});
 
 	it('refuses a group whose value cannot be said, its heading saying why', async () => {
-		// Mutation caught: a month taking a drop (a date made up), or its heading not saying why.
+		// Mutation caught: a first letter taking a drop (a text made up), or its heading not saying why.
 		const t = mountList({
-			group: 'due',
-			rows: (ids) => [makeRow('x', 'X', { [ids.due]: { date: '2026-12-25' } }), makeRow('y', 'Y', { [ids.due]: { date: '2027-01-03' } })]
+			group: 'site',
+			rows: (ids) => [makeRow('x', 'X', { [ids.site]: { text: 'apple.example' } }), makeRow('y', 'Y', { [ids.site]: { text: 'berry.example' } })]
 		});
-		const up = dragTo(lineOf(t.box, 'x'), ...at(t.box, 'g:2027-01:r:y', 'bottom'));
-		const head = wrapper(t.box, 'h:2027-01');
+		const up = dragTo(lineOf(t.box, 'x'), ...at(t.box, 'g:B:r:y', 'bottom'));
+		const head = wrapper(t.box, 'h:B');
 		expect(head.hasAttribute('data-drop-on')).toBe(true);
 		expect(head.hasAttribute('data-refuses')).toBe(true);
-		expect(head.title).toBe('Rows do not move between months: change the date in the row');
+		expect(head.title).toBe('Rows do not move between first letters: change the text in the row');
 		await up();
 		expect(t.seen.sets).toEqual([]);
 		expect(head.title).toBe('');

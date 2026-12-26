@@ -812,3 +812,75 @@ describe('a bookmark in the archive (D-043)', () => {
 		]);
 	});
 });
+
+describe('a database shown in a page (D-073)', () => {
+	// Plan is a page showing the database Tasks (its sub-page) in a block; Tasks holds the rows First and Second.
+	const tree = [tp('P', 'Plan'), tp('D', 'Tasks', 'P'), tp('A', 'First', 'D'), tp('B', 'Second', 'D')];
+	const shows: BlockView = { id: 'blk-db', type: 'database', pos: 'a', indent: 0, page: 'D' };
+	const doing = new Map([['st', { options: ['doing'] }]]);
+	const pages: Record<string, ReadPage | Error> = {
+		P: { id: 'P', title: 'Plan', blocks: [shows] },
+		D: { id: 'D', title: 'Tasks', blocks: [], database: DATABASE },
+		A: { id: 'A', title: 'First', blocks: [], values: doing },
+		B: { id: 'B', title: 'Second', blocks: [] }
+	};
+	const rows = { D: [row('A', 'First', doing), row('B', 'Second', FIRST_VALUES)] };
+	const db = { databases: ['D'], rows, members: MEMBERS };
+
+	it('in an archive holding the database: its link, its first view’s table with rows linked inside, read once', async () => {
+		// Catches: the database read twice (once as a page of the export, once for the block); its table left out of the
+		// page; a row the archive holds linked to the workspace; the view's filter not applied (Second shown).
+		const run = deps(tree, pages, assets({}).fetch, db);
+		expect(await runExport(opts('P', true, false), run)).toEqual({ kind: 'done', name: 'Plan.zip' });
+		const archive = await run.downloads[0]![0].text();
+		expect(archive).toContain('# Plan\n\n[Tasks](Plan/Tasks.md)\n\n| Title | Status |');
+		expect(archive).toContain('| [First](Plan/Tasks/First.md) | Doing |');
+		expect(archive).not.toMatch(/\| \[Second\]\(Plan\/Tasks\/Second\.md\) \| Done/);
+		expect(run.reads.filter((id) => id === 'D')).toHaveLength(1);
+		expect(run.rowReads).toEqual(['D']);
+	});
+
+	it('without it: the database read apart, its rows linked to the workspace, no CSV beside the page', async () => {
+		// Catches: a database the export does not hold left as a link alone; its rows linked into an archive that does
+		// not hold them; a CSV written for a database that is not in the export.
+		const run = deps(tree, pages, assets({}).fetch, db);
+		expect(await runExport(opts('P', false, false), run)).toEqual({ kind: 'done', name: 'Plan.md' });
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain(`[Tasks](${ORIGIN}/p/D)\n\n| Title | Status |`);
+		expect(text).toContain(`| [First](${ORIGIN}/p/A) | Doing |`);
+		expect(run.reads.sort()).toEqual(['D', 'P']);
+		expect(run.rowReads).toEqual(['D']);
+	});
+
+	it('in HTML: the table after the link', async () => {
+		// Catches: the HTML export writing the link alone.
+		const run = deps(tree, pages, assets({}).fetch, db);
+		await runExport({ ...opts('P', false, false), format: 'html' }, run);
+		const html = await run.downloads[0]![0].text();
+		expect(html).toContain(`<p><a href="${ORIGIN}/p/D">Tasks</a></p><table class="database"><thead><tr><th>Title</th><th>Status</th>`);
+		expect(html).toContain(`<td><a href="${ORIGIN}/p/A">First</a></td><td><span class="pill">Doing</span></td>`);
+	});
+
+	it('one that cannot be read is named among what could not be read, and nothing downloads', async () => {
+		// Catches: a page written with the link alone, unsaid, while its database could not be read; the failure named
+		// as another page.
+		const run = deps(tree, pages, assets({}).fetch, { ...db, rows: { D: new Error('rows failed') } });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('P', false, false), run)).toEqual({ kind: 'failed', pages: ['Tasks'], files: [], uploading: [] });
+		warn.mockRestore();
+		expect(run.downloads).toEqual([]);
+	});
+
+	it('one deleted for good leaves its link, and the page still downloads', async () => {
+		// Catches: a page no longer exportable once a database it shows is deleted for good.
+		const gone = new RpcError(404, [{ code: 'not_found' }]);
+		const run = deps(tree, pages, assets({}).fetch, { ...db, rows: { D: gone } });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('P', false, false), run)).toEqual({ kind: 'done', name: 'Plan.md' });
+		warn.mockRestore();
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain(`[Tasks](${ORIGIN}/p/D)`);
+		expect(text).not.toContain('| Title |');
+	});
+});
+

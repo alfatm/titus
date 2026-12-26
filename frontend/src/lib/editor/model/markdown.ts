@@ -293,11 +293,14 @@ export function blocksToMarkdown(
 				break;
 			case 'page':
 			case 'database': {
-				// a database shown in the page as a link to its page, for now (D-056)
+				// a database shown in the page as a link to its page, its first view's table under it where the export read
+				// the database (D-073)
 				const title = titleOf(b.page ?? '');
 				const name = mdEsc(title === null || title === '' ? untitled : title);
 				const href = links === undefined ? `/p/${b.page ?? ''}` : links.page(b.page ?? '');
 				line = pad + `[${name}](${href})`;
+				const table = b.type === 'database' && links !== undefined ? links.table?.(b.page ?? '', b.set, 'md', links) : undefined;
+				if (table !== undefined) line += '\n\n' + table;
 				break;
 			}
 			case 'table':
