@@ -912,7 +912,6 @@ fn value_to_wire(key: &str, value: Value) -> RowValue {
     wire
 }
 
-/// One file of a files value into its wire shape.
 /// The preview of the page `id` (D-062), read from its stored edits as the index reads its text.
 async fn preview_of<J: Journal>(journal: &J, id: PageId) -> erris::Result<search::preview::Preview> {
     let updates = journal.load(id).await?;
@@ -925,6 +924,7 @@ fn preview_to_wire(id: PageId, preview: search::preview::Preview) -> RowPreview 
     RowPreview { id: id.0, cover, cover_pos, image, text }
 }
 
+/// One file of a files value into its wire shape.
 fn file_to_wire(file: FileRef) -> RowFile {
     // A size is at most 2^53 - 1, which a float holds exactly.
     #[expect(clippy::cast_precision_loss, reason = "a size of at most 2^53 - 1, held exactly")]
