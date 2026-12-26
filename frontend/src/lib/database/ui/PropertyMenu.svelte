@@ -5,7 +5,8 @@
 	its width in this view, insert a property left or right, duplicate, delete. A computed type keeps no options; the title
 	has its name, sort, filter and wrap only. Each change is one edit of the database (`DatabaseEdit`), the name when Enter
 	is pressed or the focus leaves it; sorting and filtering are the member's own, handed to the owner (`onsort`,
-	`onfilter`). Without a view (on a row's page) what is a view's is absent: sort, filter, hide, wrap and width. On a
+	`onfilter`). Without a view (on a row's page) what is a view's is absent: sort, filter, wrap and width, and *Hide*
+	hides it on every row's page (D-070), handed to the owner (`onhide`). On a
 	locked database (`edit: null`) nothing that writes is shown. Escape closes the menu, or goes back from a panel. The
 	property follows the database: once it is gone the menu closes.
 
@@ -72,7 +73,8 @@
 		onopen,
 		relations = null,
 		words,
-		sample
+		sample,
+		onhide
 	}: {
 		database: Database;
 		/** Null: no view (a row's page): sorting, filtering, hiding, wrapping and the width are absent. */
@@ -96,6 +98,8 @@
 		words: Words;
 		/** The first row shown, whose result a formula's editor says. */
 		sample?: Row;
+		/** Without a view: *Hide on rows' pages*, the owner hiding it there always; absent, not offered. */
+		onhide?: () => void;
 	} = $props();
 
 	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
@@ -514,6 +518,11 @@
 										</label>
 									{/if}
 								{/if}
+							{/if}
+							{#if edit !== null && !isTitle && view === null && onhide !== undefined}
+								<button type="button" class="pb" onclick={() => act(() => onhide?.())} data-prop-hide-row>
+									<EyeOff size={14} aria-hidden="true" /><span class="lb">{m.db_rl_hide()}</span>
+								</button>
 							{/if}
 							{#if edit !== null && !isTitle}
 								<button type="button" class="pb" onclick={() => insert(false)}>

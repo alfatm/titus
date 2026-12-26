@@ -12,10 +12,10 @@
 	grouping and the properties, which it has no use for (D-066). Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
-	gone the menu closes.
+	gone the menu closes. *Layout of rows' pages* asks the owner for its dialog (D-070), where the database may be changed.
 -->
 <script lang="ts">
-	import { ChevronsDownUp, ChevronsUpDown, Copy, Download, GripVertical, Percent, Trash2, Upload } from '@lucide/svelte';
+	import { ChevronsDownUp, ChevronsUpDown, Copy, Download, GripVertical, LayoutTemplate, Percent, Trash2, Upload } from '@lucide/svelte';
 	import { tick, untrack } from 'svelte';
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 
@@ -43,7 +43,8 @@
 		onopen,
 		self,
 		onopenall,
-		ownViews
+		ownViews,
+		onlayout
 	}: {
 		database: Database;
 		view: View;
@@ -66,6 +67,8 @@
 		/** The database's own views, whatever place this one is of: the date dependencies move when none is chosen is
 		 * read from them (D-065); absent, from `database`'s. */
 		ownViews?: readonly View[];
+		/** *Layout of rows' pages* (D-070): the owner opens its dialog; absent, not offered. */
+		onlayout?: () => void;
 	} = $props();
 
 	const id = $props.id();
@@ -565,6 +568,19 @@
 							onclick={remove}
 						>
 							<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_view_delete()}</span>
+						</button>
+					{/if}
+					{#if edit !== null && onlayout !== undefined}
+						<button
+							type="button"
+							class="pb"
+							onclick={() => {
+								shut();
+								onlayout?.();
+							}}
+							data-view-row-layout
+						>
+							<LayoutTemplate size={14} aria-hidden="true" /><span class="lb">{m.db_rl_title()}</span>
 						</button>
 					{/if}
 					{#if oncsv !== undefined}

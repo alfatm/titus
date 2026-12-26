@@ -12,7 +12,7 @@ database's templates, and a rollup shows what a row's related rows come to. The 
 owner's word of 2026-12-26: a database shows as a timeline (D-063) and as a chart of its rows' figures (D-066), rows
 stand as a tree of sub-items (D-064) and wait for one another (D-065), and automations set a row's properties when it is
 added or changed (D-069). A form asks a database's questions and makes a row of each set of answers (D-067); a feed
-shows the rows as posts, each with its page's text (D-068).
+shows the rows as posts, each with its page's text (D-068), and a database lays out its rows' pages (D-070).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -87,7 +87,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form (built, D-067), feed (built, D-068) |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout |
+| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -199,6 +199,10 @@ Where the database's page differs from offidia, as a member meets it:
 | A feed's page text | read for the cards near the window, at most three at once, the old one shown while a row edited since is read again; offidia draws every card's blocks from its one document | each row's page is a document of its own (D-052) |
 | A link inside a feed's text | followed on a press, the only thing inside that takes the focus; offidia's text is inert | a post's link is what it is read for |
 | A feed's cards moved | by their grip, or ↑ and ↓ on it, within their group, where no sort stands; offidia moves them by dragging the card | a press on a card opens it, and its text is selected by nobody |
+| A row's page laid out | each property's place, order and hiding kept on its own entry, the sections beside them (D-070); offidia keeps one value for the whole layout | two members arranging at once keep both |
+| *Layout* | a dialog, the properties dragged by their grip or moved by ↑ and ↓ across the pinned, the first group and the sections; one Ctrl+Z a change; a section deleted with *Undo*; offidia moves them by a select of the section and buttons up and down, and deletes a section at once | a move from the keyboard is one key, and a section's deletion is taken back like a property's |
+| Folded sections, and the side folded away | each member's own, kept in this browser per database; offidia keeps folded sections for the session alone | a member opening a section should not open it under the team, nor lose it on the next visit |
+| *Hide* in a property's menu on a row's page | hides it on every row's page; offidia's menu there offers no such entry | hiding a property is wanted where it is seen |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -875,3 +879,40 @@ shown that hold something, then the page's text drawn read only, read for the ca
 - The text kept beside the row's values for the feed: a second truth beside the document (D-052), written at every edit
   of every page for the few databases shown as feeds.
 - Every card's text read at once: a feed of a thousand rows would read a thousand pages to show five.
+
+## D-070. A database lays out its rows' pages, each property keeping its own place (2026-12-26)
+
+**Problem:** a row with thirty properties buries its text under them, and the few a team reads first (the status, who
+owns it, the date) stand among the rest. offidia lets a database lay out its rows' pages: some pinned under the title,
+the others in groups that fold, some hidden, at the side of a wide page. It keeps that as one value of its one
+document.
+
+**Decision:** the layout is the database's, for every row and every template of it, and is kept where two members
+arranging at once cannot lose each other's: a property's place on the property itself.
+
+| What | The contract |
+|---|---|
+| Stored | on each property's entry its group (pinned, a section, or none for the first group), its order there, and whether it hides when empty or always; the sections in a root map of their own, at most 30; four switches beside the default row template: the pinned's names, the properties' icons, at the side, full width. What is malformed or names what is gone reads as the default |
+| Pinned | at most 15, in a line under the title, their names above their values unless switched off |
+| Hidden | *N more properties* at the group's foot opens them, for this member while the page stands |
+| Sections | folded by a press on their name, each member's own, kept in this browser; one deleted lets its properties stand in the first group, and its *Undo* brings them back to it |
+| At the side | on a page 1000 px wide or more, the groups at the text's right, folded away by a button that comes back under the title; narrower, in the panel beside a view, in print, or where the page's right is taken, under the title |
+| Full width | every row's page of the database; a page's own setting still widens it |
+| Changed | *Layout* beside *Add a property* on a row's page and in the database's settings; each change at once, one step of the database's undo; *Hide on rows' pages* in a property's menu there too |
+| A locked database | shows its layout, and offers no change |
+
+**Why:**
+- The place on the property itself: moving one property writes that property alone, so two members moving two keep
+  both, and a property deleted and brought back by *Undo* comes back where it stood.
+- An order of its own per group, apart from the database's order of properties: arranging a row's page does not move a
+  table's columns, and the reverse.
+- What is not stored reads as the property's place in the database's order, so a database never laid out shows its
+  rows as before, and nothing is written until a member arranges it.
+- Folding is a reader's own, as folded groups and sub-items are (D-064).
+- The cost: a property's entry carries three more keys every reader of properties passes over; the first move in a
+  group that holds no order writes an order for the members of that group; a database laid out is read by every row's
+  page as the database's document is already, no read more.
+
+**Rejected:**
+- A layout kept as one value, as offidia keeps it: two members arranging at once would lose one's.
+- A layout a row: each row arranged apart is what a page's own blocks are for, and a database's rows are read alike.

@@ -257,6 +257,8 @@
 	import type { SubLine } from '../sub-items';
 	import type { SubView } from './sub-rows';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
+	import RowLayoutDialog from './RowLayoutDialog.svelte';
+	import { observeRowLayout, readRowLayout } from '../row-layout';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseCalendar from './DatabaseCalendar.svelte';
 	import DatabaseChart from './chart/DatabaseChart.svelte';
@@ -362,6 +364,15 @@
 	}
 	/** Where the list of automations stands open; null while closed. */
 	let automationsAt = $state<HTMLElement | null>(null);
+
+	// ---- The layout of the rows' pages (D-070) -----------------------------------------------------------------------
+
+	let rowLayout = $state.raw(readRowLayout(source));
+	const stopLayout = observeRowLayout(source, () => {
+		rowLayout = readRowLayout(source);
+	});
+	/** Its dialog, from the view's settings. */
+	let layoutOpen = $state(false);
 
 	// ---- Row templates (D-060) ----------------------------------------------------------------------------------------
 
@@ -1616,6 +1627,7 @@
 
 	onDestroy(() => {
 		stopDatabase();
+		stopLayout();
 		stopTemplate();
 		deletions.destroy();
 		undo?.destroy();
@@ -2059,7 +2071,12 @@
 		self={id}
 		onopenall={nesting ? openAll : undefined}
 		{ownViews}
+		onlayout={() => (layoutOpen = true)}
 	/>
+{/if}
+
+{#if layoutOpen && edit !== null}
+	<RowLayoutDialog database={raw} layout={rowLayout} {edit} {undo} ondeleted={deleted} onclose={() => (layoutOpen = false)} />
 {/if}
 
 {#if automationsAt !== null && edit !== null}

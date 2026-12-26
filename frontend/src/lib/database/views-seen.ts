@@ -1,8 +1,8 @@
 // What this browser keeps of a member's look at a database (offidia's `DBUI.view`): the view they last opened in it,
-// the groups they folded in each view, the scale they chose for a timeline (D-063), and the rows whose sub-items
-// they opened (D-064), folded at first. A reader's own, never the document's: another member, or the same member
-// in another browser, sees the database as they left it there. A storage that throws or is full keeps nothing, and the
-// view then opens on its first view with every group open.
+// the groups they folded in each view, the scale they chose for a timeline (D-063), the rows whose sub-items they
+// opened (D-064), folded at first, and the sections and the side they folded on its rows' pages (D-070). A reader's
+// own, never the document's: another member, or the same member in another browser, sees the database as they left it
+// there. A storage that throws or is full keeps nothing, and the view then opens on its first view with every group open.
 
 const SEEN_PREFIX = 'titus:db-seen:';
 const FOLDS_PREFIX = 'titus:db-folds:';
@@ -79,4 +79,27 @@ export function openRows(member: string, database: string, view: string): Set<st
 /** Keep `open` as the rows whose sub-items `member` opened in `view` of `database`; none leaves nothing kept. */
 export function keepOpen(member: string, database: string, view: string, open: ReadonlySet<string>): void {
 	write(`${OPEN_PREFIX}${member}:${database}:${view}`, open.size === 0 ? null : JSON.stringify([...open]));
+}
+
+const SECTIONS_PREFIX = 'titus:db-sections:';
+const SIDE_PREFIX = 'titus:db-side:';
+
+/** The sections of a row's page `member` folded in `database` (D-070), for every row of it. */
+export function foldedSections(member: string, database: string): Set<string> {
+	return readSet(`${SECTIONS_PREFIX}${member}:${database}`);
+}
+
+/** Keep `folded` as the sections `member` folded in `database`; none folded leaves nothing kept. */
+export function keepFoldedSections(member: string, database: string, folded: ReadonlySet<string>): void {
+	write(`${SECTIONS_PREFIX}${member}:${database}`, folded.size === 0 ? null : JSON.stringify([...folded]));
+}
+
+/** Whether `member` folded away the properties standing at the side of `database`'s rows' pages. */
+export function sideFolded(member: string, database: string): boolean {
+	return read(`${SIDE_PREFIX}${member}:${database}`) === '1';
+}
+
+/** Keep whether `member` folded away the properties at the side of `database`'s rows' pages. */
+export function keepSideFolded(member: string, database: string, folded: boolean): void {
+	write(`${SIDE_PREFIX}${member}:${database}`, folded ? '1' : null);
 }

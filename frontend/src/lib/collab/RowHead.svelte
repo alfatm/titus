@@ -15,6 +15,12 @@
 	A value written here sets the database's automations off (D-069): what they write goes into the row's document in the
 	same transaction, one step of the page's Ctrl+Z with the value; a sub-item added here is made with what they set. A
 	template, which is no row, sets none off.
+
+	The database's layout of its rows' pages (D-070) arranges the properties, a template's too; the sections this member
+	folded are kept in this browser for every row of the database, and so is the side folded away. The groups stand at the
+	side only on the page itself: in the panel beside a view, or while the comments stand open at the page's right, under
+	the title. *Layout* opens its dialog while the database may be changed, its changes taken back by Ctrl+Z there, one
+	step of the database's undo each.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '#lib/database/file-uploads.svelte';
@@ -22,6 +28,8 @@
 	import { RelatedDatabases } from '#lib/database/related.svelte';
 	import { mirrorFaultText, PageRows } from '#lib/database/ui/DatabaseView.svelte';
 	import type { Database } from '#lib/database/types';
+	import { NO_LAYOUT, observeRowLayout, readRowLayout } from '#lib/database/row-layout';
+	import type { RowLayout } from '#lib/database/row-layout';
 	import { LivePage } from './live-page.svelte';
 	import type { LivePageDeps } from './live-page.svelte';
 
@@ -34,7 +42,10 @@
 		/** The uploads into the row's files in this tab (D-059). */
 		readonly files = new FileUploads();
 		database = $state.raw<Database>({ titleName: '', properties: [], views: [] });
+		/** The layout of the database's rows' pages (D-070). */
+		layout = $state.raw<RowLayout>(NO_LAYOUT);
 		readonly #stop: () => void;
+		readonly #stopLayout: () => void;
 
 		constructor(id: string, deps?: LivePageDeps) {
 			this.id = id;
@@ -51,6 +62,10 @@
 				this.database = readDatabase(doc);
 				this.related.follow(this.database);
 			});
+			this.layout = readRowLayout(doc);
+			this.#stopLayout = observeRowLayout(doc, () => {
+				this.layout = readRowLayout(doc);
+			});
 		}
 
 		/** An edit of the database made in this tab is not stored, or the room refused what the tab holds; or something typed
@@ -61,6 +76,7 @@
 
 		destroy(): void {
 			this.#stop();
+			this.#stopLayout();
 			this.related.destroy();
 			this.live.destroy();
 		}
@@ -98,6 +114,9 @@
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
 	import { openInPanel, panelShown } from '#lib/shell/row-panel.svelte';
 	import { openWithTitleSelect } from './title-select';
+	import RowLayoutDialog from '#lib/database/ui/RowLayoutDialog.svelte';
+	import { databaseUndo } from '#lib/database/edit';
+	import { foldedSections, keepFoldedSections, keepSideFolded, sideFolded } from '#lib/database/views-seen';
 	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
 	import { NO_GRAPH, blockedByProperty, blockersOf, depGraph, depRule } from '#lib/database/dependencies';
 	import { LOCAL } from '#lib/editor/model/page';
@@ -118,7 +137,9 @@
 		locked,
 		today,
 		readonly = false,
-		template = false
+		template = false,
+		beside = false,
+		rightTaken = false
 	}: {
 		/** The row's page: its live one, or the trash's version (with no undo, `readonly`). */
 		live: { id: string; doc: Y.Doc; undo: PageUndo | null; title: string; icon: string | null };
@@ -134,6 +155,10 @@
 		readonly?: boolean;
 		/** The page is a row template of the database (D-060): no other side and no *ID*. */
 		template?: boolean;
+		/** The page stands in the panel beside a view: the properties stay under the title (D-070). */
+		beside?: boolean;
+		/** Something stands open at the page's right (the comments): the properties stay under the title. */
+		rightTaken?: boolean;
 	} = $props();
 
 	// Bound to the initial documents: the page remakes this head for another row or another database.
@@ -362,6 +387,48 @@
 	});
 	const failed = $derived(rowDb.live.status.kind === 'gone' || rowDb.live.status.kind === 'refused');
 
+	// ---- The layout of the rows' pages (D-070) ----
+
+	const memberId = $derived(member.member?.id ?? '');
+	/** The sections this member folded here; null: as this browser keeps them. */
+	let foldedNow = $state.raw<ReadonlySet<string> | null>(null);
+	const folded = $derived(foldedNow ?? foldedSections(memberId, rowDb.id));
+
+	function fold(section: string): void {
+		const next = new Set(folded);
+		if (next.has(section)) next.delete(section);
+		else next.add(section);
+		foldedNow = next;
+		keepFoldedSections(memberId, rowDb.id, next);
+	}
+
+	/** The properties at the side folded away by this member here; null: as this browser keeps it. */
+	let sideNow = $state<boolean | null>(null);
+	const sideShut = $derived(sideNow ?? sideFolded(memberId, rowDb.id));
+
+	function foldSide(shut: boolean): void {
+		sideNow = shut;
+		keepSideFolded(memberId, rowDb.id, shut);
+	}
+
+	/** The dialog of the layout, with the database's undo its Ctrl+Z takes from; null while closed. */
+	let layoutUndo = $state.raw<ReturnType<typeof databaseUndo> | null>(null);
+
+	function openLayout(): void {
+		layoutUndo?.destroy();
+		layoutUndo = databaseUndo(rowDb.live.doc);
+	}
+
+	function closeLayout(): void {
+		layoutUndo?.destroy();
+		layoutUndo = null;
+	}
+
+	// the database locked or gone while the dialog stands: it closes
+	$effect(() => {
+		if (!shaping && layoutUndo !== null) closeLayout();
+	});
+
 	let list = $state<RowProperties | undefined>(undefined);
 
 	/** What stands in an open editor of a value is written now. False: it is no value, and the editor stays open on it. */
@@ -377,6 +444,7 @@
 	onDestroy(() => {
 		stopValues();
 		deletions.destroy();
+		layoutUndo?.destroy();
 	});
 </script>
 
@@ -395,16 +463,29 @@
 		{faults}
 		onretry={retryMirror}
 		ongiveup={(prop) => giveUpMirrors(related, mirrors, live.id, prop)}
-	/>
-	{#if parentField !== undefined && treeRows !== undefined}
-		<RowSubItems
-			row={live.id}
-			{tree}
-			rows={treeById}
-			done={doneField(rowDb.database)}
-			untitled={words.untitled}
-			onadd={readonly || locked ? null : addSub}
-		/>
+		layout={rowDb.layout}
+		{folded}
+		onfold={fold}
+		onlayout={shaping ? openLayout : undefined}
+		side={rowDb.layout.side && !beside && !rightTaken}
+		{sideShut}
+		onside={foldSide}
+	>
+		{#snippet foot()}
+			{#if parentField !== undefined && treeRows !== undefined}
+				<RowSubItems
+					row={live.id}
+					{tree}
+					rows={treeById}
+					done={doneField(rowDb.database)}
+					untitled={words.untitled}
+					onadd={readonly || locked ? null : addSub}
+				/>
+			{/if}
+		{/snippet}
+	</RowProperties>
+	{#if layoutUndo !== null && shaping}
+		<RowLayoutDialog database={rowDb.database} layout={rowDb.layout} edit={dbEdit} undo={layoutUndo} ondeleted={(name) => deletions.say(name)} onclose={closeLayout} />
 	{/if}
 	{#if blockers.length > 0}
 		<RowBlocked rows={blockers} untitled={words.untitled} />

@@ -11,7 +11,9 @@
 // rollup's settings name properties by id too (D-061). The default row template (D-060) is written beside
 // them, as one step of the same undo. Sub-items (D-064) are a role on a relation of the database to itself: turning them
 // on, off, or adding their progress is one step each. Dependencies (D-065) are the other role, its settings beside it on
-// the same entry, and whether a timeline draws their arrows on the view: each change one step.
+// the same entry, and whether a timeline draws their arrows on the view: each change one step. The layout of a row's page
+// (D-070) is kept on each property's entry, in the root map of sections and, for its switches, in the map `page` under an
+// origin of its own: one step each.
 
 import * as Y from 'yjs';
 
@@ -32,6 +34,8 @@ import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from 
 import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
 import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, depSettings } from './dependencies';
 import type { DepShift } from './dependencies';
+import { HIDE_KEY, PLACE_KEY, ROW_LAYOUT, ROW_POS_KEY, SECTIONS, SECTIONS_MAX, SWITCHES, groupOfProperty, groupsOf, layoutMove, readRowLayout } from './row-layout';
+import type { Hide, Switch } from './row-layout';
 import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf, SUB_MODES } from './sub-items';
 import type { SubMode } from './sub-items';
 import { cleanPrefix, validPageId } from './values';
@@ -336,17 +340,19 @@ export class DatabaseEdit {
 
 	/** A copy of property `id` named `name` right after it: its type, format, prefix and live options (their ids kept, as
 	 * they are the property's own), a relation's target and the relation its other side reads, a formula's text, a
-	 * rollup's settings, no values. Its id; null when there is none or past `PROPERTIES_MAX`. */
+	 * rollup's settings, its group on a row's page right after it and how it hides there (D-070), no values. Its id; null
+	 * when there is none or past `PROPERTIES_MAX`. */
 	duplicateProperty(id: string, name: string): string | null {
 		const source = this.property(id);
 		const entries = this.placeable(id);
 		if (source === undefined || entries === null) return null;
 		return this.write(() => {
 			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
-			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr', 'relation', 'of', 'calc']) {
+			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr', 'relation', 'of', 'calc', PLACE_KEY, HIDE_KEY]) {
 				const v = source.get(key);
 				if (v !== undefined) copy.set(key, v);
 			}
+			this.keyAfterSource(id, added);
 			const live = liveEntries(source.get('options'));
 			if (live.length === 0) return added;
 			const options = child(copy, 'options');
@@ -1081,6 +1087,96 @@ export class DatabaseEdit {
 		return true;
 	}
 
+	// ---- the layout of a row's page (D-070) ----
+
+	/** Place property `id` at index `to` of the group `group` of a row's page (`PIN`, `FIRST` or a section's id), among
+	 * its others: one step. False when it stands there already, or the group, the property or room among the pinned is
+	 * none. */
+	placeOnRowPage(id: string, group: string, to: number): boolean {
+		if (this.property(id) === undefined) return false;
+		const move = layoutMove(readRowLayout(this.doc), readDatabase(this.doc).properties, id, group, to);
+		if (move === null) return false;
+		return this.write(() => {
+			this.writeMove(move.keys, move.place);
+			return true;
+		});
+	}
+
+	private writeMove(keys: ReadonlyMap<string, string>, place: string | undefined): void {
+		for (const [pid, pos] of keys) {
+			const prop = this.property(pid);
+			if (prop === undefined) continue;
+			put(prop, ROW_POS_KEY, pos);
+			put(prop, PLACE_KEY, place);
+		}
+	}
+
+	/** A copy `added` of property `source`, in its group already, stands right after it there. Call inside `write`. */
+	private keyAfterSource(source: string, added: string): void {
+		const layout = readRowLayout(this.doc);
+		const properties = readDatabase(this.doc).properties;
+		const group = groupOfProperty(groupsOf(layout, properties), source);
+		if (group === undefined) return;
+		const at = group.fields.filter((f) => f.id !== added).findIndex((f) => f.id === source);
+		const move = layoutMove(layout, properties, added, group.id, at + 1);
+		if (move !== null) this.writeMove(move.keys, move.place);
+	}
+
+	/** How property `id` hides on a row's page; null: always shown. */
+	setRowHide(id: string, hide: Hide | null): boolean {
+		const prop = this.property(id);
+		if (prop === undefined || (prop.get(HIDE_KEY) ?? null) === hide) return false;
+		return this.write(() => put(prop, HIDE_KEY, hide ?? undefined));
+	}
+
+	private get sections(): Y.Map<unknown> {
+		return this.doc.getMap(SECTIONS);
+	}
+
+	/** A new section of a row's page named `name`, last. Its id; null past `SECTIONS_MAX`. */
+	addSection(name: string): string | null {
+		const entries = liveEntries(this.sections);
+		if (entries.length >= SECTIONS_MAX) return null;
+		return this.write(() => {
+			const key = keyAfter(entries, undefined, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+			const id = newId();
+			const made = new Y.Map<unknown>();
+			this.sections.set(id, made);
+			made.set('name', cut(name));
+			made.set('pos', key);
+			return id;
+		});
+	}
+
+	/** Rename section `id`. */
+	renameSection(id: string, name: string): boolean {
+		const entry = this.live(this.sections, id);
+		const next = cut(name);
+		if (entry === undefined || (entry.get('name') ?? '') === next) return false;
+		return this.write(() => put(entry, 'name', next));
+	}
+
+	/** Delete section `id`: marked, as a view is; its properties stand in the first group until an undo brings it back. */
+	deleteSection(id: string): boolean {
+		const entry = this.live(this.sections, id);
+		if (entry === undefined) return false;
+		return this.write(() => put(entry, 'deleted', true));
+	}
+
+	/** Turn a switch of a row's page on or off: one step of the database's undo, none of the title's. */
+	setRowSwitch(which: Switch, on: boolean): boolean {
+		const { key, stored } = SWITCHES[which];
+		const page = this.doc.getMap('page');
+		// the stored value is the one away from the default: `on` is the default for the names and the icons
+		const next = on === stored ? stored : undefined;
+		if (next === undefined ? !page.has(key) : page.get(key) === next) return false;
+		this.doc.transact(() => {
+			if (next === undefined) page.delete(key);
+			else page.set(key, next);
+		}, ROW_LAYOUT);
+		return true;
+	}
+
 	// ---- automations (D-069) ----
 
 	/** The root of the automations, an entry each, kept and deleted as views are. */
@@ -1191,13 +1287,13 @@ function copyMap(map: YEntry): YEntry {
 	return out;
 }
 
-/** The undo of a database's properties, views, automations (D-069) and default row template: this member's own changes
- * only (D-006), each its own step. The map `page` holds the page's look and lock too, which are the title's to take back: of it, only a
- * change of the default is taken. */
+/** The undo of a database's properties, views, automations (D-069), default row template and the layout of its rows'
+ * pages (D-070): this member's own changes only (D-006), each its own step. The map `page` holds the page's look and lock
+ * too, which are the title's to take back: of it, only a change of the default and of the layout's switches is taken. */
 export function databaseUndo(doc: Y.Doc): Y.UndoManager {
 	const page = doc.getMap('page');
-	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page, doc.getMap(AUTOMATIONS)], {
-		trackedOrigins: new Set<unknown>([LOCAL, ROW_TEMPLATE]),
+	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page, doc.getMap(AUTOMATIONS), doc.getMap(SECTIONS)], {
+		trackedOrigins: new Set<unknown>([LOCAL, ROW_TEMPLATE, ROW_LAYOUT]),
 		// an undo's own transaction is taken, so that it can be redone
 		captureTransaction: (tr) => tr.origin !== LOCAL || ![...tr.changed.keys()].some((type) => (type as unknown) === page),
 		captureTimeout: 0
