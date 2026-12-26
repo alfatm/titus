@@ -304,6 +304,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
 - frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.
 - backend/crates/seed/src/database.rs: the demo's databases have no sub-items; offidia's tasks could stand as a tree once the seed writes a relation to itself with the role of parent (D-064).
+- backend/crates/seed/src/database.rs: the demo's databases have no dependencies; offidia's plan could show its arrows once the seed writes a relation to itself with the role `blocked_by` (D-065).
 - frontend/src/lib/collab/RowHead.svelte:290: *+ Add sub-item* on a row's page makes an empty row: a page has no view, so neither a filter's values nor the view's default template are put in, as *+ New sub-item* in a view puts them.
 - frontend/src/lib/collab/RowHead.svelte:257: the picker's rule on a row's page (never its own parent nor what stands under it) is pinned by the node tests of `pickRule` alone, no browser test opens the picker there.
 - frontend/src/lib/database/ui/DatabaseView.svelte:468: *Parent items only* (counts, calculations, CSV, the panel's next and previous) and the nested lines' wiring are pinned by the node tests of `subLines` and the table's test alone; no test mounts the whole view.
@@ -315,3 +316,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseTimeline.svelte: the scale's labels are always drawn near the window only, never measured first to see whether the whole span would cost.
 - frontend/src/lib/database/timeline.ts (`fixedBy`): an end read from a worked-out end property keeps the bar still though a move of its start alone would not write it.
 - frontend/src/lib/database/ui/DatabaseTimeline.svelte: side-cell editing, *Open* on the title, the narrow phone layout, print and ‹ › have no browser test of their own (‹ ›'s arithmetic is tested in `timeline.test.ts`).
+- frontend/src/lib/collab/RowHead.svelte:380: the *Blocked by* line on a row's page is pinned by the node tests of `blockersOf` alone; no browser test opens a row's page with it.
+- frontend/src/lib/database/ui/CellValue.svelte:135: the blocked mark is tested in a table only; a board, a list, a gallery, a calendar and a timeline draw the same title cell with no test of their own.
+- frontend/src/lib/database/ui/DatabaseView.svelte:774: the rows that follow are tested moving after a bar dragged and a pasted cell; *Set a property*, Delete and a link made in a cell's picker go through the same write with no browser test of their own.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the dot that draws a link has no keyboard way; *Blocked by…* in the row's menu is the keyboard's, opening the relation's picker.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: an arrow to a row in a folded group or outside the rows shown is not drawn, so a link to a row the filter hides shows nowhere on the timeline.

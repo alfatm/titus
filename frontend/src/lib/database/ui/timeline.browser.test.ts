@@ -33,6 +33,9 @@ const KIND: Property = {
 const DUE: Property = { id: 'due', name: 'Due', type: 'date', options: [] };
 const CALC: Property = { id: 'calc', name: 'Calc', type: 'date', options: [], computed: true };
 const DB: Database = { titleName: 'Name', properties: [KIND, DUE, CALC], views: [] };
+/** The rows a row waits for. */
+const BLK: Property = { id: 'blk', name: 'Blocked by', type: 'relation', options: [], target: 'self', role: 'blocked_by' };
+const DB_DEPS: Database = { ...DB, properties: [...DB.properties, BLK] };
 
 function timelineView(over: Partial<View> = {}): View {
 	return {
@@ -69,6 +72,8 @@ interface Calls {
 	open: string[];
 	add: Array<{ group: string | null; day: string }>;
 	scale: Scale[];
+	link: Array<[string, string]>;
+	unlink: Array<[string, string]>;
 }
 
 const cleanups: Array<() => void> = [];
@@ -84,6 +89,8 @@ interface Options {
 	readonly?: boolean;
 	edit?: DatabaseEdit | null;
 	place?: Place;
+	/** Dependencies drawn over the relation `blk` of `DB_DEPS`, each link and unlink recorded. */
+	deps?: boolean;
 }
 
 const DEFAULT_ROWS = (): Row[] => [row('r', { due: { date: '2026-12-20', end: '2026-12-22' } }), row('t', { due: { date: '2026-12-09T15:00' } }), row('n')];
@@ -99,13 +106,14 @@ function makeTimeline(options: Options = {}) {
 	const view = (): View => state.get('view') as View;
 	const folded = new SvelteSet<string>();
 	const place: Place = options.place ?? {};
-	const calls: Calls = { set: [], open: [], add: [], scale: [] };
+	const calls: Calls = { set: [], open: [], add: [], scale: [], link: [], unlink: [] };
+	const database = options.deps === true ? DB_DEPS : DB;
 	const target = document.createElement('div');
 	target.style.cssText = 'width:1000px;padding:20px';
 	document.body.append(target);
 	const props = {
 		get database() {
-			return DB;
+			return database;
 		},
 		get view() {
 			return view();
@@ -114,7 +122,7 @@ function makeTimeline(options: Options = {}) {
 			return rows();
 		},
 		get groups() {
-			return view().group === undefined ? [] : groupRows(rows(), view(), DB, words);
+			return view().group === undefined ? [] : groupRows(rows(), view(), database, words);
 		},
 		get total() {
 			return rows().length;
@@ -154,7 +162,8 @@ function makeTimeline(options: Options = {}) {
 			calls.scale.push(next);
 			state.set('scale', next);
 		},
-		place
+		place,
+		deps: options.deps === true ? { field: BLK, link: (from: string, to: string) => void calls.link.push([from, to]), unlink: (from: string, to: string) => void calls.unlink.push([from, to]) } : null
 	};
 	let app = mount(DatabaseTimeline, { target, props });
 	const drop = (): void => {
@@ -439,5 +448,101 @@ describe('the timeline', () => {
 		expect(app().focusRow('r')).toBe(true);
 		key('ArrowRight', { altKey: true });
 		expect(calls.set).toEqual([]);
+	});
+});
+
+describe('dependencies on the timeline', () => {
+	/** `r` on 20–22 December; `w` waits for it from the 21st (late), `x` from the 24th; `n` has no date. */
+	const linked = (): Row[] => [
+		row('r', { due: { date: '2026-12-20', end: '2026-12-22' } }),
+		row('w', { due: { date: '2026-12-21', end: '2026-12-23' }, blk: { rows: ['r'] } }),
+		row('x', { due: { date: '2026-12-24' }, blk: { rows: ['r'] } }),
+		row('n')
+	];
+	const arrow = (root: HTMLElement, from: string, to: string): SVGGElement | null => root.querySelector(`[data-dep-arrows] [data-dep-from="${from}"][data-dep-to="${to}"]`);
+	/** Where an arrow starts and ends on the screen: its path starts at its first point and ends on a run across. */
+	function ends(root: HTMLElement, from: string, to: string): { x1: number; x2: number } {
+		const svg = (root.querySelector('[data-dep-arrows]') as SVGSVGElement).getBoundingClientRect();
+		const d = (arrow(root, from, to)?.querySelector('.dep-ln') as SVGPathElement).getAttribute('d') ?? '';
+		const nums = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+		return { x1: svg.left + nums[0], x2: svg.left + nums[nums.length - 1] };
+	}
+
+	// Mutation: an arrow drawn from the start of the bar waited for or to the end of the one waiting, a late follower not
+	// marked (or one in time marked), the arrow not saying what it links, or arrows drawn where dependencies are off.
+	it("draws an arrow from a bar's end to the start of what waits for it, red and said when late", () => {
+		const { root } = makeTimeline({ rows: linked(), deps: true });
+		const late = arrow(root, 'r', 'w');
+		expect(late?.hasAttribute('data-late')).toBe(true);
+		expect(arrow(root, 'r', 'x')?.hasAttribute('data-late')).toBe(false);
+		expect(late?.querySelector('title')?.textContent).toBe('R → W\nThis row starts before what it waits for ends\nPress to remove the dependency');
+		const { x1, x2 } = ends(root, 'r', 'x');
+		expect(Math.abs(x1 - bar(root, 'r').getBoundingClientRect().right)).toBeLessThan(1.5);
+		expect(Math.abs(x2 - bar(root, 'x').getBoundingClientRect().left)).toBeLessThan(1.5);
+		const off = makeTimeline({ rows: linked() });
+		expect(off.root.querySelector('[data-dep-arrows]')).toBeNull();
+		expect(off.root.querySelector('[data-dep-dot]')).toBeNull();
+	});
+
+	// Mutation: the arrow left where the bar was while it is dragged, or the follower moved with it before it is let go.
+	it('follows a bar while it is dragged, its followers staying put', () => {
+		const { root } = makeTimeline({ rows: linked(), deps: true });
+		const before = ends(root, 'r', 'x');
+		const xLeft = bar(root, 'x').getBoundingClientRect().left;
+		const [x, y] = middle(bar(root, 'r'));
+		pointer('pointerdown', x, y, bar(root, 'r'));
+		pointer('pointermove', x + 10, y);
+		pointer('pointermove', x + 2 * DAY, y);
+		flushSync();
+		expect(ends(root, 'r', 'x').x1 - before.x1).toBeCloseTo(2 * DAY, 0);
+		expect(bar(root, 'x').getBoundingClientRect().left).toBeCloseTo(xLeft, 0);
+		pointer('pointerup', x + 2 * DAY, y);
+		flushSync();
+	});
+
+	// Mutation: the dot linking the wrong way round, the line under it not marked, a drop on its own line linking it to
+	// itself, or Escape still linking.
+	it("links a row by the dot dragged onto its line, marks that line, and links nothing on Escape", () => {
+		const { root, calls } = makeTimeline({ rows: linked(), deps: true });
+		const dot = root.querySelector('[data-dep-dot="x"]') as HTMLElement;
+		const [x, y] = middle(dot);
+		// the frame is narrower than the timeline: let go over the part of the track it shows
+		const side = (root.querySelector('[data-database-timeline] .side') as HTMLElement).getBoundingClientRect().right;
+		const nx = (side + window.innerWidth) / 2;
+		const ny = middle(track(root, 'n'))[1];
+		pointer('pointerdown', x, y, dot);
+		pointer('pointermove', nx, ny);
+		flushSync();
+		expect(root.querySelector('[data-timeline-row][data-row="n"]')?.classList.contains('dep-on')).toBe(true);
+		expect(root.querySelector('[data-dep-new]')).not.toBeNull();
+		pointer('pointerup', nx, ny);
+		flushSync();
+		expect(calls.link).toEqual([['x', 'n']]);
+		expect(root.querySelector('[data-dep-new]')).toBeNull();
+		expect(root.querySelector('.dep-on')).toBeNull();
+
+		const again = root.querySelector('[data-dep-dot="x"]') as HTMLElement;
+		pointer('pointerdown', x, y, again);
+		pointer('pointermove', x - 5, y);
+		pointer('pointerup', x - 5, y);
+		pointer('pointerdown', x, y, again);
+		pointer('pointermove', nx, ny);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		pointer('pointerup', nx, ny);
+		flushSync();
+		expect(calls.link).toEqual([['x', 'n']]);
+		expect(root.querySelector('[data-dep-new]')).toBeNull();
+	});
+
+	// Mutation: a press on an arrow taking apart another link or none, or one in the trash taking it apart or offering the dot.
+	it('takes a link apart on a press on its arrow, and only reads in the trash', () => {
+		const { root, calls } = makeTimeline({ rows: linked(), deps: true });
+		arrow(root, 'r', 'x')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(calls.unlink).toEqual([['r', 'x']]);
+		const trash = makeTimeline({ rows: linked(), deps: true, readonly: true });
+		expect(arrow(trash.root, 'r', 'w')).not.toBeNull();
+		expect(trash.root.querySelector('[data-dep-dot]')).toBeNull();
+		arrow(trash.root, 'r', 'w')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(trash.calls.unlink).toEqual([]);
 	});
 });

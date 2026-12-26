@@ -3,6 +3,7 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
+import type { DepShift } from './dependencies';
 import type { Role, SubMode } from './sub-items';
 
 /** The types of a property: the first wave's, a relation to another database (D-055), files (D-059), a formula (D-057)
@@ -230,8 +231,14 @@ export interface Property {
 	of?: string;
 	rollup?: RollupCalc;
 	computed?: true;
-	/** What a relation to its own database says of a row (D-064): `parent`, the row it stands under. */
+	/** What a relation to its own database says of a row (D-064): `parent`, the row it stands under; `blocked_by`, the
+	 * rows it waits for (D-065). */
 	role?: Role;
+	// The plan's settings, beside the role `blocked_by` (D-065): how what waits moves (absent: `overlap`), whether
+	// weekends are skipped, and the date property it moves (absent: automatic).
+	shift?: Exclude<DepShift, 'overlap'>;
+	weekends?: true;
+	dates?: string;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -296,6 +303,8 @@ export interface View {
 	set?: string;
 	/** How the view shows sub-items (D-064): absent, nested; `parents`, rows without a parent alone; `flat`, every row. */
 	sub?: SubMode;
+	/** A timeline draws no arrows of dependencies (D-065). */
+	noDeps?: true;
 }
 
 /** A row as the server answers it, its values by property id. */
@@ -340,6 +349,8 @@ export interface Words {
 	related?(field: Field): RelatedShow;
 	/** Why the worked-out column `field` shows no values, in words; absent or undefined: it shows them. */
 	fault?(field: Field): string | undefined;
+	/** The titles of the rows `row` still waits for (D-065); absent or empty: it waits for nothing. */
+	blockers?(row: Row): readonly string[];
 	now: Date;
 	locale: string;
 	untitled: string;

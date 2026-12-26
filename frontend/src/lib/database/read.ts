@@ -9,7 +9,8 @@
 // one naming neither as the shape writes them is skipped, as a malformed entry is, so nothing writes into what it cannot
 // point at. A formula's or a rollup's result type is not known here (D-057, D-061): what a view sets on one is kept when
 // it fits any result type, and cleaned by the result's own once they are worked out (`withResults`). A relation's role
-// and a view's way of showing sub-items are read as stored (D-064); whether the role acts is `parentProperty`'s.
+// and a view's way of showing sub-items are read as stored (D-064); whether the role acts is `parentProperty`'s, or for
+// dependencies `blockedByProperty`'s, whose settings stand beside the role (D-065).
 
 import * as Y from 'yjs';
 
@@ -121,6 +122,7 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			if (mirror !== undefined) property.mirror = mirror;
 			const role = roleOf(map.get('role'));
 			if (role !== undefined) property.role = role;
+			if (role === 'blocked_by') readDepSettings(map, property);
 		}
 		out.push(property);
 		if (out.length >= PROPERTIES_MAX) break;
@@ -216,6 +218,17 @@ function roleOf(stored: unknown): Role | undefined {
 	return ROLES.find((role) => role === stored);
 }
 
+/** The plan's settings beside the role `blocked_by` (D-065), into `property`: a shift other than `gap` or `none` reads
+ * as `overlap` (none kept), weekends skipped only when `true`, a date property named by an id's shape; anything else
+ * reads as none. Whether `dates` names a date standing is `depDates`'s. */
+function readDepSettings(map: YEntry, property: Property): void {
+	const shift = map.get('shift');
+	if (shift === 'gap' || shift === 'none') property.shift = shift;
+	if (map.get('weekends') === true) property.weekends = true;
+	const dates = map.get('dates');
+	if (validId(dates)) property.dates = dates;
+}
+
 /** How a view shows sub-items: one of `SUB_MODES`; anything else reads as nested. */
 function subOf(stored: unknown): SubMode | undefined {
 	return SUB_MODES.find((mode) => mode === stored);
@@ -274,6 +287,7 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (typeof set === 'string') view.set = set;
 			const sub = subOf(map.get('sub'));
 			if (sub !== undefined) view.sub = sub;
+			if (map.get('noDeps') === true) view.noDeps = true;
 			return view;
 		});
 	const viewIds = new Set(viewsRoot.keys());

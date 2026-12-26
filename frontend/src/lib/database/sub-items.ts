@@ -2,14 +2,14 @@
 // a relation of the database to itself whose property carries the role `parent`; the children are read backwards from
 // that, as any other side is (D-055), so nothing has to be kept in step. These are the pure steps every view takes: the
 // property that says the parent, the tree of the rows, the lines a table or a list draws of it, what may be a parent,
-// and how many of a row's children are done. Another role (`blocked_by`, dependencies) would stand beside `parent` on a
-// relation of its own and read the same way.
+// and how many of a row's children are done. The other role, `blocked_by` (dependencies, D-065), stands beside `parent` on
+// a relation of its own and is read the same way (`dependencies.ts`).
 
 import type { Database, Field, Property, Row, StatusGroup, Value } from './types';
 
-/** The roles a relation to its own database may carry. */
-export type Role = 'parent';
-export const ROLES: readonly Role[] = ['parent'];
+/** The roles a relation to its own database may carry: `parent` (D-064), `blocked_by` (D-065). */
+export type Role = 'parent' | 'blocked_by';
+export const ROLES: readonly Role[] = ['parent', 'blocked_by'];
 
 /** How a view shows its sub-items: absent, nested; `parents`, only rows without a parent; `flat`, every row as if none
  * had one. */
@@ -28,9 +28,10 @@ export function childrenProperty(database: Database, parent: Property): Property
 	return database.properties.find((p) => p.type === 'relation' && p.mirror === parent.id && p.target === parent.target);
 }
 
-/** The relations of `database` (page `id`) that may be made the parent's: those holding a value and pointing at itself. */
+/** The relations of `database` (page `id`) that may be made the parent's: those holding a value and pointing at itself,
+ * but for one saying what a row waits for (D-065): a relation holds one role. */
 export function parentCandidates(database: Database, id: string): Property[] {
-	return database.properties.filter((p) => p.type === 'relation' && p.mirror === undefined && p.target === id);
+	return database.properties.filter((p) => p.type === 'relation' && p.mirror === undefined && p.target === id && p.role !== 'blocked_by');
 }
 
 /** The rows of a database as a tree: each row's parent, and each parent's children in the rows' order. */
@@ -229,10 +230,12 @@ export function progressOf(database: Database, children: string): Property | und
 	return database.properties.find((p) => p.type === 'rollup' && p.relation === children && p.rollup === 'percent_done');
 }
 
-/** What a picker of a relation keeps to (D-064): rows it never offers, and whether a value is one row at most. */
+/** What a picker of a relation keeps to (D-064): rows it never offers, and whether a value is one row at most; `cycle`,
+ * the rows never offered would close a loop of dependencies (D-065), not stand a row under itself. */
 export interface PickRule {
 	never: ReadonlySet<string>;
 	one: boolean;
+	cycle?: true;
 }
 
 /**

@@ -9,7 +9,8 @@ sidebar, a row's properties under its title on its own page, a view exported as 
 database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
 or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
 database's templates, and a rollup shows what a row's related rows come to. The third wave is being built, at the
-owner's word of 2026-12-26: a database shows as a timeline (D-063), and rows stand as a tree of sub-items (D-064).
+owner's word of 2026-12-26: a database shows as a timeline (D-063), rows stand as a tree of sub-items (D-064), and a row can wait for others,
+which move along when it moves (D-065).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -84,7 +85,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart, form, feed |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies, automations, a customised row layout |
+| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations, a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -179,6 +180,8 @@ Where the database's page differs from offidia, as a member meets it:
 | A sub-item whose parent the filter hides | its parents drawn dimmed above it, not counted, ticked or exported; offidia shows it at the top level, out of its place | a sub-item read without its parent loses what it is part of |
 | Open and folded sub-items | each member's own, kept in the browser per view, folded at first; offidia keeps them in the document for everyone | one member opening a branch should not open it under the team |
 | A parent's sub-items on a board's or a gallery's card | `↳ 2/5` with a bar of the share done; offidia shows the count alone | the share done is what a parent's card is read for |
+| Dependencies turned on | over a relation to itself that carries the role `blocked_by`, with how rows move kept on it, made or chosen in the view's settings (D-065); offidia keeps them as a database setting beside the properties | the role and its settings travel with the relation, as the sub-items' do |
+| Rows moved along | in the browser of the member who moved a row, in the same Ctrl+Z step, said by how many; never on undo, from a row's page or for a peer's edit; offidia moves them in its one document | the server knows no plan, and a member's act is undone whole |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -582,6 +585,7 @@ a table at the left.
 | Rows | grouped, folded, filtered, sorted and searched as a list's; nothing is ticked, nor dragged up or down |
 | Many rows | lines of one height, only those near the window drawn; the scale's labels only near the window too |
 | A locked database, one in the trash, a phone, print | as a calendar; on a phone the table at the left is the title alone, narrow |
+| Dependencies | arrows from a bar's end to what waits for it, a dot at a bar's end to link, a press on an arrow to unlink; *Show arrows* in the settings (D-065) |
 
 **Why:**
 - The scale is each member's own: one member zooming out to see the year would zoom the whole team's view under
@@ -615,7 +619,7 @@ the role of parent: its value names a row's parent, its other side lists the sub
 |---|---|
 | Turned on | *Sub-items* in the view's settings: a new pair, *Parent item* and *Sub-items*, hidden in every view; or over a relation to itself that stands; one step of Ctrl+Z |
 | Turned off | the properties kept, the role gone; or the pair deleted, as deleting a property is, with *Undo* |
-| The role | acts while the property stands, is a relation, holds its value and names its own database; two such: the first in order |
+| The role | acts while the property stands, is a relation, holds its value and names its own database; two such: the first in order; a relation that waits for rows (D-065) never takes it, and one relation never holds both roles |
 | A row's parent | the first row its value names that stands and is not itself; written, one row or none; in a loop the row with the least id has none |
 | Never a row's parent | the row itself and what stands under it: refused by the picker, a drop and a paste, on its other side too; a row chosen there as a sub-item moves, its old parent let go |
 | A parent trashed or moved out | its sub-items stand at the top level; their value is kept |
@@ -648,3 +652,43 @@ the role of parent: its value names a row's parent, its other side lists the sub
 - The tree of pages (D-052): rows are already pages under their database; nesting their pages would move them out of it.
 - offidia's setting kept beside the properties: a role on the relation travels with it through a copy and a CSV of the
   database, and one place says whether sub-items are on.
+
+## D-065. A row waits for others over a relation to itself that carries the role `blocked_by` (2026-12-26)
+
+**Problem:** a plan's steps wait for one another: the launch waits for the review, the review for the draft. A team
+wants to see what waits for what, which rows are blocked now, and the later steps to move when an earlier one slips,
+without moving each by hand. offidia keeps such dependencies, drawn as arrows on its timeline; Titus had relations to
+oneself (D-055) and the role of parent (D-064), but nothing read a relation as an order in time.
+
+**Decision:** dependencies are turned on in a view's settings, over a relation of the database to itself which then
+takes the role `blocked_by`: its value names the rows a row waits for, its other side the rows waiting for it. How rows
+move is kept on the same relation.
+
+| What | The contract |
+|---|---|
+| Turned on | *Dependencies* in the view's settings: a new pair, *Blocked by* and *Blocking*, hidden in every view; or over a relation to itself that stands and carries no role; one step of Ctrl+Z |
+| Turned off | the properties kept, the role and its settings gone; or the pair deleted, as deleting a property is, with *Undo* |
+| The role | as the parent's (D-064): the first of two in order acts; one relation never holds both roles |
+| Settings, on the relation | *When dates change*: move a row only when it would overlap (the default), keep the gap, or never; *Skip weekends*; *Dates that move*: a date property, or automatic |
+| Automatic dates | the date of the first timeline among the database's own views, with its end date; else the first date property; a worked-out date moves nothing |
+| A loop | never made: the pickers of both sides do not offer a row that would close one; a paste or the dot that would is refused in words; one that already stands harms nothing, every walk ends |
+| Blocked | a row not done that names a row standing and not done; done as D-064 says; with nothing that says done, no row is blocked. A mark beside the title in every layout, its tooltip naming the rows; on a row's page a *Blocked by* line with links |
+| When rows move | when this member, in a view, changes rows' days (a bar, a cell, a paste, *Set a property*, Delete) or links rows: in the same Ctrl+Z step, a message saying how many |
+| When they do not | on undo or redo; for a row made, copied or imported; from a row's own page; for a peer's edit |
+| How they move | as offidia's cascade: under *overlap* a row starting before what it waits for ends starts the day after; under *gap* it moves by as many days, never overlapping; in link order; rows the act wrote stay as written; a new link moves only the row newly linked and what waits for it; with *Skip weekends* a row never starts on a Saturday or Sunday and keeps its working days; times kept; rows the filter hides move too, a row in the trash does not |
+| Many rows | a chain of 500 rows is one step; a refusal is said as any act on many rows is (D-053) |
+| On a timeline | an arrow from a bar's end to the start of what waits for it, bent as offidia bends it; red, dashed and said when the follower starts before its predecessor ends; drawn to the window's edge when one end is outside; it follows a dragged bar, the followers moving once it is let go; drawn by the view's own days though another date moves. *Show arrows* in the settings, on by default |
+| Linked by hand | a dot at a bar's right end, on hover and focus, dragged onto another row's line, which is marked; Escape cancels. A press on an arrow unlinks, with *Undo*. From the keyboard, *Blocked by…* in a row's menu opens the relation's picker, in every layout |
+| A locked database | links and dates change; the role and its settings do not |
+
+**Why:**
+- The settings live on the relation, as the role does: they travel with it, and one place says whether dependencies
+  are on and how they behave. offidia keeps them beside the properties as a setting of the database.
+- The browser that acted moves the rows: the server knows nothing of a plan, and the act and what follows from it are
+  one step of that member's Ctrl+Z, said once.
+- The cost: a chain is one edit per row it moves, each its own write (D-052); a date changed on a row's own page moves
+  nothing, since a page has no view to read the plan from.
+
+**Rejected:**
+- The server moving the rows: two members' acts would race it, and it would write rows under nobody's hand, with no
+  undo of anyone's to take them back.

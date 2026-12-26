@@ -12,7 +12,10 @@
 	title and the days. Its middle dragged moves it, an edge stretches it, the days said on it as it goes, the view
 	scrolling by itself at the edges; Escape, or letting go where it was, writes nothing; a press opens the row. A date
 	nobody may write keeps its bar still, saying why. Long views draw only the lines near the window (`LinesWindow`), and
-	the labels near it sideways.
+	the labels near it sideways. With dependencies (D-065), arrows run from the end of a bar to the start of each
+	bar that waits for it, red and dashed when that one starts before the first ends, for the lines drawn; they follow a
+	bar while it is dragged. A dot at a bar's end, dragged onto another row's line, hands the owner a link; Escape cancels;
+	a press on an arrow hands it the link to take apart.
 
 	The keyboard: one Tab stop, ↑ ↓ Home End PageUp PageDown over the lines, ← → over a row's cells, the track last; Enter
 	on the track opens the row, on a side cell or F2 edits it through `CellEditor`, a checkbox ticks; Alt+← → moves the bar a
@@ -49,6 +52,7 @@
 		timelineKey
 	} from '../timeline';
 	import type { Grip, Place, Scale, Span } from '../timeline';
+	import { arrowPath, rowsOf } from '../dependencies';
 	import { TITLE, fieldOf, isComputed } from '../types';
 	import type { Database, Field, ReadWords, Row, Value, View } from '../types';
 	import { rowValue } from '../values';
@@ -107,6 +111,9 @@
 		/** The place looked at, kept by the owner for the view while the page stands; written here. */
 		place: Place;
 		ondeleted?(name: string): void;
+		/** Dependencies (D-065): the relation saying what a row waits for, and the owner's acts that link two rows (`to`
+		 * waits for `from`) and take a link apart; null or absent: no arrows are drawn. */
+		deps?: { field: Field; link(from: string, to: string): void; unlink(from: string, to: string): void } | null;
 	}
 
 	let {
@@ -133,7 +140,8 @@
 		scale,
 		onscale,
 		place,
-		ondeleted
+		ondeleted,
+		deps = null
 	}: Props = $props();
 
 	/** A line's height: every line one, so the window counts them without measuring. */
@@ -602,6 +610,114 @@
 	/** The day *+ New* in a track would make a row on, and where. */
 	let ghost = $state<{ key: string; day: string } | null>(null);
 
+	// ---- Dependencies (D-065) ------------------------------------------------------------------------------------------
+
+	/** The middle of a bar in its line, from the line's top: under its border, the bar 4 down and 24 high. */
+	const BAR_MID = 17;
+
+	/** The first line of each row, by row: what an arrow is drawn to. A row folded away, filtered out or in a folded
+	 * group has none, and no arrow. */
+	const rowLines = $derived.by(() => {
+		const out = new Map<string, number>();
+		lines.forEach((line, i) => {
+			if (line.kind === 'row' && !out.has(line.row.id)) out.set(line.row.id, i);
+		});
+		return out;
+	});
+
+	/** A row's days as drawn: as it would land while it is dragged, its followers staying until it is let go. */
+	const daysShown = (row: string): { start: string; end: string } | undefined => (preview !== null && preview.row === row ? preview : spans.get(row));
+
+	/** An arrow from the end of `from`'s bar to the start of `to`'s, which waits for it: red (`late`) when `to` starts
+	 * before `from` ends. */
+	interface Arrow {
+		key: string;
+		from: string;
+		to: string;
+		d: string;
+		head: string;
+		late: boolean;
+		title: string;
+	}
+
+	/** The arrows touching a line drawn; one whose other end stands outside the window runs to where that line is. Each
+	 * end kept within the track. */
+	const arrows = $derived.by((): Arrow[] => {
+		const link = deps;
+		if (link === null || field === undefined) return [];
+		const near = new Set<number>();
+		for (const item of items) if (item.kind === 'line') near.add(item.index);
+		const clamp = (x: number): number => Math.min(width, Math.max(0, x));
+		const out: Arrow[] = [];
+		for (const [to, at] of rowLines) {
+			const row = byId.get(to);
+			if (row === undefined) continue;
+			for (const from of rowsOf(row.values.get(link.field.id))) {
+				const was = rowLines.get(from);
+				if (from === to || was === undefined || (!near.has(at) && !near.has(was))) continue;
+				const a = daysShown(from);
+				const b = daysShown(to);
+				const pred = byId.get(from);
+				if (a === undefined || b === undefined || pred === undefined) continue;
+				const boxA = barBox(a, drawn.lo, ppd);
+				const x1 = clamp(boxA.left + boxA.width);
+				const x2 = clamp(barBox(b, drawn.lo, ppd).left);
+				const y1 = was * LINE + BAR_MID;
+				const y2 = at * LINE + BAR_MID;
+				const late = dayNumber(b.start) <= dayNumber(a.end);
+				const words = [m.db_dep_arrow({ from: nameOf(pred), to: nameOf(row) }), ...(late ? [m.db_dep_late()] : []), ...(readonly ? [] : [m.db_dep_press()])];
+				out.push({ key: `${from}>${to}`, from, to, d: arrowPath(x1, y1, x2, y2, LINE), head: `M${Math.round(x2 * 10) / 10},${y2}l-6,-4v8z`, late, title: words.join('\n') });
+			}
+		}
+		return out;
+	});
+
+	/** A link being drawn from a bar's dot: where it starts and the pointer is, over the tracks, and the row under it. */
+	let linking = $state<{ from: string; x1: number; y1: number; x2: number; y2: number; to: string | null } | null>(null);
+	let endLink: (() => void) | null = null;
+	onDestroy(() => endLink?.());
+
+	/** The dot at the end of `row`'s bar pressed: dragged onto another row's line, that row waits for this one once let
+	 * go; Escape, or letting go elsewhere, links nothing. */
+	function dotDown(event: PointerEvent, row: string, line: number, x: number): void {
+		const link = deps;
+		if (event.button !== 0 || link === null || readonly || body === undefined) return;
+		event.preventDefault();
+		event.stopPropagation();
+		endLink?.();
+		const y = line * LINE + BAR_MID;
+		linking = { from: row, x1: x, y1: y, x2: x, y2: y, to: null };
+		const move = (ev: PointerEvent): void => {
+			const box = body?.getBoundingClientRect();
+			const under = document.elementFromPoint(ev.clientX, ev.clientY);
+			const over = under instanceof Element ? under.closest<HTMLElement>('[data-timeline-row]') : null;
+			const to = over !== null && body?.contains(over) === true && over.dataset.row !== row ? (over.dataset.row ?? null) : null;
+			if (linking !== null && box !== undefined) linking = { ...linking, x2: ev.clientX - box.left - sideW, y2: ev.clientY - box.top, to };
+		};
+		const finish = (): void => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('keydown', key, true);
+			endLink = null;
+			linking = null;
+		};
+		const up = (): void => {
+			const to = linking?.to ?? null;
+			finish();
+			if (to !== null) link.link(row, to);
+		};
+		const key = (ev: KeyboardEvent): void => {
+			if (ev.key !== 'Escape') return;
+			ev.preventDefault();
+			ev.stopPropagation();
+			finish();
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('keydown', key, true);
+		endLink = finish;
+	}
+
 	// ---- The keyboard ------------------------------------------------------------------------------------------------
 
 	function cellEl(key: string, col: number): HTMLElement | null {
@@ -849,7 +965,7 @@
 									{@const row = line.row}
 									{@const span = spans.get(row.id)}
 									{@const faults = faultsOf(unstored, database, row.id)}
-									<div class="tr" role="row" aria-rowindex={item.index + 1} data-timeline-row data-row={row.id}>
+									<div class="tr" class:dep-on={linking?.to === row.id} role="row" aria-rowindex={item.index + 1} data-timeline-row data-row={row.id}>
 										{#if sideOn}
 											<div class="side" role="none">
 												<!-- svelte-ignore a11y_click_events_have_key_events: the grid hears the keys of every cell, Enter editing it -->
@@ -936,6 +1052,17 @@
 														<span class="tip" data-drag-days>{daysWords(preview.start, preview.end)}</span>
 													{/if}
 												</div>
+												{#if deps !== null && !readonly}
+													<!-- svelte-ignore a11y_no_static_element_interactions: a pointer's way to link; *Blocked by…* in the row's menu is the keyboard's -->
+													<i
+														class="dot"
+														aria-hidden="true"
+														style:left={`${box.left + box.width + 3}px`}
+														title={m.db_dep_dot()}
+														data-dep-dot={row.id}
+														onpointerdown={(event) => dotDown(event, row.id, item.index, box.left + box.width)}
+													></i>
+												{/if}
 											{/if}
 										</div>
 									</div>
@@ -982,6 +1109,25 @@
 							</div>
 						{/if}
 					{/each}
+					{#if deps !== null && (arrows.length > 0 || linking !== null)}
+						<!-- the arrows of dependencies over the tracks: a press on one takes it apart; the row's menu picks them from the keyboard -->
+						<svg class="deps" aria-hidden="true" style:left={`${sideW}px`} style:width={`${width}px`} style:height={`${lines.length * LINE}px`} data-dep-arrows>
+							{#each arrows as a (a.key)}
+								<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: *Blocked by…* in the row's menu is the keyboard's way -->
+								<g class="dep" class:late={a.late} class:cut={!readonly} data-dep-from={a.from} data-dep-to={a.to} data-late={a.late ? '' : undefined} onclick={() => {
+									if (!readonly) deps?.unlink(a.from, a.to);
+								}}>
+									<title>{a.title}</title>
+									<path class="dep-hit" d={a.d} />
+									<path class="dep-ln" d={a.d} />
+									<path class="dep-hd" d={a.head} />
+								</g>
+							{/each}
+							{#if linking !== null}
+								<path class="dep-new" d={`M${linking.x1},${linking.y1}L${linking.x2},${linking.y2}`} data-dep-new />
+							{/if}
+						</svg>
+					{/if}
 				</div>
 			</div>
 		</div>
@@ -1514,6 +1660,90 @@
 		cursor: pointer;
 	}
 
+	/* The arrows of dependencies (offidia's .tl-dep): over the tracks, under the table at the left; a late one is red and
+	   dashed, so it is not told by its colour alone. */
+	.deps {
+		position: absolute;
+		top: 0;
+		pointer-events: none;
+		z-index: 2;
+		overflow: visible;
+	}
+
+	.dep path {
+		fill: none;
+		stroke: var(--muted);
+		stroke-width: 1.5;
+	}
+
+	.dep .dep-hd {
+		fill: var(--muted);
+		stroke: none;
+	}
+
+	.dep .dep-hit {
+		stroke: transparent;
+		stroke-width: 11;
+	}
+
+	.dep.cut .dep-hit {
+		pointer-events: stroke;
+		cursor: pointer;
+	}
+
+	.dep:hover .dep-ln {
+		stroke-width: 2.5;
+	}
+
+	.dep.late .dep-ln {
+		stroke: var(--danger);
+		stroke-dasharray: 5 3;
+	}
+
+	.dep.late .dep-hd {
+		fill: var(--danger);
+	}
+
+	.deps .dep-new {
+		fill: none;
+		stroke: var(--accent);
+		stroke-width: 2;
+		stroke-dasharray: 4 3;
+	}
+
+	/* The dot at a bar's end that draws a link, shown on hover and on the track's focus. */
+	.dot {
+		position: absolute;
+		top: 12px;
+		width: 10px;
+		height: 10px;
+		border-radius: 50%;
+		background: var(--bg);
+		box-shadow: inset 0 0 0 2px var(--muted);
+		cursor: crosshair;
+		opacity: 0;
+		z-index: 2;
+		touch-action: none;
+	}
+
+	.tr:hover .dot,
+	.track:focus .dot,
+	.dot:hover {
+		opacity: 1;
+	}
+
+	.dot:hover {
+		box-shadow: inset 0 0 0 3px var(--accent);
+	}
+
+	.tr.dep-on .track {
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
+	}
+
+	.tr.dep-on .bar {
+		box-shadow: 0 0 0 2px var(--accent);
+	}
+
 	.sr {
 		position: absolute;
 		width: 1px;
@@ -1528,6 +1758,7 @@
 		.open,
 		.new,
 		.rz,
+		.dot,
 		.ln.head :global(.ghc .tg) {
 			display: none !important;
 		}
