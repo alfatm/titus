@@ -591,17 +591,15 @@
 		openRow(row, last !== null && last.newTab && Date.now() - last.at < 1000 ? 'tab' : 'panel');
 	}
 
-	/** A plain press on a related row's link opens it as a row of its own database opens, beside the page; with Ctrl,
-	 * Shift or a middle press the link is the browser's (a new tab or window). */
+	/** A plain press on a related row's link opens it as a row of this view opens: beside the page shown, whichever
+	 * database holds it; with Ctrl, Shift or a middle press the link is the browser's (a new tab or window). */
 	function onRelatedPress(event: MouseEvent): void {
 		if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 		const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-related-row]') : null;
 		const row = link?.dataset.relatedRow;
-		const target = link?.dataset.relatedDb;
-		if (row === undefined || target === undefined) return;
+		if (row === undefined) return;
 		event.preventDefault();
-		if (readonly) void goto(`/p/${encodeURIComponent(row)}`);
-		else void openInPanel(target, row);
+		openRow(row, 'panel');
 	}
 
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */

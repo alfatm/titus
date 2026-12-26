@@ -39,6 +39,7 @@ const openInPanel = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('#lib/shell/row-panel.svelte', async (importOriginal) => ({ ...(await importOriginal<typeof import('#lib/shell/row-panel.svelte')>()), openInPanel }));
 
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const HOST = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const MEMBER = 'u-1';
 const [r1, r2, r3] = ['1', '2', '3'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
 
@@ -100,7 +101,7 @@ const frame = ((anchor: unknown, props: { client: QueryClient; viewProps: Record
 
 const open: Array<{ app: ReturnType<typeof mount>; container: HTMLElement; rows: PageRows; related: RelatedDatabases }> = [];
 
-function mountView(doc: Y.Doc, calls: RowsCalls) {
+function mountView(doc: Y.Doc, calls: RowsCalls, host?: string) {
 	vi.spyOn(api.membersservice.list, 'queryOptions').mockImplementation(() => ({
 		queryKey: api.membersservice.list.queryKey(),
 		queryFn: async () => [{ id: MEMBER, name: 'U' }]
@@ -125,7 +126,7 @@ function mountView(doc: Y.Doc, calls: RowsCalls) {
 	document.body.append(container);
 	const app = mount(frame, {
 		target: container,
-		props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, related, today: new Date(2026, 11, 25, 12) } }
+		props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, related, host, today: new Date(2026, 11, 25, 12) } }
 	});
 	const one = { app, container, rows, related };
 	open.push(one);
@@ -188,7 +189,19 @@ describe('a relation in a view', () => {
 		await expect.poll(() => links().map(text)).toEqual(['Beta', 'Gamma', 'Delta']);
 		expect(links()[0].getAttribute('href')).toBe(`/p/${r2}`);
 		links()[0].click();
-		expect(openInPanel).toHaveBeenCalledWith(ID, r2);
+		expect(openInPanel).toHaveBeenCalledWith(ID, r2, { title: false });
+	});
+
+	it('opens a related row beside the page that holds the database', async () => {
+		// Mutation: the row opened beside its own database, which leaves the page being read.
+		const doc = new Y.Doc();
+		const rel = new DatabaseEdit(doc).addRelation({ target: ID, name: 'Parent' }) as string;
+		const { calls } = fakeCalls([stored(r1, 'Alpha', { [rel]: { rows: [r2] } }), stored(r2, 'Beta')]);
+		const v = mountView(doc, calls, HOST);
+		const link = (): HTMLAnchorElement | null => cellOf(v.container, r1, rel)?.querySelector<HTMLAnchorElement>('a[data-related-row]') ?? null;
+		await expect.poll(() => text(link())).toBe('Beta');
+		link()?.click();
+		expect(openInPanel).toHaveBeenCalledWith(HOST, r2, { title: false });
 	});
 
 	it('makes a relation and its other side, named after the database and after this one', async () => {

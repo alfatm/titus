@@ -108,7 +108,7 @@
 		{:else if related.length > 0}
 			<span class="pills rel">
 				{#each related as one (one.id)}
-					<a class="rel-row" href={`/p/${encodeURIComponent(one.id)}`} data-related-row={one.id} data-related-db={field.target}
+					<a class="rel-row" href={`/p/${encodeURIComponent(one.id)}`} data-related-row={one.id}
 						>{#if one.icon !== null}<span class="ic"><IconMark value={one.icon} /></span>{/if}{#if one.title === ''}<span class="faint"
 								>{words.untitled}</span
 							>{:else}{one.title}{/if}</a
