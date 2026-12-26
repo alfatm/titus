@@ -2816,6 +2816,75 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/database-block.browser.test.ts › locked by another member while a cell holds what is no number, it stays open until it is given up: draw the lock without settling the open editor.
 - frontend/src/lib/editor/model/html.svelte.test.ts › links a database shown in the page to its page under its title, for now: a database block exported as an empty paragraph, or its title unescaped.
 - frontend/src/lib/editor/model/markdown.svelte.test.ts › a database shown in the page is written as a link to its page, for now: a database block written as an empty line.
+- frontend/src/lib/database/formula/parse.test.ts › binds ^ to the right and above unary minus: unary minus binding tighter than `^`, or `^` left-binding.
+- frontend/src/lib/database/formula/parse.test.ts › orders the levels as offidia does, each binding to the left: one level of the ladder swapped with its neighbour, or left-binding lost.
+- frontend/src/lib/database/formula/parse.test.ts › reads a condition right-binding, below every operator: the condition left-binding, or its test taking less than an `or`.
+- frontend/src/lib/database/formula/parse.test.ts › reads x.f(y) as f(x, y), and x.f as f(x): `x.f(y)` not read as `f(x, y)`, or a call without parentheses after a dot refused.
+- frontend/src/lib/database/formula/parse.test.ts › keeps what is quoted whole: one quote not opening a text, a text cut at an escaped quote, an escape kept as written, `TRUE` read as a name.
+- frontend/src/lib/database/formula/parse.test.ts › reads prop("…") and a bare name as references, a function in any case as a call: `prop("…")` read as a call, or a bare name as a call of nothing.
+- frontend/src/lib/database/formula/parse.test.ts › says what is wrong and where: any fault's code or span changed.
+- frontend/src/lib/database/formula/parse.test.ts › takes 5 000 characters and no more, counting characters: the length counted in UTF-16 units, or not checked.
+- frontend/src/lib/database/formula/parse.test.ts › refuses past 100 deep, nested, chained or unary, with no stack overflow: nesting not counted, so a deep text overflows the stack instead of faulting.
+- frontend/src/lib/database/formula/parse.test.ts › never throws, whatever it is given: a path of the reader that throws (an index past the tokens, a regex on a lone surrogate) on some text.
+- frontend/src/lib/database/formula/check.test.ts › takes numbers alone, and names toNumber for a text: arithmetic taking a text as offidia does, or the fault not naming toNumber.
+- frontend/src/lib/database/formula/check.test.ts › joins texts with + when a text or a list is on either side: `+` with a text adding numbers, or a list on one side refused.
+- frontend/src/lib/database/formula/check.test.ts › refuses a date in arithmetic, naming dateAdd, dateSubtract or dateBetween: a date plus a number taken, or the fault naming another function.
+- frontend/src/lib/database/formula/check.test.ts › compares two of one type, or one beside the empty value: a comparison of two types taken, or one with an empty side refused.
+- frontend/src/lib/database/formula/check.test.ts › takes a check in and, or, not and if; a number or a text there is a fault: a number or a text read as a check, as offidia's truthiness does.
+- frontend/src/lib/database/formula/check.test.ts › joins the empty value with any type: the empty text typed as a text, so the doubled price becomes a text.
+- frontend/src/lib/database/formula/check.test.ts › makes a text of two branches of different types: two branches of different types taking the first's type.
+- frontend/src/lib/database/formula/check.test.ts › checks each argument against the table: an argument's type not checked, or the hint missing.
+- frontend/src/lib/database/formula/check.test.ts › counts the arguments: the arity of a function not checked, or a repeated argument counted as needed twice.
+- frontend/src/lib/database/formula/check.test.ts › knows no test, timestamp, fromTimestamp or id, and no name it does not list: a function the language leaves out (a regular expression, a timestamp, a row's id) answered.
+- frontend/src/lib/database/formula/check.test.ts › takes a unit only as a literal word it knows, singular or plural: a unit worked out from a value, or another word taken.
+- frontend/src/lib/database/formula/check.test.ts › gives each function of the table a name, a description and its arity: a function of the table whose arity reads wrong for the help.
+- frontend/src/lib/database/formula/check.test.ts › names a property by its id, a bare name only as a function: a property not standing typed as text, or a stored name read as a property.
+- frontend/src/lib/database/formula/run.test.ts › works -2^2 as -(2^2) and 2^3^2 as 2^(3^2): unary minus applied before `^`, or `^` worked out left to right.
+- frontend/src/lib/database/formula/run.test.ts › keeps 15 digits and makes what is no finite number empty: the result kept with its float noise, or a non-finite number kept.
+- frontend/src/lib/database/formula/run.test.ts › counts an empty number as 0 in arithmetic: an empty number left empty in arithmetic, or empties summed as texts.
+- frontend/src/lib/database/formula/run.test.ts › answers empty through a branch, and the number otherwise: the empty branch made a 0 or a text.
+- frontend/src/lib/database/formula/run.test.ts › makes a comparison with an empty side false, two empties equal, an empty and 0 not: an empty side compared as 0, so what has no date is before today.
+- frontend/src/lib/database/formula/run.test.ts › calls only the empty value empty: `empty` true for 0 or false, as offidia has it.
+- frontend/src/lib/database/formula/run.test.ts › reads an empty check as false: an empty check read as true.
+- frontend/src/lib/database/formula/run.test.ts › makes two branches of different types one text, as format writes it: a branch of another type left as it is, so `length` counts digits of nothing or `+` adds.
+- frontend/src/lib/database/formula/run.test.ts › joins with + as format writes each side: `+` with a text adding, or a date or list not written as format writes it.
+- frontend/src/lib/database/formula/run.test.ts › counts characters, not UTF-16 units: lengths and slices counted in UTF-16 units.
+- frontend/src/lib/database/formula/run.test.ts › orders texts as the language does: texts ordered by code units instead of the reader's language.
+- frontend/src/lib/database/formula/run.test.ts › cuts a text at its limit as it is made, so a chain does not grow: a text made past its limit, or cut only after it was made whole.
+- frontend/src/lib/database/formula/run.test.ts › replaces and finds plain text, no pattern: a pattern read as a regular expression.
+- frontend/src/lib/database/formula/run.test.ts › works the other text functions: one of the text functions answering offidia's value or the wrong case.
+- frontend/src/lib/database/formula/run.test.ts › works first, last, at, unique, slice and concat: an item taken from the wrong end, or duplicates kept.
+- frontend/src/lib/database/formula/run.test.ts › cuts a list at 1 000 items: a list made past its limit.
+- frontend/src/lib/database/formula/run.test.ts › leaves empty numbers out of min, max, mean and median: an empty argument counted as 0 in min, mean or median.
+- frontend/src/lib/database/formula/run.test.ts › works the other number functions: one of the number functions answering another's value.
+- frontend/src/lib/database/formula/run.test.ts › works if, ifs, and, or: ifs taking the first value instead of the first true condition's, or no last value.
+- frontend/src/lib/database/formula/run.test.ts › lands a month added to the 31st on the last day, a leap day included: a month added past the month's last day spilling into the next.
+- frontend/src/lib/database/formula/run.test.ts › moves wall clocks, untouched by a summer time: date arithmetic through the local zone, so the hour a summer time takes is skipped or doubled.
+- frontend/src/lib/database/formula/run.test.ts › counts dateBetween either way round, its sign telling which is later: the count rounded instead of cut, or its sign lost when the first date is the earlier.
+- frontend/src/lib/database/formula/run.test.ts › makes a date outside the years a date may have empty: a year outside what a date may have kept.
+- frontend/src/lib/database/formula/run.test.ts › reads the parts of a date, day 1 on Monday to 7 on Sunday: `day` counted from Sunday at 0, as offidia does.
+- frontend/src/lib/database/formula/run.test.ts › takes now and today from the reader: now() or today() read from the machine's clock instead of the reader's words.
+- frontend/src/lib/database/formula/run.test.ts › works ranges, parseDate and formatDate: a range's end dropped by the date functions, or the pattern's tokens read wrong.
+- frontend/src/lib/database/formula/names.test.ts › stores every property by id, the rest of the text as typed: a name kept in the stored text, or the text around a reference touched.
+- frontend/src/lib/database/formula/names.test.ts › refuses a name no live property bears: a name no property bears stored as it is, or the fault's span wrong.
+- frontend/src/lib/database/formula/names.test.ts › refuses a name two properties bear: the first of two properties of one name taken.
+- frontend/src/lib/database/formula/names.test.ts › reads a bare function name as the function, and prop("…") of it as the property: a bare name that is a function's read as the property, or `prop("…")` of it read as the function.
+- frontend/src/lib/database/formula/names.test.ts › shows the name a property bears now, the stored text unchanged by a rename: a stored id shown by a name it no longer has, so a rename changes the formula.
+- frontend/src/lib/database/formula/names.test.ts › shows by its id a property whose name another bears, or that is gone, or whose name starts with #: two properties of one name shown by that name, so the formula reads back as the other.
+- frontend/src/lib/database/formula/names.test.ts › quotes and escapes a name so that it reads back: a quote or a backslash in a name left unescaped, so it does not read back.
+- frontend/src/lib/database/formula/names.test.ts › answers a text that does not read as it is: text that does not read rewritten.
+- frontend/src/lib/database/formula/names.test.ts › reads back what toTyped shows as what was stored: any reference written back in a form that `toStored` reads otherwise.
+- frontend/src/lib/database/formula/columns.test.ts › puts each result as a value of its column: a result stored in another shape, false stored, or a list not joined.
+- frontend/src/lib/database/formula/columns.test.ts › answers the very rows where nothing changes, and owns its id in every row: new rows made where nothing changed, or a stale value under a formula's id kept.
+- frontend/src/lib/database/formula/columns.test.ts › reads title, text, url, e-mail, phone, select and status as texts: a property typed other than the list says, so a text function takes a list or the reverse.
+- frontend/src/lib/database/formula/columns.test.ts › reads a number as a number, a checkbox as a check, a date as a date: a number, a checkbox or a date read as a text.
+- frontend/src/lib/database/formula/columns.test.ts › reads multi-select, people, relation, created by and edited by as lists of names: a multi-select, people, a relation or a creator read as one text.
+- frontend/src/lib/database/formula/columns.test.ts › reads created and edited moments as dates with their time in the reader zone: a created or edited moment read in UTC instead of the reader's zone, or as a text.
+- frontend/src/lib/database/formula/columns.test.ts › leaves out options that do not stand: an option's deleted or nameless value read as an empty name in the list.
+- frontend/src/lib/database/formula/columns.test.ts › works a chain out in the order its formulas lean on one another: formulas worked out in the order given, so one leaning on a later one reads it empty.
+- frontend/src/lib/database/formula/columns.test.ts › gives a formula its own type when another reads it: a formula's type taken from its column, so a list formula reads as one text.
+- frontend/src/lib/database/formula/columns.test.ts › marks every formula on a ring, and those leaning on it, as a cycle: only the formula that closes a ring marked, or those leaning on it left to run.
+- frontend/src/lib/database/formula/columns.test.ts › marks a formula leaning on a broken one as broken, naming it: a formula leaning on a broken one run on its emptiness, or naming the wrong one.
 - frontend/src/lib/database/create.test.ts › a table writes no view and starts with three empty rows: a table view written, a property added, or the rows dropped.
 - frontend/src/lib/database/create.test.ts › a list writes its one list view and starts with three empty rows: no view written for a list, or its rows dropped.
 - frontend/src/lib/database/create.test.ts › a board has a Status of three groups to group by, its view grouped by it, and no row: the status left out, its options out of order or without colours, the view's `group` dropped, or rows made.
