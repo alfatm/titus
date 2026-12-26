@@ -61,6 +61,7 @@ function row(id: string, values: Record<string, Value> = {}, title = id.toUpperC
 		createdAt: '2026-12-01T10:00:00Z',
 		editedBy: '',
 		editedAt: '2026-12-01T10:00:00Z',
+		number: null,
 		values: new Map(Object.entries(values))
 	};
 }

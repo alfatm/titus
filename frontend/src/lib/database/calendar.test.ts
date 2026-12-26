@@ -39,6 +39,7 @@ function row(id: string, value?: Value): Row {
 		createdAt: '',
 		editedBy: '',
 		editedAt: '',
+		number: null,
 		values: new Map(value === undefined ? [] : [['due', value]])
 	};
 }

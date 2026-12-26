@@ -11,6 +11,7 @@ import {
 	CircleChevronDown,
 	CircleDotDashed,
 	Clock,
+	FingerprintPattern,
 	ClockArrowUp,
 	Hash,
 	Link,
@@ -48,6 +49,7 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	created_by: m.db_type_created_by,
 	edited_at: m.db_type_edited_at,
 	edited_by: m.db_type_edited_by,
+	row_number: m.db_type_row_number,
 	relation: m.db_type_relation
 };
 
@@ -69,6 +71,7 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	created_by: User,
 	edited_at: ClockArrowUp,
 	edited_by: UserPen,
+	row_number: FingerprintPattern,
 	relation: ArrowUpRight
 };
 

@@ -279,3 +279,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/formula/functions.ts:53 `does` is English: the help is to say each function in the reader's language from messages, and every `FormulaFault` code needs its sentence.
 - frontend/src/lib/database/formula/functions.ts:416 `now()` and `today()` are read when `withFormulas` runs: nothing works a formula out again as the clock moves on, so `today()` stays yesterday's in a tab left open overnight.
 - frontend/src/lib/database/formula/functions.ts:457 `parseDate` reads a text as a date is typed, words included, so `parseDate("tomorrow")` moves with the reader's day and language.
+- frontend/src/lib/export/archive.svelte.ts:494 `rowOfPage`: a row exported without its database shows no *ID*: the number comes from the database's rows, read only when the database is in the export.
+- frontend/src/lib/database/ui/filter-edit.ts:143 `retarget`: a condition moved from a text to an *ID* reads its value with `typedNumber`, so `TASK-12` typed there is dropped instead of read as 12.
+- frontend/src/lib/database/ui/PrefixField.svelte:36 `maxlength` counts UTF-16 units, so a prefix of 20 characters outside the basic plane cannot be typed whole; `cleanPrefix` and the server count characters.

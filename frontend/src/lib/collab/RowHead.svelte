@@ -122,6 +122,15 @@
 	const related = rowDb.related;
 	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
+	/** The row's number (D-058): its page does not carry it, so the server is asked for it, and only while a property
+	 * shows it. None is shown until it answers. */
+	const numbered = $derived(rowDb.database.properties.some((p) => p.type === 'row_number'));
+	const numberQuery = createQuery(() => ({
+		...api.databasesservice.rows.queryOptions({ database_id: rowDb.id, ids: [live.id] }),
+		enabled: numbered
+	}));
+	const number = $derived(numberQuery.data?.[0]?.number ?? null);
+
 	/** The row as its document holds it; `row` is as every reader sees it (D-055). */
 	const held = $derived<Row>({
 		id: live.id,
@@ -132,6 +141,7 @@
 		createdAt: page?.created_at ?? '',
 		editedBy: page?.edited_by.id ?? '',
 		editedAt: page?.edited_at ?? '',
+		number,
 		values
 	});
 	const row = $derived(withRelated([held], rowDb.id, rowDb.database, (target) => related.source(target), (target, id) => related.row(target, id)).rows[0] ?? held);

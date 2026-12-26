@@ -16,7 +16,7 @@ import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
 import { GROUPED_TYPES } from './group';
-import { validPageId } from './values';
+import { readPrefix, validPageId } from './values';
 import {
 	NAME_MAX,
 	NUMBER_FORMATS,
@@ -87,6 +87,8 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 		};
 		const format = map.get('format');
 		if (t === 'number' && NUMBER_FORMATS.includes(format as NumberFormat)) property.format = format as NumberFormat;
+		const prefix = t === 'row_number' ? readPrefix(map.get('prefix')) : undefined;
+		if (prefix !== undefined) property.prefix = prefix;
 		if (t === 'relation') {
 			const target = map.get('target');
 			const mirror = map.get('mirror');

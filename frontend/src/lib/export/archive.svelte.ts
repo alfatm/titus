@@ -489,8 +489,9 @@ function treePage(page: Page): TreePage {
 }
 
 /** A row's page read for the export as a database's table reads a row: its title as read, its values from its own
- * document, who made and edited it and when from the server's answer `page`. */
-function rowOfPage(read: ReadPage, page: Page | undefined): Row {
+ * document, who made and edited it and when from the server's answer `page`, its `number` from its database's rows
+ * when those are read for the export (D-058). */
+function rowOfPage(read: ReadPage, page: Page | undefined, number: number | null): Row {
 	const icon = page?.icon ?? '';
 	return {
 		id: read.id,
@@ -501,6 +502,7 @@ function rowOfPage(read: ReadPage, page: Page | undefined): Row {
 		createdAt: page?.created_at ?? '',
 		editedBy: page?.edited_by.id ?? '',
 		editedAt: page?.edited_at ?? '',
+		number,
 		values: read.values ?? new Map()
 	};
 }
@@ -692,7 +694,8 @@ export async function runExport(
 		const parent = databaseOf(page.id);
 		const database = parent === null ? undefined : schemaOf.get(parent);
 		if (database === undefined) return '';
-		const row = rowOfPage(page, byId.get(page.id));
+		const number = rowsOf.get(parent ?? '')?.find((one) => one.id === page.id)?.number ?? null;
+		const row = rowOfPage(page, byId.get(page.id), number);
 		return md ? rowMarkdown(database, row, words) : rowHtml(database, row, words, links);
 	};
 	/** A page's HTML beside its blocks: a database's icon above its title, then its lead. */

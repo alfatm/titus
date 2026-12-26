@@ -24,6 +24,7 @@ export function rowOf(wire: DatabaseRow): Row {
 		createdAt: wire.created_at,
 		editedBy: wire.edited_by,
 		editedAt: wire.edited_at,
+		number: wire.number,
 		values
 	};
 }

@@ -11,6 +11,7 @@ import {
 	COMPUTED_TYPES,
 	OPTION_TYPES,
 	PEOPLE_MAX,
+	PREFIX_MAX,
 	ROWS_MAX,
 	TEXT_MAX,
 	VALUE_OPTIONS_MAX,
@@ -235,9 +236,35 @@ export function rowValue(field: Field, row: Row): Value | undefined {
 		case 'created_at':
 		case 'edited_at':
 			return undefined;
+		case 'row_number':
+			return row.number === null ? undefined : { number: row.number };
 		default:
 			return valueFor(field, row.values.get(field.id));
 	}
+}
+
+/** A row's number as its property shows it (D-058): after the prefix and a hyphen (`TASK-12`), or alone (`12`). */
+export function rowNumberLabel(field: Pick<Field, 'prefix'>, n: number): string {
+	return field.prefix === undefined || field.prefix === '' ? String(n) : `${field.prefix}-${n}`;
+}
+
+/** A row number's prefix as typed (D-058): its ends' blanks and its control characters left out, cut to `PREFIX_MAX`
+ * characters, then its ends' blanks again; empty for none. */
+export function cleanPrefix(text: string): string {
+	const plain = text.replace(/\p{Cc}/gu, '').trim();
+	return [...plain].slice(0, PREFIX_MAX).join('').trim();
+}
+
+/** A stored prefix as the shape allows it: one `cleanPrefix` leaves as it is and not empty; undefined for anything else. */
+export function readPrefix(raw: unknown): string | undefined {
+	return typeof raw === 'string' && raw !== '' && cleanPrefix(raw) === raw ? raw : undefined;
+}
+
+/** A row's number as typed (`12`, `TASK-12`, `#12`): the digits at its end after any prefix and a hyphen, whatever
+ * the prefix, so a filter outlives a prefix renamed; undefined for anything else. */
+export function typedRowNumber(text: string): number | undefined {
+	const found = /^(?:#|.*-)?\s*(\d{1,15})$/.exec(text.trim());
+	return found === null ? undefined : Number(found[1]);
 }
 
 /** The moment `field` holds for `row` (created or edited), as the server sent it; undefined for other fields. */
@@ -289,6 +316,7 @@ export function shown(property: Field, row: Row, words: Words): string {
 	const v = rowValue(property, row);
 	if (v === undefined) return '';
 	if ('text' in v) return v.text;
+	if (property.type === 'row_number' && 'number' in v) return rowNumberLabel(property, v.number);
 	if ('number' in v) return formatNumber(v.number, property.format, words.locale);
 	if ('check' in v) return '✓';
 	if ('options' in v) return optionNames(property, v.options).join(', ');

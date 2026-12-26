@@ -135,6 +135,10 @@ Where the database's page differs from offidia, as a member meets it:
 | A property set for many rows | one step of Ctrl+Z over all of them; the value as the editor gives it, the same for each row (a multi-select's options replaced, not added) | one press, one step; adding to each row's own options would need an editor that shows several values at once |
 | Ticked rows duplicated or trashed | each row its own call, at most six at once; a copy stands right after its original; the trash says how many with *Undo*, which brings all of them back | no call acts on many pages at once (D-052); the page holds as unsaved until every row is answered |
 | An act on many rows refused | one message with how many and each reason, *Try again* for those alone; a call with no answer is sent again by itself and waited for | a toast a row would bury the rest; offidia, with one document, is never refused |
+| *ID*, a row's number | every row has one from the moment it comes to stand in the database, given by the server; the property only shows it, at once when added; a row just made shows none until the server answers (D-058) | offidia numbers the rows when the property is added and keeps the next number in it: a write into every row, and two browsers drawing one number |
+| An *ID*'s prefix | up to 20 characters of any kind, no blank at its ends; offidia keeps 12 letters, digits and `_` | a team's own words, `ЗАДАЧА` or `Q4.OPS`, are kept as typed |
+| An *ID*'s calculations | the counts, the smallest and the largest; offidia offers every number's | a sum or an average of names means nothing |
+| An *ID* in a filter | typed as shown (`TASK-12`) or as a number (`12`), the prefix aside | a member types what they see; a filter outlives a prefix renamed |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 

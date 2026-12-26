@@ -1,4 +1,4 @@
-// Sorts (D-053), offidia's keys (db-filter-sort.js): a number by its value, a select by its options' order, a status by
+// Sorts (D-053), offidia's keys (db-filter-sort.js): a number and a row's number (D-058) by its value, a select by its options' order, a status by
 // its group then its order, a checkbox unticked first, a date by its text (a wall clock), a moment by its time, a
 // relation by the first title it shows, the rest by the text the cell shows in the reader's language. A row with no value stands last whichever way; rows with the
 // same keys keep their own order (D-012), which is also the order when nothing sorts.
@@ -31,6 +31,7 @@ export function byPosition(a: Row, b: Row): number {
 function keyer(field: Field, words: Words): (row: Row) => Key {
 	switch (field.type) {
 		case 'number':
+		case 'row_number':
 			return (row) => {
 				const v = rowValue(field, row);
 				return v !== undefined && 'number' in v ? v.number : null;
