@@ -242,6 +242,7 @@
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
+	import { SLOP } from './drag-items';
 	import type { Landed } from '../file-uploads.svelte';
 	import { withFiles } from '../files';
 	import { cellUnder, fileDrops, setRowFiles } from './files-context';
@@ -1134,6 +1135,19 @@
 	});
 
 	let rootEl = $state<HTMLDivElement | undefined>();
+	/** Where a press that has not ended began in the view. */
+	let pressed: { x: number; y: number } | null = null;
+	/** A drag draws what it moved (a column, a card) anew elsewhere, which leaves the focus on nothing: the view takes it
+	 * then, so Ctrl+Z after a drag is the view's, never the page's around it. A press that moved nothing leaves the focus
+	 * to what it opens. */
+	function onPressEnd(event: PointerEvent): void {
+		const from = pressed;
+		pressed = null;
+		if (from === null || Math.hypot(event.clientX - from.x, event.clientY - from.y) < SLOP) return;
+		requestAnimationFrame(() => {
+			if (document.activeElement === document.body) rootEl?.focus({ preventScroll: true });
+		});
+	}
 	/** The row standing in the panel beside this database. */
 	const current = $derived(besidePanel && panelShown.database === besideOf ? panelShown.row : null);
 	// The row in the panel is marked wherever the view draws it, a row drawn later as the view scrolls too, and scrolled
@@ -1170,13 +1184,17 @@
 	});
 </script>
 
+<svelte:window onpointerup={onPressEnd} onpointercancel={() => (pressed = null)} />
+
 <!-- svelte-ignore a11y_no_static_element_interactions: the view's own undo keys, and which press opened a row; every
      control inside keeps its own keys. -->
 <div
 	class="db"
 	bind:this={rootEl}
 	data-database={id}
+	tabindex="-1"
 	onkeydown={onKeydown}
+	onpointerdowncapture={(event) => (pressed = { x: event.clientX, y: event.clientY })}
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
 	onclick={onRelatedPress}
 	onauxclick={onAuxclick}
@@ -1473,6 +1491,7 @@
 		font-size: 14px;
 		margin: 4px 0 10px;
 		min-width: 0;
+		outline: none;
 	}
 
 	.db-bar {

@@ -21,7 +21,7 @@ export interface DragSpec<T> {
 }
 
 /** How far the pointer goes before a press becomes a drag. */
-const SLOP = 5;
+export const SLOP = 5;
 /** How long a touch holds still before it drags. */
 const LONG_PRESS_MS = 350;
 /** How near an edge the view scrolls by itself. */

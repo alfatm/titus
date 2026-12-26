@@ -622,7 +622,7 @@ describe('the open page', () => {
 		v.handshake(socket);
 		await expect.poll(() => gotoStub.mock.calls.length, { timeout: 5000 }).toBe(1);
 		expect(movedToStub).toHaveBeenCalledWith('abc-123', 'moved-away');
-		expect(gotoStub).toHaveBeenCalledWith('/p/p-2#b-2', { replaceState: true });
+		expect(gotoStub).toHaveBeenCalledWith('/p/p-2#b-2', { replace: true });
 		expect(blockJump.pending).toMatchObject({ pageId: 'p-2', blockId: 'b-2' });
 		expect(toastStub).not.toHaveBeenCalled();
 		blockJump.pending = null;

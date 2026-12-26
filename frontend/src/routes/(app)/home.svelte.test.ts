@@ -166,7 +166,7 @@ describe('the home column', () => {
 
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalled());
 		expect(gotoStub).toHaveBeenCalledTimes(1);
-		expect(gotoStub).toHaveBeenCalledWith('/p/b', { replaceState: true });
+		expect(gotoStub).toHaveBeenCalledWith('/p/b', { replace: true });
 		expect(view.container.textContent).not.toContain('Pick a page');
 		expect(view.container.textContent).not.toContain('No pages yet');
 	});
@@ -228,7 +228,7 @@ describe('the home column', () => {
 		const { testing } = await mountHome(client);
 
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalled());
-		expect(gotoStub).toHaveBeenCalledWith('/p/b', { replaceState: true });
+		expect(gotoStub).toHaveBeenCalledWith('/p/b', { replace: true });
 		expect(gotoStub).not.toHaveBeenCalledWith('/p/trashed', expect.anything());
 	});
 
