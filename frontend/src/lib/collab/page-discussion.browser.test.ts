@@ -75,6 +75,8 @@ function mountView(
 	});
 	const sockets: FakeSocket[] = [];
 	const client = testQueryClient();
+	// The tree holds the page, an ordinary one: what a page is has to be known before its blocks show.
+	client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]);
 	const container = document.createElement('div');
 	document.body.append(container);
 	const app = mount(frame, {

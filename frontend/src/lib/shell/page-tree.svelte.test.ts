@@ -456,6 +456,7 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toBe(opener);
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'New database',
 			'New page from template…',
 			'Duplicate',
 			'Save as template',
@@ -478,8 +479,8 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
 		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
 
-		const openTab = menuState.entries[10];
-		if (openTab === undefined || !isRow(openTab)) throw new Error('the eleventh entry is no row');
+		const openTab = menuState.entries[11];
+		if (openTab === undefined || !isRow(openTab)) throw new Error('the twelfth entry is no row');
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		openTab.action?.();
 		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
@@ -503,6 +504,7 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toEqual({ x: 40, y: 50 });
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'New database',
 			'New page from template…',
 			'Duplicate',
 			'Save as template',
@@ -524,6 +526,7 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toEqual({ x: 10, y: 20 });
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'New database',
 			'New page from template…',
 			'Duplicate',
 			'Save as template',
@@ -558,6 +561,7 @@ describe('PageTree', () => {
 		);
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'New database',
 			'New page from template…',
 			'Duplicate',
 			'Save as template',
@@ -572,14 +576,14 @@ describe('PageTree', () => {
 			'Move to trash'
 		]);
 
-		const copy = menuState.entries[9];
-		if (copy === undefined || !isRow(copy)) throw new Error('the tenth entry is no row');
+		const copy = menuState.entries[10];
+		if (copy === undefined || !isRow(copy)) throw new Error('the eleventh entry is no row');
 		copy.action?.();
 		expect(copyTextStub).toHaveBeenCalledTimes(1);
 		expect(copyTextStub).toHaveBeenCalledWith(`${location.origin}/p/t1`, 'Copied link to page.');
 	});
 
-	/** The row `id`'s menu, opened at its `⋯`, and its third entry — *Duplicate* — taken. */
+	/** The row `id`'s menu, opened at its `⋯`, and its fourth entry — *Duplicate* — taken. */
 	async function duplicateRow(
 		view: { container: HTMLElement },
 		testing: typeof import('@testing-library/svelte'),
@@ -587,7 +591,7 @@ describe('PageTree', () => {
 	): Promise<void> {
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
 		await testing.fireEvent.click(testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' }));
-		const duplicate = menuState.entries[2];
+		const duplicate = menuState.entries[3];
 		if (duplicate === undefined || !isRow(duplicate)) throw new Error('the third entry is no row');
 		expect(duplicate.label).toBe('Duplicate');
 		duplicate.action?.();

@@ -14,6 +14,7 @@ import type { Component } from 'svelte';
 import * as Y from 'yjs';
 
 import { goto } from '$app/navigation';
+import { api } from '#lib/api';
 import type { BlockResolved, CommentThread } from '#lib/api/generated';
 import { blockJump, JUMP_TTL_MS, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { revealBlock } from '#lib/editor/reveal';
@@ -107,6 +108,21 @@ function stubServer(): void {
 	});
 }
 
+/** The page's row as the tree answers it. */
+function pageRow() {
+	return {
+		id: 'abc-123',
+		position: 'a0',
+		template: false,
+		database: false,
+		title: 'Plan',
+		created_by: { id: 'u-1', name: 'U' },
+		edited_by: { id: 'u-1', name: 'U' },
+		created_at: '2026-12-18T00:00:00.000Z',
+		edited_at: '2026-12-18T00:00:00.000Z'
+	};
+}
+
 function mountView(roomBlocks: RoomBlock[], hash = ''): View {
 	const more = document.createElement('button');
 	more.setAttribute('data-page-more', '');
@@ -131,6 +147,8 @@ function mountView(roomBlocks: RoomBlock[], hash = ''): View {
 	const sockets: FakeSocket[] = [];
 	const address = new SvelteMap<'hash', string>([['hash', hash]]);
 	const client = testQueryClient();
+	// The tree holds the page, an ordinary one: what a page is has to be known before its blocks show.
+	client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]);
 	// The sidebar's Inbox, which the shell keeps watching: an invalidation asks it again.
 	const observer = new QueryObserver(client, inboxOptions());
 	stops.push(observer.subscribe(() => {}));

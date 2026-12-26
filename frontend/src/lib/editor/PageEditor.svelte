@@ -56,6 +56,9 @@
 	title (`PageTags.svelte`, D-047); *Add tag* in the hover row, while it wears none, opens their row and picker.
 	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`, `tables`)
 	and the characters changed inside a block.
+	Handed a `body` (a database's view, D-052), the editor draws it where the blocks would stand and draws no block: nothing
+	of the blocks works there (no slash, no paste of blocks, no click under the last row making one, no file drop, no block
+	selection, no Ctrl+Alt+T); the cover, icon, title, tags and what the head is handed stay as on any page.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy, tick, untrack } from 'svelte';
@@ -152,6 +155,7 @@
 		headEnd,
 		blockRefs,
 		comments,
+		body
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -179,6 +183,10 @@
 		blockRefs?: ReadonlyMap<string, readonly BlockRefSource[]>;
 		/** The threads on this page's blocks, who reads them and the writes they take (D-035); absent: no badge. */
 		comments?: PageComments;
+		/** What stands in the place of the blocks (a database's view, D-052): given, no block is drawn and nothing of the
+		 * blocks works — no slash, no paste of blocks, no click under the last block making one, no file drop, no block
+		 * selection. The head stays as on any page. */
+		body?: Snippet;
 	} =
 		$props();
 
@@ -211,6 +219,9 @@
 	 * `locked` itself. */
 	// svelte-ignore state_referenced_locally
 	const still = readonly || locked;
+
+	/** No block is drawn or made here: the page cannot change, or something else stands in the blocks' place. */
+	const blocksOff = $derived(still || body !== undefined);
 
 	/** The toggles this reader opened or closed on a locked page, by block id; the others stand as stored. */
 	const readerOpen = new SvelteMap<string, boolean>();
@@ -953,7 +964,7 @@
 		if (selection.active && selectionKeydown(event)) return;
 		// offidia's Ctrl+Alt+T is a global key: from the title, a checkbox, or nowhere in particular
 		// it reaches here and flips the page's folds — one step, no caret to keep (`null` restore).
-		if (isToggleAllKey(event)) {
+		if (body === undefined && isToggleAllKey(event)) {
 			event.preventDefault();
 			toggleAll(model, undo, null);
 			return;
@@ -1184,6 +1195,9 @@
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
 		if (still) return;
+		// A field of its own (the search and the cells of a database's view, a tag being typed) keeps its own undo.
+		const field = event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target !== sinkEl);
+		if (field) return;
 		// The same guard as `onKeydown`: an open modal dialog keeps its page's undo to itself.
 		const openDialog = document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
 		if (openDialog !== null) return;
@@ -1219,7 +1233,7 @@
 	 * A plain click needs no answer of its own: the sink's blur clears the selection and the click does
 	 * what it does today. */
 	function onPageMousedown(event: MouseEvent): void {
-		if (still || event.button !== 0) return;
+		if (blocksOff || event.button !== 0) return;
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		if (target.closest('.gutter')) return; // `+` starts the band past a 5px move; `⋮⋮` drags the block
@@ -1446,7 +1460,7 @@
 		}
 		// The click below the last block: the page's own area (its padding below the rows), plain.
 		if (
-			still ||
+			blocksOff ||
 			event.button !== 0 ||
 			event.ctrlKey ||
 			event.metaKey ||
@@ -1639,7 +1653,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} oncompositionstart={onCompositionStart} oncompositionend={onCompositionEnd} onfocusout={onFocusOut} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} oncompositionstart={onCompositionStart} oncompositionend={onCompositionEnd} onfocusout={onFocusOut} use:fileDrop={{ model, undo, readonly: blocksOff, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} addCover={still || look.cover !== undefined ? undefined : addCover} addTag={still || tagCount > 0 || tagRow ? undefined : () => void addTag()} />
 		<Title {model} {undo} readonly={still} diff={titleDiff} />
@@ -1647,22 +1661,26 @@
 		{#if meta}<p class="page-meta" data-page-meta>{meta}</p>{/if}
 		{@render headEnd?.()}
 	</div>
-	<div class="blocks" bind:this={blocksEl}>
-		{#if !still}
-			<Gutter bind:this={gutter} {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
-		{/if}
-		{#snippet drawRow(row: DrawnRow)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} readonly={still} open={locked ? openOf(row.view) : undefined} onToggle={locked ? () => readerOpen.set(row.view.id, !openOf(row.view)) : undefined} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
-		{/snippet}
-		{#each layout.parts as part ('row' in part ? part.row.view.id : 'row:' + part.id)}
-			{#if 'row' in part}
-				{@render drawRow(part.row)}
-			{:else}
-				<Columns {model} {undo} {part} {still} draw={drawRow} />
+	{#if body !== undefined}
+		<div class="page-body" data-page-body>{@render body()}</div>
+	{:else}
+		<div class="blocks" bind:this={blocksEl}>
+			{#if !still}
+				<Gutter bind:this={gutter} {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 			{/if}
-		{/each}
-	</div>
-	{#if !still}
+			{#snippet drawRow(row: DrawnRow)}
+				<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} readonly={still} open={locked ? openOf(row.view) : undefined} onToggle={locked ? () => readerOpen.set(row.view.id, !openOf(row.view)) : undefined} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
+			{/snippet}
+			{#each layout.parts as part ('row' in part ? part.row.view.id : 'row:' + part.id)}
+				{#if 'row' in part}
+					{@render drawRow(part.row)}
+				{:else}
+					<Columns {model} {undo} {part} {still} draw={drawRow} />
+				{/if}
+			{/each}
+		</div>
+	{/if}
+	{#if !blocksOff}
 		<!-- svelte-ignore a11y_label_has_associated_control: the sink is the selection's focus holder,
 		     hidden from assistive tech on purpose (offidia's sink wears the same attributes). -->
 		<textarea

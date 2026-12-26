@@ -186,6 +186,7 @@ describe('the language switch and the row menu', () => {
 		await expect.poll(() => menuLabels()[0]).toBe(m.tree_add_inside());
 		expect(menuLabels()).toEqual([
 			m.tree_add_inside(),
+			m.db_new_database(),
 			m.tpl_new_page(),
 			m.tree_duplicate(),
 			m.tpl_save_as(),

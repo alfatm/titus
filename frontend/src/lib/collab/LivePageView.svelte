@@ -35,6 +35,11 @@
 	A page of a template (D-050) reads its last edit and the pages around it from `templates`, says above its title that
 	it is a template, with *Use*, and offers no *Save as template*; any other page offers it in the ⋯. A blank page shows
 	the templates' hint under its line while it is live, unlocked and no template's.
+	A database's page (D-052) draws its view where the blocks would stand, full width, and nothing there until the tree,
+	the templates or `places` tell what the page is; a failed read says so and is tried again. Its rows are kept here,
+	not in the view, so a lock that remakes the editor loses nothing typed in a cell: the leave question, the session's
+	gate and the status line count them, an open cell is written before the question, and they go again after a sign-in.
+	Its ⋯ counts the rows, with no *Copy as Markdown*, *Small text* or *Full width*.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -93,12 +98,21 @@
 	import { dropThreadJump, holdThreadJump, takeThreadJump, threadJump } from './thread-jump.svelte';
 	import { editOf, lastEditedLine, lastEditOf } from './last-edited';
 	import { placeOutside } from '#lib/shell/places.svelte';
+	import { databaseKind } from '#lib/database/kind';
+	import DatabaseView, { PageRows } from '#lib/database/ui/DatabaseView.svelte';
+	import { versionStamp } from '#lib/history/history';
 	import type { PlaceAnswer } from '#lib/shell/places.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
 	import { TrashedPage } from './trashed-page.svelte';
 	import type { TrashedDeps, TrashedState, TrashedView } from './trashed-page.svelte';
+
+	/** How long the kind of a page may stay unknown before it is said and asked again: `places`' own wait after a failed
+	 * read. */
+	const KIND_RETRY_MS = 10_000;
+	/** The tab icon of a database that has no icon of its own. */
+	const DATABASE_ICON = 'icon:database';
 
 	let { id, deps, hash = '', trashed: trashedDeps = {} }: { id: string; deps?: LivePageDeps; hash?: string; trashed?: Partial<TrashedDeps> } = $props();
 
@@ -200,6 +214,55 @@
 	const templates = createQuery(() => templatesOptions());
 	/** The template this page stands in, itself or above it; null for a page of no template. */
 	const template = $derived(templateOf(templates.data, id));
+
+	/** Whether this page is a database (D-052): known once the tree, the templates or `places` tell it, and kept, as the
+	 * kind never changes; null while nothing tells it. Until it is known nothing stands where the blocks would. */
+	let isDatabase = $state<boolean | null>(null);
+	/** Bumped while the kind is unknown: `places` is read again, and asks again after a failed read. */
+	let kindAsk = $state(0);
+	/** A retry of the kind has come round and it is still unknown: said where the blocks would stand. */
+	let kindLate = $state(false);
+	/** The kind could not be read: a read failed, or a retry came round with nothing told. Set here from the start, not
+	 * worked out where it is shown: a query tells only of the fields read before they changed, and nothing is shown
+	 * before the room has spoken. */
+	let kindFailed = $state(false);
+	$effect(() => {
+		void kindAsk;
+		if (isDatabase !== null) return;
+		const known = databaseKind(id, tree.data, templates.data);
+		if (known !== undefined) isDatabase = known;
+		const failed = (tree.isError && tree.data === undefined) || (templates.isError && templates.data === undefined);
+		kindFailed = known === undefined && (kindLate || failed);
+	});
+	$effect(() => {
+		if (isDatabase !== null) return;
+		const timer = setInterval(() => {
+			kindLate = true;
+			kindAsk += 1;
+			if (tree.isError) void tree.refetch();
+			if (templates.isError) void templates.refetch();
+		}, KIND_RETRY_MS);
+		return () => clearInterval(timer);
+	});
+
+	/** The rows of this database, made once the page is known to be one and kept while the page stands: the editor and
+	 * the view in it are made afresh at each lock and unlock, and what was typed in a cell must not go with them. */
+	let pageRows = $state.raw<PageRows | null>(null);
+	$effect(() => {
+		if (isDatabase !== true || pageRows !== null) return;
+		untrack(() => {
+			const made = new PageRows(id);
+			live.onRows = (ids) => made.store.ask(ids);
+			made.store.ask(null);
+			pageRows = made;
+		});
+	});
+	/** The database's view in the live editor. */
+	let dbView = $state<DatabaseView | undefined>();
+	/** A cell is on its way to the server: the status line says *Saving…* meanwhile. */
+	const rowsSaving = $derived(
+		pageRows !== null && [...pageRows.store.unstored.values()].some((cells) => [...cells.values()].some((cell) => cell.fault === null))
+	);
 	/** Whether the tree held this page at some answer while this view stood: a page of the tree, never asked of
 	 * `places`, in the trash or not. */
 	let seenInTree = false;
@@ -353,8 +416,10 @@
 	// The offer stands while this view lives, at rank 5: before the export rows, as offidia's *View comments*.
 	const releaseCommentsMenu = offerPageMenu(commentsEntries, 5);
 
-	/** Whether the page is locked (D-039): its editor is drawn locked, made afresh when this changes. */
+	/** Whether the page is locked (D-039). */
 	const locked = $derived(live.look.locked === true);
+	/** Whether the editor is drawn locked, made afresh when this changes: it follows `locked`. */
+	let drawnLocked = $state(false);
 
 	/** A look row's change, then the menu again in place with the new ticks (offidia's `openMoreMenu(anchor)`), the
 	 * focus on the row `label` picked. */
@@ -379,6 +444,8 @@
 			action: changeLook(m.page_lock(), () => live.model.setLocked(look.locked !== true))
 		};
 		if (look.locked === true) return [lockRow];
+		// A database stands at full width whatever its look says, and holds no text to make small.
+		const database = isDatabase === true;
 		const font = (value: 'serif' | 'mono' | null, label: string, style?: string): MenuEntry => ({
 			label,
 			tile: { style },
@@ -386,10 +453,14 @@
 			disabled: off,
 			action: changeLook(label, () => live.model.setLook({ font: value }))
 		});
-		return [
+		const fonts = [
 			font(null, m.page_font_default()),
 			font('serif', m.page_font_serif(), `font-family: ${SERIF_STACK}`),
-			font('mono', m.page_font_mono(), 'font-family: var(--mono)'),
+			font('mono', m.page_font_mono(), 'font-family: var(--mono)')
+		];
+		if (database) return [...fonts, lockRow];
+		return [
+			...fonts,
 			{
 				label: m.page_small_text(),
 				icon: ALargeSmall,
@@ -463,11 +534,17 @@
 	// restored, the next `check()` answers `gone` again and the provider stops `gone` again. The page's own
 	// Reconnect asks the gate, which resends only to the same member. A member picked in the text and not told yet
 	// holds the page too, and is told once the member is back. All answers are released when the view is destroyed.
-	const releaseUnsaved = holdUnsaved(() => live.unsaved() || tells.pending());
+	const releaseUnsaved = holdUnsaved(() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true);
 	const releaseSignedIn = onSignedInAgain(() => {
 		live.reconnect();
 		tells.retry();
+		pageRows?.store.resend();
 	});
+
+	/** A database's rows hold what was typed and not stored (D-052): a cell, an act on a row, a refused creation. */
+	function rowsUnsaved(): boolean {
+		return pageRows?.unsaved() === true;
+	}
 
 	/** The page's title as the cached tree knows it, or `ops.page` for a page it leaves out (a row, D-052); null for a
 	 * page neither knows. */
@@ -496,7 +573,7 @@
 	function exportEntries(): MenuEntry[] {
 		const waiting = !live.ready;
 		return [
-			{ label: m.page_copy_markdown(), icon: Copy, disabled: waiting, action: copyMarkdown },
+			...(isDatabase === true ? [] : [{ label: m.page_copy_markdown(), icon: Copy, disabled: waiting, action: copyMarkdown }]),
 			{
 				label: m.tree_export(),
 				icon: Upload,
@@ -534,7 +611,7 @@
 	 * answered whether it is one. Their answer, not the query's state: a read under way with no answer yet stands
 	 * pending, and the hint, which reads the templates too, would come and go with each read. */
 	const showHint = $derived(
-		live.ready && blank && !locked && live.status.kind !== 'gone' && templates.data !== undefined && template === null
+		live.ready && isDatabase === false && blank && !locked && live.status.kind !== 'gone' && templates.data !== undefined && template === null
 	);
 	/** *Use* on a template's page: a new page from the template, at the top level, opened. */
 	let using = $state(false);
@@ -588,6 +665,7 @@
 		const press = pressed;
 		const recent = press !== null && Date.now() - press.at < 1500 ? press.selected : null;
 		const page = tree.data?.find((one) => one.id === id) ?? (placed?.standing === true ? placed.page : undefined);
+		if (isDatabase === true) return databaseNotes(page);
 		return statsNotes({
 			title: live.model.title(),
 			blocks: live.model.blocks(),
@@ -597,6 +675,24 @@
 			now: new Date(),
 			locale: getLocale()
 		});
+	}
+
+	/** The ⋯'s foot of a database: how many rows it holds, once they are read, instead of words and characters; then
+	 * who made the page and last edited it, as for any page. */
+	function databaseNotes(page: Page | undefined): MenuEntry[] {
+		const now = new Date();
+		const locale = getLocale();
+		const notes: string[] = [];
+		const store = pageRows?.store;
+		if (store !== undefined && store.loaded) {
+			const count = store.rows.length;
+			notes.push(m.db_stats_rows({ count, shown: count.toLocaleString(locale) }));
+		}
+		if (page !== undefined) {
+			notes.push(m.page_stats_created({ time: versionStamp(page.created_at, now, locale), name: page.created_by.name }));
+		}
+		if (lastEdit !== null) notes.push(m.page_last_edited({ time: versionStamp(lastEdit.at, now, locale), name: lastEdit.by }));
+		return notes.map((note) => ({ note }));
 	}
 
 	// The offer stands while this view lives, at rank 100: the foot of the ⋯, under every row.
@@ -641,6 +737,8 @@
 		});
 	});
 
+	/** The document shows: it has arrived, and what the page is is known, so its blocks stand where it has any. */
+	const shows = $derived(live.ready && isDatabase !== null);
 	/** Set once the view is destroyed: a late answer to the jump's forward read then does nothing. */
 	let destroyed = false;
 
@@ -651,7 +749,7 @@
 	$effect(() => {
 		const pending = blockJump.pending;
 		if (pending === null || pending.pageId !== id) return;
-		if (!live.ready) {
+		if (!shows) {
 			untrack(() => holdBlockJump(id));
 			return;
 		}
@@ -689,7 +787,7 @@
 	$effect(() => {
 		const pending = threadJump.pending;
 		if (pending === null || pending.pageId !== id) return;
-		if (!live.ready) {
+		if (!shows) {
 			untrack(() => holdThreadJump(id));
 			return;
 		}
@@ -747,12 +845,19 @@
 	/** Where the scroller stood as the editor is made afresh for a lock or an unlock: put back once it shows. */
 	let scrollAt: { el: Element; top: number } | null = null;
 	$effect.pre(() => {
-		void locked;
+		const next = locked;
+		if (next === drawnLocked) return;
+		// The editor and the database's view in it are made afresh: what an open cell editor holds is written first, and
+		// one holding what is no value stays, the lock drawn once it closes.
+		const editing = dbView?.editing() === true;
+		const written = untrack(() => dbView?.settle() !== false);
+		if (editing && !written) return;
+		drawnLocked = next;
 		const el = untrack(() => entryEl?.closest('.scroller') ?? null);
 		scrollAt = el === null ? null : { el, top: el.scrollTop };
 	});
 	$effect(() => {
-		void locked;
+		void drawnLocked;
 		const at = scrollAt;
 		if (at !== null) at.el.scrollTop = at.top;
 	});
@@ -773,11 +878,34 @@
 		});
 	});
 
+	// On a page that is no ordinary one — a database, or one whose kind is not known yet — the title's own ways into the
+	// blocks (Enter, ↓ at its end) would make a block where none may stand: Enter goes to the view's first cell instead,
+	// and ↓ stays the browser's. Heard before the title hears it.
+	$effect(() => {
+		const el = entryEl;
+		if (el === null) return;
+		const onKey = (event: KeyboardEvent): void => {
+			const target = event.target;
+			if (isDatabase === false || !(target instanceof HTMLElement) || target.dataset.edit !== 'title') return;
+			if (event.isComposing || event.keyCode === 229) return;
+			const down = event.key === 'ArrowDown' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+			if (event.key !== 'Enter' && !down) return;
+			event.stopPropagation();
+			if (down) return;
+			event.preventDefault();
+			dbView?.focusFirst();
+		};
+		el.addEventListener('keydown', onKey, true);
+		return () => el.removeEventListener('keydown', onKey, true);
+	});
+
 	onDestroy(() => {
 		destroyed = true;
 		// A jump this view held goes with it: opening the page later by hand jumps nowhere.
 		dropBlockJump(id);
 		dropThreadJump(id);
+		live.onRows = null;
+		pageRows?.destroy();
 		pageDrafts.close();
 		live.destroy();
 		tells.close();
@@ -810,8 +938,10 @@
 			!navigation.willUnload &&
 			navigation.to !== null &&
 			navigation.to.url.pathname === navigation.from?.url.pathname;
+		// What an open cell editor holds is handed to the rows first, so it counts; one still open holds what is no value.
+		dbView?.settle();
 		// A pick not told yet stops nothing: it is kept in this browser for the member's next page.
-		const unsaved = live.unsaved();
+		const unsaved = live.unsaved() || rowsUnsaved() || dbView?.editing() === true;
 		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
 		gotoHash = !blocked && navigation.type === 'goto' ? blockIdOf(navigation.to?.url.hash ?? '') : null;
@@ -820,6 +950,9 @@
 	/** The statuses that need the reader: only these are announced; `Saving…` / `Saved` on every
 	 * keystroke would drown a screen reader. */
 	const alarm = $derived(['offline', 'signed-out', 'gone', 'refused'].includes(live.status.kind));
+
+	/** The status the line tells: *Saving…* too while a cell of the database's rows is on its way. */
+	const shownStatus = $derived<CollabStatus>(live.status.kind === 'synced' && rowsSaving ? { kind: 'saving' } : live.status);
 
 	/** The status line's text, one message per status; `refused` names the server's code. */
 	function statusLine(status: CollabStatus): string {
@@ -845,7 +978,7 @@
 	 * there is none (the default tab icon stands). */
 	let faviconHref = $state<string | null>(null);
 	$effect(() => {
-		const icon = live.icon;
+		const icon = live.icon ?? (isDatabase === true ? DATABASE_ICON : null);
 		if (icon === null || parseIcon(icon) === null) {
 			faviconHref = icon === null ? null : emojiFavicon(icon);
 			return;
@@ -868,8 +1001,8 @@
 	{/if}
 </svelte:head>
 
-<p class="status" class:wide={live.look.fullWidth === true} data-status-line>
-	<span>{#if !alarm}{statusLine(live.status)}{/if}</span>
+<p class="status" class:wide={live.look.fullWidth === true || isDatabase === true} data-status-line>
+	<span>{#if !alarm}{statusLine(shownStatus)}{/if}</span>
 	<span role="status">{#if alarm && trashBanner}{trashBannerText}{:else if alarm}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
 		<a class="sign-in" href={signInHref} target="_blank" rel="noopener">{m.signin_button()}</a>
@@ -898,25 +1031,38 @@
 {#if template !== null}
 	{@const held = template}
 	<!-- A template's page says so above its title (D-050), with the way to make a page from it. -->
-	<div class="template-line" class:wide={live.look.fullWidth === true} data-template-line>
+	<div class="template-line" class:wide={live.look.fullWidth === true || isDatabase === true} data-template-line>
 		<LayoutTemplate size={14} aria-hidden="true" />
 		<span>{held.id === id ? m.tpl_line() : m.tpl_line_under({ name: held.title === '' ? m.tpl_untitled() : held.title })}</span>
 		<button class="reconnect" type="button" disabled={using} onclick={() => void useTemplate(held.id)}>{m.tpl_use()}</button>
 	</div>
 {/if}
 
+{#snippet liveBody()}
+	{#if isDatabase === true && pageRows !== null}
+		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} locked={drawnLocked} {today} />
+	{:else if kindFailed}
+		<p class="kind-line" role="status" data-kind-failed>{m.db_kind_unknown_failed()}</p>
+	{/if}
+{/snippet}
+{#snippet trashedBody()}
+	{#if isDatabase === true && pageRows !== null && trashedView?.kind === 'version'}
+		<DatabaseView doc={trashedView.model.doc} {id} rows={pageRows} readonly {today} />
+	{/if}
+{/snippet}
+
 {#if live.ready}
-	<div class="page-entry" bind:this={entryEl}>
-		{#key locked}
-			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} {locked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
+	<div class="page-entry" class:db={isDatabase === true} bind:this={entryEl}>
+		{#key drawnLocked}
+			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} />
 		{/key}
 		{#if showHint && entryEl !== null}
 			<TemplateHint pageId={id} entry={entryEl} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
 		{/if}
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
-	<div class="page-entry">
-		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} {ops} readonly headEnd={trashedHeadEnd} comments={trashedComments} />
+	<div class="page-entry" class:db={isDatabase === true}>
+		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} {ops} readonly headEnd={trashedHeadEnd} comments={trashedComments} body={isDatabase === false ? undefined : trashedBody} />
 	</div>
 {/if}
 
@@ -945,6 +1091,22 @@
 		color: var(--faint);
 		font-size: 13.5px;
 		font-family: var(--font);
+	}
+
+	/* A database's page stands at full width whatever its look says (offidia's `.db-page`), as a page at full width does. */
+	@media (min-width: 761px) {
+		.page-entry.db :global(.page) {
+			max-width: none;
+			padding-left: 96px;
+			padding-right: 96px;
+		}
+	}
+
+	/* The line where the view will stand, while what the page is cannot be read. */
+	.kind-line {
+		margin: 8px 0 0;
+		color: var(--faint);
+		font-size: 13.5px;
 	}
 
 	/* A page at full width (D-039): the line stands over the page's own edge, as the page does. */

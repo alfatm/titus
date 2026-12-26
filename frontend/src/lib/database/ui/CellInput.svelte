@@ -92,6 +92,17 @@
 		ask.close(to);
 	}
 
+	/** Whether the field may be taken down with nothing lost: what was typed is a value, to be written as it goes. One that
+	 * is none says so and keeps the focus. */
+	export function settle(): boolean {
+		if (done || !typed) return true;
+		const left = typedCell(ask.field, last, ask.words);
+		if (!('wrong' in left)) return true;
+		wrong = left.wrong;
+		field?.focus();
+		return false;
+	}
+
 	onDestroy(() => {
 		if (done || !typed) return;
 		done = true;
