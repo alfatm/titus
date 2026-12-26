@@ -147,11 +147,17 @@ describe('the menu kit', () => {
 		mountHost();
 		const button = makeAnchor('anchor', [{ label: 'Alpha' }, { label: 'Beta' }], 'left:120px;top:140px');
 		const user = userEvent.setup();
+		// Watched from before the press: on a busy machine the press answers after the stagger is over.
+		let staggered = false;
+		const seen = new MutationObserver(() => {
+			if (content()?.classList.contains('mo-in') === true) staggered = true;
+		});
+		seen.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 		await user.click(button);
 
-		const box = await openedBox({ settle: false });
-		expect(box.classList.contains('mo-in')).toBe(true);
-		await openedBox(); // let the opening pop settle before reading any rect
+		const box = await openedBox(); // the opening pop settled before any rect is read
+		seen.disconnect();
+		expect(staggered).toBe(true);
 		const anchorRect = button.getBoundingClientRect();
 		const boxRect = box.getBoundingClientRect();
 		expect(within(boxRect.top, anchorRect.bottom + 6, 1)).toBe(true);

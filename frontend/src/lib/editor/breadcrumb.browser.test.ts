@@ -24,6 +24,7 @@ function stubOps(trail: () => MentionPage[] | undefined): { ops: PageOps; fire: 
 		targets: async () => [],
 		append: async () => ({ ok: true, count: 0 }),
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: () => [],
 		trail: () => trail(),
 		watchPages: (cb) => {

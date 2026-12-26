@@ -1,8 +1,8 @@
 // The live page's answers to the editor's `PageOps` (D-022): the plain `tree()` call for the pages to move
 // between — never through the query cache, as in `pageCheck` — `createBlocks` for the write into the
 // target page's room, each moved block naming its own page and id (`from`), `create` for the child page
-// *Turn into page* asks for, the tree query's cache for the page mentions and a breadcrumb's path and the member
-// list's for a person's chip (`pages`/`trail`/`people`/`watchPages`, which never call the API themselves but to fill
+// *Turn into page* asks for, `makeDatabase` for a database the slash menu makes, the tree query's cache for the page
+// mentions (each database marked) and a breadcrumb's path and the member list's for a person's chip (`pages`/`trail`/`people`/`watchPages`, which never call the API themselves but to fill
 // an empty or old cache), the tab's `places` for one page the tree leaves out — a row of a database, a page under one
 // (`page`, and `trail` for such a page, D-052) — and the session's cache for the member signed in, whom a reminder
 // names first (`me`). *Move to* offers no database, which takes no blocks. A page the
@@ -17,6 +17,7 @@ import type { Member, Page, QueryOptionsResult } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { hashKey } from '@tanstack/svelte-query';
+import { makeDatabase } from '#lib/database/create';
 import { trailOf } from '#lib/editor/breadcrumb';
 import type { BlockRef } from '#lib/editor/model/block-ref';
 import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } from '#lib/editor/page-ops';
@@ -34,7 +35,8 @@ function toTreePages(pages: Page[]): TreePage[] {
 		id: page.id,
 		parentId: page.parent_id ?? null,
 		title: page.title,
-		icon: page.icon ?? null
+		icon: page.icon ?? null,
+		database: page.database
 	}));
 }
 
@@ -86,7 +88,8 @@ function mentionPages(): MentionPage[] | undefined {
 		path: ancestorIds(tree, row.page.id)
 			.reverse()
 			.map((id) => titles.get(id) ?? '')
-			.join(' / ')
+			.join(' / '),
+		...(row.page.database === true ? { database: true as const } : {})
 	}));
 }
 
@@ -217,6 +220,17 @@ export function livePageOps(openId: string, tells?: Pick<MentionTells, 'tell'>):
 				});
 				refreshTree();
 				return created.id;
+			} catch {
+				return null;
+			}
+		},
+		createDatabase: async (kind): Promise<string | null> => {
+			try {
+				const pages = await api.pagesservice.tree.call();
+				const after = lastChildId(toTreePages(pages), openId);
+				const created = await makeDatabase({ parentId: openId, afterId: after }, kind);
+				refreshTree();
+				return created;
 			} catch {
 				return null;
 			}

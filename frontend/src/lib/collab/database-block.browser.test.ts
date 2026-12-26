@@ -29,6 +29,8 @@ import RowPanel from '#lib/shell/RowPanel.svelte';
 import { panelRow, panelShown } from '#lib/shell/row-panel.svelte';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
+import MenuHost from '#lib/ui/MenuHost.svelte';
+import { closeMenu } from '#lib/ui/menu-state.svelte';
 import LivePageView from './LivePageView.svelte';
 
 /** The address, as `$app/state` reads it. */
@@ -471,5 +473,80 @@ describe('a database shown in a page', () => {
 		await expect.poll(() => inPage(h, '[data-db-block-gone]')?.textContent).toBe(m.db_block_gone());
 		expect(inPage(h, '[data-database-block] .dbb-link')?.getAttribute('href')).toBe(`/p/${DB}`);
 		expect(inPage(h, '[data-database-block] .db')).toBeNull();
+	});
+});
+
+describe('a database made and linked from the slash menu', () => {
+	let menus: ReturnType<typeof mount> | null = null;
+	afterEach(async () => {
+		closeMenu();
+		if (menus !== null) await unmount(menus);
+		menus = null;
+	});
+
+	/** Click the open menu's row whose hint reads `hint`. */
+	async function pickByHint(hint: string): Promise<void> {
+		const row = (): HTMLElement | undefined =>
+			[...document.querySelectorAll<HTMLElement>('[data-slot="menu-content"] .item')].find(
+				(one) => one.querySelector('small')?.textContent?.trim() === hint
+			);
+		await expect.poll(() => row() !== undefined).toBe(true);
+		(row() as HTMLElement).click();
+	}
+
+	it('/board makes a database under the page as a board by its status, places its block and puts the focus in its name', async () => {
+		// Mutation caught: the database made at the top level or before the page's last child; a board made with no
+		// status (it would group by nothing) or with rows; the block placed before the database is made, or naming
+		// another; the focus left in the text, so the name typed next lands in the page.
+		menus = mount(MenuHost, { target: document.body });
+		const made = 'db-new-1';
+		const created = vi.spyOn(api.databasesservice.create, 'call').mockImplementation(async () => pageOf(made, '', true, HOST));
+		const rowsMade = vi.spyOn(api.databasesservice.createRows, 'call').mockImplementation(async () => []);
+		const room = new Y.Doc();
+		const host = hostRoom([{ id: 'b1', type: 'p', text: '' }]);
+		const h = await mountHost([]);
+		vi.spyOn(api.pagesservice.tree, 'call').mockImplementation(async () => [pageOf(HOST, 'Project', false, null), pageOf(DB, 'Tasks', true, HOST)]);
+		await openHost(h, host);
+		await expect.poll(() => blockOf(h, 'b1')).not.toBeNull();
+		await userEvent.click(txt(h, 'b1'));
+		await userEvent.keyboard('/board');
+		await pickByHint(m.slash_db_board_hint());
+		await expect.poll(() => created.mock.calls.length).toBe(1);
+		const input = created.mock.calls[0]?.[0];
+		expect(input?.parent_id).toBe(HOST);
+		expect(input?.after_id).toBe(DB);
+		expect(input?.title).toBe('');
+		expect(input?.properties).toHaveLength(1);
+		const status = input?.properties[0];
+		expect(status?.type).toBe('status');
+		expect(status?.options?.map((one) => one.group)).toEqual(['todo', 'doing', 'done']);
+		expect(input?.views).toEqual([expect.objectContaining({ kind: 'board', group: status?.id })]);
+		expect(rowsMade).not.toHaveBeenCalled();
+		await expect.poll(() => inPage(h, `[data-database-block="${made}"]`)).not.toBeNull();
+		expect(blockOf(h, 'b1')).toBeNull();
+		await expect.poll(() => socketsOf(made).length).toBe(1);
+		const shape = new DatabaseEdit(room);
+		shape.addProperty({ type: 'status', name: 'Status', statusNames: { todo: 'A', doing: 'B', done: 'C' } });
+		await join(socketsOf(made)[0], room);
+		await expect.poll(() => document.activeElement?.classList.contains('dbb-name') === true).toBe(true);
+		expect(inPage(h, `[data-database-block="${made}"]`)?.contains(document.activeElement)).toBe(true);
+		expect(vi.mocked(goto)).not.toHaveBeenCalled();
+	});
+
+	it('a linked view shows a table of its own and writes nothing into the database', async () => {
+		// Mutation caught: a block with a fresh `set` showing the database's own views (or another block's), or a view
+		// written into the database the moment the block shows (every linked view would change the database's history).
+		const { room } = databaseRoom();
+		const host = hostRoom([{ id: 'lk', type: 'database', page: DB, set: 'FRESHaaaaaaa' }]);
+		const h = await mountHost([wireRow('r1', 'One')]);
+		await openHost(h, host);
+		await joinDatabase(room);
+		await expect.poll(() => inPage(h, '[data-database-block] [data-row="r1"]')).not.toBeNull();
+		const bar = blockOf(h, 'lk')?.querySelector('.db-bar')?.textContent ?? '';
+		expect(bar).toContain(m.db_kind_table());
+		expect(bar).not.toContain('Own board');
+		expect(bar).not.toContain('Block list');
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(socketsOf(DB)[0].sent.filter((frame) => clientFrame(frame).tag === 0x01)).toEqual([]);
 	});
 });

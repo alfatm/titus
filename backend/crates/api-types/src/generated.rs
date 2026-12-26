@@ -1502,6 +1502,9 @@ pub enum ViewKind {
     /// A list.
     #[serde(rename = "list")]
     List,
+    /// A month of days, each row on its date: the first date property.
+    #[serde(rename = "calendar")]
+    Calendar,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits

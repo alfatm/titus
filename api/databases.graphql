@@ -278,4 +278,6 @@ enum ViewKind {
     board
     "A list."
     list
+    "A month of days, each row on its date: the first date property."
+    calendar
 }
