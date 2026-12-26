@@ -14,6 +14,12 @@
 
 	A formula (D-057) shows as a formula whatever its result's type, and *Formula* opens its editor in the menu's place;
 	a formula with no text yet opens there at once. A draft that cannot be stored keeps the menu open (`settle`).
+
+	A rollup (D-061) shows as a rollup whatever its result's type, with offidia's three choices: *Relation* among this
+	database's relations, *Property* of the related database (its title, any property but a relation, a rollup or a
+	formula reading relations), *Calculate* what its type means something for; with no relation in the database a
+	sentence says to make one first. Changing the relation keeps the property when it stands there, else the title; a
+	property whose type the calculation does not fit takes *Show original*. On a locked database they are read only.
 -->
 <script lang="ts">
 	import {
@@ -40,11 +46,13 @@
 	import { fieldsOf } from '../formula/columns';
 	import { toTyped } from '../formula/names';
 	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
-	import type { Database, Field, NumberFormat, Option, PropertyType, Row, Sort, StatusGroup, View, Words } from '../types';
+	import type { Database, Field, NumberFormat, Option, PropertyType, RollupCalc, Row, Sort, StatusGroup, View, Words } from '../types';
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
 	import { toast } from '#lib/ui/toast.svelte';
 	import FormulaEditor from './FormulaEditor.svelte';
+	import { relatedFields, rollupCalcs } from '../rollup';
+	import { rollupCalcLabel } from './rollup-words';
 	import { fieldName, madeAs, statusGroupLabel, typeIcon, typeLabel } from './labels';
 	import { statusNames } from './status-names';
 	import OptionEdit from './OptionEdit.svelte';
@@ -263,6 +271,52 @@
 		toast(m.db_deleted({ name: fieldName(other) }), { action: { label: m.toast_undo(), run: back } });
 	}
 
+	// ---- A rollup ---------------------------------------------------------------------------------------------------
+
+	/** This database's relations, which a rollup may read. */
+	const relationsHere = $derived(database.properties.filter((p) => p.type === 'relation'));
+	/** The relation the rollup reads, while it stands. */
+	const rollupRelation = $derived(relationsHere.find((p) => p.id === field?.relation));
+	/** What the rollup may read of the related database; undefined while it is not here. */
+	const rollupRead = $derived.by(() => {
+		const target = rollupRelation?.target;
+		const held = target === undefined ? undefined : relations?.database(target);
+		return held === undefined ? undefined : relatedFields(held, words);
+	});
+	/** The related fields offered: the title and every property a rollup can read there. */
+	const rollupOffered = $derived(rollupRead === undefined ? [] : [...rollupRead.fields.values()].filter((f) => !rollupRead.relational.has(f.id)));
+	/** The related property the rollup reads, while it stands. */
+	const rollupOf = $derived(field?.of === undefined ? undefined : rollupRead?.fields.get(field.of));
+	const rollupCalc = $derived<RollupCalc>(field?.rollup ?? 'show');
+	/** What it may work out over that property; what it holds kept among them though it no longer fits. */
+	const rollupCalcsShown = $derived.by(() => {
+		const offered = rollupOf === undefined ? [] : rollupCalcs(rollupOf);
+		return offered.includes(rollupCalc) ? offered : [rollupCalc, ...offered];
+	});
+
+	/** Read relation `relation`: the property kept when it stands in the related database, else its title;
+	 * a calculation that does not fit it gives way to *Show original*. */
+	function setRollupRelation(relation: string): void {
+		const f = field;
+		const target = relationsHere.find((p) => p.id === relation)?.target;
+		if (f === undefined || edit === null || target === undefined) return;
+		const held = relations?.database(target);
+		const read = held === undefined ? undefined : relatedFields(held, words);
+		const keep = f.of !== undefined && read !== undefined && read.fields.has(f.of) && !read.relational.has(f.of);
+		const of = keep && f.of !== undefined ? f.of : TITLE;
+		const next = read?.fields.get(of);
+		const fits = next !== undefined && rollupCalcs(next).includes(rollupCalc);
+		edit.setRollup(f.id, fits ? { relation, of } : { relation, of, rollup: 'show' });
+	}
+
+	/** Read the related property `of`; a calculation that does not fit its type gives way to *Show original*. */
+	function setRollupOf(of: string): void {
+		const f = field;
+		const next = rollupRead?.fields.get(of);
+		if (f === undefined || edit === null || next === undefined) return;
+		edit.setRollup(f.id, rollupCalcs(next).includes(rollupCalc) ? { of } : { of, rollup: 'show' });
+	}
+
 	const statusSorted = (options: readonly Option[], group: StatusGroup): Option[] => options.filter((o) => (o.group ?? 'todo') === group);
 </script>
 
@@ -353,6 +407,9 @@
 								{#if other !== null && other !== undefined}<Check size={14} aria-hidden="true" />{/if}
 							</button>
 						{/if}
+					{/if}
+					{#if type === 'rollup'}
+						{@render rollupSettings(field)}
 					{/if}
 					{#if type === 'formula'}
 						<button type="button" class="pb" aria-expanded="false" onclick={() => (panel = 'formula')} data-formula-open>
@@ -478,6 +535,79 @@
 	</PopoverContent>
 </Popover>
 
+{#snippet rollupSettings(f: Field)}
+	{#if relationsHere.length === 0}
+		<p class="hint" data-rollup-hint>{m.db_rollup_no_relation()}</p>
+	{:else}
+		<label class="row">
+			<span class="lb">{m.db_rollup_relation()}</span>
+			<select
+				class="sel"
+				disabled={edit === null}
+				value={rollupRelation?.id ?? ''}
+				onchange={(event) => setRollupRelation(event.currentTarget.value)}
+				data-rollup-relation
+			>
+				{#if rollupRelation === undefined}<option value="">{m.db_rollup_pick()}</option>{/if}
+				{#each relationsHere as p (p.id)}
+					<option value={p.id}>{fieldName(p)}</option>
+				{/each}
+			</select>
+		</label>
+		{#if rollupRelation !== undefined}
+			<label class="row">
+				<span class="lb">{m.db_rollup_of()}</span>
+				<select
+					class="sel"
+					disabled={edit === null || rollupRead === undefined}
+					value={rollupOf?.id ?? ''}
+					onchange={(event) => setRollupOf(event.currentTarget.value)}
+					data-rollup-of
+				>
+					{#if rollupOf === undefined}<option value="">{rollupRead === undefined ? '…' : m.db_rollup_pick()}</option>{/if}
+					{#if rollupOf !== undefined && rollupRead?.relational.has(rollupOf.id) === true}
+						<option value={rollupOf.id}>{fieldName(rollupOf)}</option>
+					{/if}
+					{#each rollupOffered as p (p.id)}
+						<option value={p.id}>{fieldName(p)}</option>
+					{/each}
+				</select>
+			</label>
+		{/if}
+		<label class="row">
+			<span class="lb">{m.db_rollup_calc()}</span>
+			<select
+				class="sel"
+				disabled={edit === null || rollupOf === undefined}
+				value={rollupCalc}
+				onchange={(event) => edit?.setRollup(f.id, { rollup: event.currentTarget.value as RollupCalc })}
+				data-rollup-calc
+			>
+				{#each rollupCalcsShown as c (c)}
+					<option value={c}>{rollupCalcLabel(c)}</option>
+				{/each}
+			</select>
+		</label>
+		{#if edit !== null && f.type === 'number' && !rollupCalc.startsWith('percent')}
+			<label class="row">
+				<span class="lb">{m.db_prop_format()}</span>
+				<select
+					class="sel"
+					value={f.format ?? 'plain'}
+					onchange={(event) => {
+						const v = event.currentTarget.value;
+						edit?.setFormat(f.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
+					}}
+				>
+					{#each ['plain', ...NUMBER_FORMATS] as const as one (one)}
+						<option value={one}>{FORMAT_WORDS[one]()}</option>
+					{/each}
+				</select>
+			</label>
+		{/if}
+	{/if}
+{/snippet}
+
 {#snippet optionRow(o: Option, group: StatusGroup | undefined)}
 	<button type="button" class="pb" aria-label={m.db_option_edit_named({ name: o.name })} onclick={() => (panel = { option: o.id })}>
 		<OptionPill name={o.name} color={o.color} {group} /><span class="lb"></span><ChevronRight size={14} aria-hidden="true" />
@@ -590,6 +720,12 @@
 		gap: 8px;
 		min-height: 30px;
 		padding: 2px 6px;
+	}
+
+	.hint {
+		margin: 2px 6px 4px;
+		font-size: 13px;
+		color: var(--muted);
 	}
 
 	.sel,

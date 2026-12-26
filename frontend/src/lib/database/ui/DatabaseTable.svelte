@@ -1463,7 +1463,7 @@
 		after={columns.at(-1)?.field.id}
 		{view}
 		onmade={(id, type) => {
-			if (type === 'formula') openPropMenu(id);
+			if (type === 'formula' || type === 'rollup') openPropMenu(id);
 		}}
 		onclose={() => (newProp = null)}
 	/>

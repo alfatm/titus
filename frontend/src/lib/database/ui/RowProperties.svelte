@@ -474,7 +474,7 @@
 		{relations}
 		anchor={newProp}
 		onmade={(id, type) => {
-			if (type === 'formula') openPropMenu(id);
+			if (type === 'formula' || type === 'rollup') openPropMenu(id);
 			else made = id;
 		}}
 		onclose={() => (newProp = null)}

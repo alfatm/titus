@@ -4,7 +4,7 @@
 // the world: names, related rows, the clock) drops all that is kept when it changes.
 
 import type { Database, Row, Words } from '../types';
-import { fieldsOf, formulasOf, withFormulas, withResults } from './columns';
+import { fieldsOf, formulasOf, withFormulas } from './columns';
 import type { Formula, FormulaColumn } from './columns';
 
 /** Whether two columns' answers say the same. */
@@ -18,49 +18,41 @@ function sameColumns(a: ReadonlyMap<string, FormulaColumn>, b: ReadonlyMap<strin
 
 export class FormulaMemo {
 	#database: Database | null = null;
+	#properties = '';
 	#words: Words | null = null;
 	#formulas: Formula[] = [];
 	#rows = new WeakMap<Row, Row>();
 	#columns: ReadonlyMap<string, FormulaColumn> = new Map();
-	#seen: Database | null = null;
+	/** What is kept was dropped: the columns are asked again, though no row be given. */
+	#dropped = true;
 
-	/** The rows' formulas worked out, as `withFormulas` answers them, and `database` as its readers see it
-	 * (`withResults`). A row given before, the same object, under the same database and words, is not worked out again;
-	 * the same database and the same `columns` come back while the formulas' types and faults stay. */
-	work(
-		database: Database,
-		rows: readonly Row[],
-		words: Words
-	): { database: Database; rows: readonly Row[]; columns: ReadonlyMap<string, FormulaColumn> } {
+	/** The rows' formulas worked out, as `withFormulas` answers them over the fields of `database` (each rollup already
+	 * under its result's type). A row given before, the same object, under the same properties and words, is not worked
+	 * out again; the same `columns` come back while the formulas' types and faults stay. */
+	work(database: Database, rows: readonly Row[], words: Words): { rows: readonly Row[]; columns: ReadonlyMap<string, FormulaColumn> } {
 		if (database !== this.#database) {
 			const formulas = formulasOf(database);
+			const properties = JSON.stringify([database.titleName, database.properties]);
 			// a change of the views alone leaves the formulas' text, the properties they read and their results whole
-			const same =
-				this.#database !== null &&
-				JSON.stringify(formulas) === JSON.stringify(this.#formulas) &&
-				JSON.stringify(database.properties) === JSON.stringify(this.#database.properties) &&
-				database.titleName === this.#database.titleName;
-			if (!same) this.#rows = new WeakMap();
+			if (properties !== this.#properties) this.drop();
+			this.#properties = properties;
 			this.#formulas = formulas;
 			this.#database = database;
-			this.#seen = null;
 		}
 		if (words !== this.#words) {
-			this.#rows = new WeakMap();
+			this.drop();
 			this.#words = words;
 		}
 		if (this.#formulas.length === 0) {
 			if (this.#columns.size > 0) this.#columns = new Map();
-			return { database, rows, columns: this.#columns };
+			return { rows, columns: this.#columns };
 		}
 		const missing = rows.filter((row) => !this.#rows.has(row));
-		if (missing.length > 0 || this.#seen === null) {
+		if (missing.length > 0 || this.#dropped) {
+			this.#dropped = false;
 			const worked = withFormulas(missing, fieldsOf(database), this.#formulas, words);
 			missing.forEach((row, i) => this.#rows.set(row, worked.rows[i]));
-			if (this.#seen === null || !sameColumns(worked.columns, this.#columns)) {
-				this.#columns = worked.columns;
-				this.#seen = withResults(database, worked.columns);
-			}
+			if (!sameColumns(worked.columns, this.#columns)) this.#columns = worked.columns;
 		}
 		let changed = false;
 		const out = rows.map((row) => {
@@ -68,6 +60,11 @@ export class FormulaMemo {
 			if (done !== row) changed = true;
 			return done;
 		});
-		return { database: this.#seen ?? database, rows: changed ? out : rows, columns: this.#columns };
+		return { rows: changed ? out : rows, columns: this.#columns };
+	}
+
+	private drop(): void {
+		this.#rows = new WeakMap();
+		this.#dropped = true;
 	}
 }

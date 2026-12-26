@@ -8,7 +8,7 @@ import { TITLE_MAX_CHARS } from '#lib/import/fit';
 import type { DatabaseEdit } from '../edit';
 import { parseValue } from '../values';
 import { PEOPLE_MAX, ROWS_MAX, STATUS_GROUPS, VALUE_OPTIONS_MAX } from '../types';
-import type { Field, Option, Property, ReadWords, RelatedState, Row, Value } from '../types';
+import type { Database, Field, Option, Property, ReadWords, RelatedState, Row, Value } from '../types';
 
 /** What an editor of one cell is given. The owner stores; an editor never does. */
 export interface CellAsk {
@@ -54,6 +54,9 @@ export interface Relations extends RelatedPick {
 	otherSide(target: string, relation: string): Field | null | undefined;
 	/** The relation the other side `field` reads, on its database; undefined while that is not read, or it is gone. */
 	sideOf(field: Field): Field | undefined;
+	/** The properties of `target` as its document holds them, which a rollup reads (D-061); undefined while it is not
+	 * here. */
+	database(target: string): Database | undefined;
 	/** Make on `target` the other side of `relation`, named `name`, once its document is here: made (or already
 	 * standing), or why not. */
 	showOther(target: string, relation: string, name: string): Promise<'made' | 'locked' | 'refused'>;

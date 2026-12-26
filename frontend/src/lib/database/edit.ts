@@ -7,8 +7,9 @@
 // changes it, under the id it is read under (`defaultViewId`). An edit speaks of one place's views (D-056): the database's
 // own, or those of the block whose `set` it was made with; at most `VIEWS_MAX` a place, `VIEWS_ALL_MAX` in all, and the
 // last view of a place is never deleted. A relation is made by `addRelation` alone, since it needs the database it
-// points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057).
-// The default row template (D-060) is written beside them, as one step of the same undo.
+// points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057); a
+// rollup's settings name properties by id too (D-061). The default row template (D-060) is written beside
+// them, as one step of the same undo.
 
 import * as Y from 'yjs';
 
@@ -29,6 +30,7 @@ import {
 	OPTIONS_MAX,
 	OPTION_TYPES,
 	PROPERTIES_MAX,
+	ROLLUP_CALCS,
 	STATUS_GROUPS,
 	TITLE,
 	VIEWS_ALL_MAX,
@@ -40,7 +42,7 @@ import {
 	newId,
 	validId
 } from './types';
-import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, Sort, StatusGroup, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -272,6 +274,28 @@ export class DatabaseEdit {
 		return this.write(() => put(prop, 'expr', next));
 	}
 
+	/** Set rollup `id`'s settings (D-061), one step: the relation of this database it reads, the property of the related
+	 * database (or `title`) and what it works out; a key left out stays as it is. False for no rollup, an id in no
+	 * shape, a calculation that is none, or settings it holds already. */
+	setRollup(id: string, input: { relation?: string; of?: string; rollup?: RollupCalc }): boolean {
+		const prop = this.property(id);
+		if (prop === undefined || prop.get('type') !== 'rollup') return false;
+		const { relation, of, rollup } = input;
+		if ((relation !== undefined && !validId(relation)) || (of !== undefined && !validId(of))) return false;
+		if (rollup !== undefined && !ROLLUP_CALCS.includes(rollup)) return false;
+		const next: Array<[string, string | undefined]> = [
+			['relation', relation],
+			['of', of],
+			['calc', rollup]
+		];
+		const changes = next.filter(([key, value]) => value !== undefined && prop.get(key) !== value);
+		if (changes.length === 0) return false;
+		return this.write(() => {
+			for (const [key, value] of changes) put(prop, key, value);
+			return true;
+		});
+	}
+
 	/** Set a row number's prefix (D-058), as `cleanPrefix` leaves it; empty: none. Kept through a change of type, as a
 	 * format is. */
 	setPrefix(id: string, prefix: string): boolean {
@@ -300,15 +324,15 @@ export class DatabaseEdit {
 	}
 
 	/** A copy of property `id` named `name` right after it: its type, format, prefix and live options (their ids kept, as
-	 * they are the property's own), a relation's target and the relation its other side reads, a formula's text, no
-	 * values. Its id; null when there is none or past `PROPERTIES_MAX`. */
+	 * they are the property's own), a relation's target and the relation its other side reads, a formula's text, a
+	 * rollup's settings, no values. Its id; null when there is none or past `PROPERTIES_MAX`. */
 	duplicateProperty(id: string, name: string): string | null {
 		const source = this.property(id);
 		const entries = this.placeable(id);
 		if (source === undefined || entries === null) return null;
 		return this.write(() => {
 			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
-			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr']) {
+			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr', 'relation', 'of', 'calc']) {
 				const v = source.get(key);
 				if (v !== undefined) copy.set(key, v);
 			}
@@ -604,11 +628,11 @@ export class DatabaseEdit {
 		});
 	}
 
-	/** What view `viewId`'s cards preview (D-062): `NO_COVER`, a files property's id, or null for each row's page. Kept
+	/** What view `viewId`'s cards preview (D-062): `NO_COVER`, the id of a property that shows files or may, or null for each row's page. Kept
 	 * whatever kind the view is turned into. */
 	setCover(viewId: string, cover: string | null): boolean {
 		const shown = this.shown(viewId);
-		const fits = cover === null || cover === NO_COVER || shown?.database.properties.some((p) => p.id === cover && p.type === 'files') === true;
+		const fits = cover === null || cover === NO_COVER || shown?.database.properties.some((p) => p.id === cover && asSeen(p).some((f) => f.type === 'files')) === true;
 		if (shown === undefined || !fits || (shown.view.cover ?? null) === cover) return false;
 		return this.write(() => {
 			const view = this.viewEntry(viewId);
