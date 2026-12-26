@@ -3,6 +3,7 @@
 // between pages. The write is D-022: the target page's room stores the blocks, and the source removes its
 // own copy only once the answer says so.
 
+import type { NewDatabaseKind } from '#lib/database/create';
 import type { BlockData } from './model/page';
 
 /** A page blocks may go to. */
@@ -27,6 +28,8 @@ export interface MentionPage {
 	icon: string | null;
 	/** The ancestors' titles joined by ' / '; '' at the top level. */
 	path: string;
+	/** The page is a database (D-052). */
+	database?: true;
 }
 
 /** A member of the workspace as a person's chip and the `@` list show them (D-029). */
@@ -56,6 +59,9 @@ export interface PageOps {
 	append(id: string, blocks: BlockData[], title?: string, from?: readonly string[]): Promise<AppendResult>;
 	/** A new untitled page under the open one, after its last child: its id, or null when it could not be made. */
 	createChild(): Promise<string | null>;
+	/** A new untitled database of `kind` under the open one, after its last child, in a new database's first shape
+	 * (D-053): its id, or null when it could not be made. */
+	createDatabase(kind: NewDatabaseKind): Promise<string | null>;
 	/** Every standing page (the open one included), in the tree's order, from the tree query's cache; undefined while
 	 * the cache holds no answer. `path`: the ancestors' titles joined by ' / ', '' at the top level. Synchronous. */
 	pages(): MentionPage[] | undefined;

@@ -19,10 +19,10 @@
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
 // the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF, web bookmark,
 // embed), the page rows (sub-page and page link), the table (D-031), the table of contents, the breadcrumb, an equation
-// block, a Mermaid diagram (D-048), an equation inside the text, a date inside it (D-044) and a date with a reminder (D-045) are in. The rows left out come from the lanes that bring them: columns,
-// templates, button, synced block and the databases wait for after the first version.
+// block, a Mermaid diagram (D-048), an equation inside the text, a date inside it (D-044), a date with a reminder (D-045),
+// columns (D-049) and the databases (D-056) are in. Templates, button and synced block wait for after the first version.
 
-import { Bookmark, FilePlus, FileSymlink, FileText, Globe, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
+import { Bookmark, DatabaseZap, FilePlus, FileSymlink, FileText, Globe, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
 import type { LucideIcon } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
@@ -39,6 +39,8 @@ import { caretOffset } from './caret';
 import { colorSection } from './color';
 import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, COLUMN_ITEMS, DATE_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, MERMAID_ITEM, REMIND_ITEM, TABLE_ITEM, TOC_ITEM, columnCount, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
+import type { NewDatabaseKind } from '#lib/database/create';
+import { kindIcon, kindLabel } from '#lib/database/ui/labels';
 import { anyInFlight, openMoveTo } from './move-to';
 import { ACCEPT } from './media/files';
 import type { MediaKind } from './media/files';
@@ -51,13 +53,16 @@ import { chipAt, openFresh, openTexBlock } from './math-chip';
 import { DATE_SEL, dateSpan, openDateChip } from './date-chip';
 import { localDay } from './date-words';
 import { dateText, remindAt } from './model/date';
-import { openPageLink, subPageAt } from './page-block';
+import { databaseAt, openDatabaseLink, openPageLink, subPageAt } from './page-block';
 import { cellKey } from './table-cell';
 
 export type { SlashKind } from './kinds';
 
 /** A row of *Media*: a file kind, opening its picker, or a web address's, opening the address field (D-043). */
 export type SlashMedia = MediaKind | 'bookmark' | 'embed';
+
+/** A row of *Database* (D-056): a new database of a kind shown here, or a standing one shown with views of its own. */
+export type SlashDatabase = NewDatabaseKind | 'linked';
 
 /** The block actions the slash menu offers (owner C6 b). */
 export type SlashAction = 'duplicate' | 'delete' | 'moveto' | 'turn';
@@ -144,7 +149,9 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
  * the two v1 kinds stand after *Basic blocks*, and `media` runs for a chosen one. With `pages`, the
  * *Pages* rows (sub-page, page link) stand right after *Media* — after *Basic blocks* when there is no
  * media — and `pages` runs for a chosen one; the caller offers them only where the editor has `nav.ops`. With
- * `columns`, the rows *2 columns* … *5 columns* close *Advanced blocks* (D-049). */
+ * `columns`, the rows *2 columns* … *5 columns* close *Advanced blocks* (D-049). With `databases`, the *Database* rows
+ * stand right after *Advanced blocks* — after them, so `/table` still finds the simple table first — and `databases`
+ * runs for a chosen one; offered where the *Pages* rows are. */
 export function slashEntries(
 	query: string,
 	pick: (kind: SlashKind) => void,
@@ -153,7 +160,8 @@ export function slashEntries(
 	moves = false,
 	media?: (kind: SlashMedia) => void,
 	pages?: (row: 'subpage' | 'link') => void,
-	columns = false
+	columns = false,
+	databases?: (row: SlashDatabase) => void
 ): MenuEntry[] {
 	const [basic, advanced] = blockSections(pick, columns);
 	return slashMenu(query, [
@@ -161,6 +169,7 @@ export function slashEntries(
 		...(media === undefined ? [] : [mediaSection(media)]),
 		...(pages === undefined ? [] : [pagesSection(pages)]),
 		advanced,
+		...(databases === undefined ? [] : [databaseSection(databases)]),
 		colorSection(paint),
 		actionSection(act, moves)
 	]);
@@ -185,6 +194,19 @@ function canColumn(state: SlashState): boolean {
  * one (`nav.ops` is null): the rows then stand out of the menu entirely. */
 function pagePicker(state: SlashState): ((row: 'subpage' | 'link') => void) | undefined {
 	return state.assist.nav.ops === null ? undefined : (row) => pickPageRow(row, state);
+}
+
+/** The *Database* seam for this menu, or none where the *Pages* rows stand out of it (`pagePicker`). */
+function databasePicker(state: SlashState): ((row: SlashDatabase) => void) | undefined {
+	return state.assist.nav.ops === null ? undefined : (row) => pickDatabaseRow(row, state);
+}
+
+/** A row of *Database*: the close leaves `/query` to the pick, then a kind makes a database and shows it here, or
+ * *Linked view* opens its picker under the block's row. */
+function pickDatabaseRow(row: SlashDatabase, state: SlashState): void {
+	state.picked = true;
+	if (row === 'linked') openDatabaseLink(state.assist, state.start, state.query);
+	else void databaseAt(state.assist, state.start, state.query, row);
 }
 
 /** A row of *Pages*: the close leaves `/query` to the pick (`afterClose`'s rule), then *Sub-page*
@@ -223,7 +245,8 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 			moves,
 			(kind) => applyMedia(kind, state),
 			pagePicker(state),
-			canColumn(state)
+			canColumn(state),
+			databasePicker(state)
 		),
 		{
 			keyboard: true,
@@ -272,7 +295,8 @@ export function updateSlash(): boolean {
 		moves,
 		(kind) => applyMedia(kind, state),
 		pagePicker(state),
-		canColumn(state)
+		canColumn(state),
+		databasePicker(state)
 	);
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
@@ -360,6 +384,26 @@ function pagesSection(pages: (row: 'subpage' | 'link') => void): SlashSection {
 				'page subpage sub-page child new страница подстраница вложенная новая'
 			),
 			row('link', m.slash_page_link, m.slash_page_link_hint, FileSymlink, 'link page mention ссылка страница упоминание')
+		]
+	};
+}
+
+/** The *Database* section (offidia's database rows of its slash menu, D-056): *Table*, *Board* and *List* make a new
+ * database under this page shown here as that view; *Linked view of a database* shows a standing one with views of its
+ * own. Each row is found by the word *database* too, in English and Russian. */
+function databaseSection(databases: (row: SlashDatabase) => void): SlashSection {
+	const shared = 'database db база данных бд';
+	const row = (which: SlashDatabase, label: () => string, hint: () => string, icon: LucideIcon, keywords: string): SlashRow => ({
+		item: { label: label(), hint: hint(), icon, action: () => databases(which) },
+		words: [...keywords.split(' '), ...shared.split(' ')]
+	});
+	return {
+		title: m.slash_section_database(),
+		rows: [
+			row('table', () => kindLabel('table'), m.slash_db_table_hint, kindIcon('table'), 'table inline таблица'),
+			row('board', () => kindLabel('board'), m.slash_db_board_hint, kindIcon('board'), 'board kanban доска канбан'),
+			row('list', () => kindLabel('list'), m.slash_db_list_hint, kindIcon('list'), 'list список'),
+			row('linked', m.slash_db_linked, m.slash_db_linked_hint, DatabaseZap, 'linked view link связанное представление ссылка')
 		]
 	};
 }

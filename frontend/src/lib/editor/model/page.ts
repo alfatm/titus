@@ -893,7 +893,9 @@ export class PageModel {
 			const m = this.live(id);
 			if (m === undefined) return;
 			const from = blockType(m);
-			if (from === 'table' || type === 'table') return;
+			// a table and a database block are turned into nothing, and nothing into them (D-031, D-056)
+			const turnless = from === 'table' || type === 'table' || from === 'database' || type === 'database';
+			if (turnless) return;
 			// A change to the type it already has changes nothing — its fields (a code block's `lang`) stay.
 			if (from === type) return;
 			const isToggle = from === 'toggle' || (m.get('toggle') === true && isHeading(from));

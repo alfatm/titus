@@ -6,7 +6,8 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055, D-056).
+database. The second wave is being built (D-053, D-055, D-056): a database also shows inside another page, as a block
+made or linked from the slash menu.
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -98,7 +99,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; no `/table` in the text | a database shown inside another page is the second wave |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board* and *List* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one; no *Calendar* row yet | a database is made where it is wanted, as in offidia; a calendar waits for the call that makes a database to know a calendar view |
+| A new database's first shape | the same from the sidebar and the slash menu: a table or a list with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -216,6 +218,9 @@ stay in the database's document.
 | A view of a block changed | one edit of the database, in its history, under its lock; a locked database changes no view of any block |
 | A filter or a sort of one's own (D-054) | as on the database's page, kept by view |
 | The database restored to a version | brings back every place's views as they stood |
+| A linked view made from the slash menu | a block with a fresh `set` over the database picked; nothing is written into the database until one of its views is first changed, and until then the place shows a table of its own | a look at a database leaves no trace in its history |
+| Undo after a database is made or linked from the slash menu | takes the block away, one step with the typed `/…` given back; a database made stays in the tree (D-022), and Redo brings the block back over it | a page made on the server is no step of the text's undo |
+| The block's ⋯ | *Open as page* and *Copy link to database* beside every block's rows; *Duplicate* gives the same database and the same place; *Turn into* offers nothing, and no text turns into a database block | a view turned into text would be lost from the page, and a text has nothing a database is made of |
 
 **Why:** one document, one undo and one lock hold everything of a view, wherever it is shown; a view's settings have no
 second home in the block's page to fall out of step with the database's properties, and a property deleted or renamed

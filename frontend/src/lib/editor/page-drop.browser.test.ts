@@ -35,6 +35,7 @@ const ops: PageOps = {
 	targets: async () => [],
 	append: async () => ({ ok: false, reason: 'failed' }),
 	createChild: async () => null,
+	createDatabase: async () => null,
 	pages: () => undefined,
 	watchPages: () => () => {}
 };

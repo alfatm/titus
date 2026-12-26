@@ -43,7 +43,7 @@ type YEntry = Y.Map<unknown>;
 export type StatusNames = Readonly<Record<StatusGroup, string>>;
 
 /** offidia's colours of a new status's options (`statusDefault`); `todo`'s is the default one. */
-const STATUS_COLORS: Readonly<Record<StatusGroup, string | undefined>> = { todo: undefined, doing: 'blue', done: 'green' };
+export const STATUS_COLORS: Readonly<Record<StatusGroup, string | undefined>> = { todo: undefined, doing: 'blue', done: 'green' };
 
 function cut(name: string): string {
 	return name.slice(0, NAME_MAX);

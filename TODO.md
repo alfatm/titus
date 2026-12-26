@@ -274,3 +274,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseBlock.svelte:165: in the history, the trash, a template's preview and print, a database shown in a page is a line with its link, not its title and table: those views have no rooms of their own to read the database through.
 - frontend/src/lib/editor/media/drop.ts (`onDrop`): a file dropped over a database shown in the page lands as a block of the page beside it; no view takes a file.
 - frontend/src/lib/collab/page-databases.svelte.ts: a database left lingers 5 s before its room is closed, longer while it holds unsaved edits; a page with many databases scrolled past keeps each open meanwhile.
+- api/databases.graphql `ViewKind`: the call that makes a database knows no `calendar`, so the slash menu offers no *Calendar* row; adding it there (and `'calendar'` to `slash.ts`'s database rows, with a date property in `database/create.ts`'s `firstShape`) brings the row.
+- frontend/src/lib/database/ui/name-on-show.ts: a database made from the slash menu whose block is never shown (the page closed before the answer) keeps its ask to take the focus until a block of it is next shown in a state to be named.
+- frontend/src/lib/editor/page-block.ts `openDatabaseLink`: a database row of the tree's cache only; a database in the trash, or one under a page the tree does not hold, is not offered.

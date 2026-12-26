@@ -36,6 +36,7 @@ function base(): PageOps {
 		targets: async () => [],
 		append: async () => ({ ok: true, count: 0 }),
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: () => [TREE_PAGE],
 		trail: (pageId: string) => (pageId === 'p1' ? [TREE_PAGE] : []),
 		watchPages: () => () => {},

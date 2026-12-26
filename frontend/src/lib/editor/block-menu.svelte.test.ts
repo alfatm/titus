@@ -4,7 +4,7 @@
  * runs, and the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank the rows by. Each test names
  * in a comment the mutation it catches.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { isRow, isSection } from '#lib/ui/menu';
@@ -17,6 +17,12 @@ import { PageUndo } from './model/undo';
 import type { Restore } from './model/undo';
 import type { EditorNav } from './nav';
 import { slashMenu } from './slash';
+import type { PageOps } from './page-ops';
+
+const copyStub = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('#lib/ui/clipboard', () => ({ copyText: copyStub }));
+const openStub = vi.hoisted(() => vi.fn());
+vi.mock('./link', async (original) => ({ ...(await original<typeof import('./link')>()), openHref: openStub }));
 
 /** The page of `block-actions.svelte.test.ts`: `a` p "A", `b` p "B", `c` p "C" indent 1, `d` p "D", over
  * the same fake nav. */
@@ -278,5 +284,56 @@ describe('the block menu over a table', () => {
 		expect(undo.canUndo()).toBe(true);
 		undo.undo();
 		expect(model.block(t)).toBeUndefined();
+	});
+});
+
+describe('the block menu over a database block', () => {
+	it('offers its database\'s Open as page and Copy link to database in place of Turn into, and no Turn into page', () => {
+		// Mutation caught: turn rows offered for a database block (a pick would turn the view into text); the database's
+		// rows missing, or opening and copying the block's page instead of the database; *Turn into page* offered (it
+		// would make a page of a view).
+		const { model, ctx } = page();
+		const [d] = model.insert({}, [{ type: 'database', indent: 0, page: 'db-1', set: 'SETaaaaaaaaa' }]);
+		const withOps: ActionCtx = { ...ctx, nav: { ...ctx.nav, ops: {} as PageOps } };
+		const entries = blockMenuEntries(withOps, [d], 'P', null);
+		const list = shown(entries);
+		expect(list).not.toContain('Turn into');
+		expect(list).not.toContain('Turn into page');
+		for (const label of TURN_LABELS) expect(list).not.toContain(label);
+		expect(list).toContain('Copy link to block');
+		expect(list.slice(list.indexOf('Database'))).toEqual(['Database', 'Open as page', 'Copy link to database']);
+		rowOf(entries, 'Open as page').action?.();
+		expect(openStub).toHaveBeenCalledWith('#p/db-1');
+		rowOf(entries, 'Copy link to database').action?.();
+		expect(copyStub).toHaveBeenCalledWith(`${location.origin}/p/db-1`, expect.any(String));
+	});
+
+	it('Duplicate gives a block of the same database and the same place among its views', () => {
+		// Mutation caught: the copy dropping `page` (a block naming nothing) or `set` (it would show the database's own
+		// views), or drawing a fresh `set` (a copy showing an empty place, D-056).
+		const { model, ctx } = page();
+		const [d] = model.insert({}, [{ type: 'database', indent: 0, page: 'db-1', set: 'SETaaaaaaaaa' }]);
+		rowOf(blockMenuEntries(ctx, [d], 'P', null), 'Duplicate').action?.();
+		const copies = model.blocks().filter((b) => b.type === 'database');
+		expect(copies).toHaveLength(2);
+		expect(copies.map((b) => [b.page, b.set])).toEqual([
+			['db-1', 'SETaaaaaaaaa'],
+			['db-1', 'SETaaaaaaaaa']
+		]);
+	});
+
+	it('a turn over a selection holding a database block turns the text and leaves the database block as it is', () => {
+		// Mutation caught: the database block turned into a heading along with the text (its view gone from the page), or
+		// the model letting a turn write a database block's type at all.
+		const { model, ctx, ids } = page();
+		const [d] = model.insert({ after: ids[0] }, [{ type: 'database', indent: 0, page: 'db-1' }]);
+		rowOf(blockMenuEntries(ctx, [ids[0], d], 'P', null), 'Heading 1').action?.();
+		expect(model.block(ids[0])?.type).toBe('h1');
+		expect(model.block(d)?.type).toBe('database');
+		expect(model.block(d)?.page).toBe('db-1');
+		model.convert(d, 'p');
+		model.convert(ids[1], 'database');
+		expect(model.block(d)?.type).toBe('database');
+		expect(model.block(ids[1])?.type).toBe('p');
 	});
 });

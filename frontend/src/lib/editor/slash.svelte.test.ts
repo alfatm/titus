@@ -6,10 +6,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+import * as m from '#lib/paraglide/messages.js';
+
 import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { slashEntries, slashMenu, matchRank, normalQuery, rankRows } from './slash';
-import type { SlashAction, SlashKind, SlashRow, SlashSection } from './slash';
+import type { SlashAction, SlashDatabase, SlashKind, SlashRow, SlashSection } from './slash';
 
 /** The entries' shape as one list: section titles and row labels alike. */
 const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : isRow(entry) ? entry.label : entry.note));
@@ -205,6 +207,40 @@ describe('the page rows', () => {
 		expect(shownNoMedia.slice(at + 1, at + 3)).toEqual(['Sub-page', 'Link to page']);
 		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).not.toContain('Pages');
 		expect(labels(slashEntries('', () => {}, () => {}, () => {}))).not.toContain('Sub-page');
+	});
+
+	it('the Database section stands after Advanced blocks where its seam is given, its rows found by database and by their kinds', () => {
+		// Mutation caught: the section offered without its seam (an editor that reaches no page would be asked for a
+		// database); placed before Advanced blocks (`/table` + Enter would make a database instead of a simple table); a
+		// row wired to another kind; the word *database*, English or Russian, finding none of its rows.
+		const sections = (entries: MenuEntry[]): string[] =>
+			entries.flatMap((entry) => (isSection(entry) ? [entry.section] : []));
+		const databases = vi.fn<(row: SlashDatabase) => void>();
+		const entries = slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases);
+		expect(sections(entries)).toEqual(['Basic blocks', 'Pages', 'Advanced blocks', 'Database', 'Color', 'Actions']);
+		const list = shown(entries);
+		expect(list.slice(list.indexOf('Database'), list.indexOf('Database') + 5)).toEqual([
+			'Database',
+			'Table',
+			'Board',
+			'List',
+			'Linked view of a database'
+		]);
+		expect(sections(slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}))).not.toContain('Database');
+		const db = entries.slice(list.indexOf('Database') + 1, list.indexOf('Database') + 5);
+		for (const row of db) if (isRow(row)) row.action?.();
+		expect(databases.mock.calls.map((call) => call[0])).toEqual(['table', 'board', 'list', 'linked']);
+		const found = (q: string): string[] => labels(slashEntries(q, () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases));
+		for (const q of ['database', 'база данных']) {
+			expect(found(q), q).toEqual(expect.arrayContaining(['Table', 'Board', 'List', 'Linked view of a database']));
+			expect(found(q).filter((one) => one === 'Table'), q).toHaveLength(1);
+		}
+		const tables = slashEntries('table', () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases).filter(isRow);
+		expect(tables.slice(0, 2).map((row) => [row.label, row.hint])).toEqual([
+			['Table', m.slash_table_hint()],
+			['Table', m.slash_db_table_hint()]
+		]);
+		expect(found('доска')).toEqual(['Board']);
 	});
 
 	it('a page row runs its row through the seam, and the query finds the rows by their Russian words', () => {

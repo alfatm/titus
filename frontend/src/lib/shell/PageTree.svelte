@@ -82,8 +82,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { openWithTitleSelect } from '#lib/collab/title-select';
-	import { faultOf } from '#lib/database/rows-api';
-	import { faultText } from '#lib/database/ui/DatabaseView.svelte';
+	import { makeDatabase } from '#lib/database/create';
 	import { noSession } from '#lib/session/session.svelte';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { openExport } from '#lib/export/export-dialog.svelte';
@@ -134,8 +133,6 @@
 	const restorePage = createMutation(() => api.pagesservice.restore.mutationOptions());
 	const placePage = createMutation(() => api.pagesservice.setPlace.mutationOptions());
 	const queryClient = useQueryClient();
-	/** The empty rows a new database starts with, as offidia's. */
-	const START_ROWS = 3;
 
 	/** The tree's pages, in the server's order; no answer yet is no pages to draw. */
 	const pages: TreePage[] = $derived(
@@ -266,38 +263,22 @@
 
 	/**
 	 * *New database* (offidia's `addRootDatabase`, D-053): a database at the top level or under `parent`, after the last
-	 * page there, its title empty and no view (a table over every property is what stands), then three empty rows, as
-	 * offidia starts one; it opens with its title selected. Rows that cannot be made leave the database standing, and
-	 * say so; a database that cannot be made says so as a page does.
+	 * page there, in the first shape every new table has (`makeDatabase`); it opens with its title selected. A database
+	 * that cannot be made says so as a page does.
 	 */
 	async function newDatabase(parent: TreePage | null): Promise<void> {
 		const parentId = parent?.id ?? null;
 		const after = lastChildId(pages, parentId);
-		let created: Page;
+		let created: string;
 		try {
-			created = await createDatabase.mutateAsync({
-				id: crypto.randomUUID(),
-				parent_id: parentId ?? undefined,
-				after_id: after ?? undefined,
-				title: '',
-				properties: [],
-				views: []
-			});
+			created = await makeDatabase({ parentId, afterId: after }, 'table', (input) => createDatabase.mutateAsync(input));
 		} catch (error) {
 			sayRefused(error, m.tree_create_failed());
 			return;
 		}
 		refreshTree();
-		try {
-			await api.databasesservice.createRows.call({
-				database_id: created.id,
-				rows: Array.from({ length: START_ROWS }, () => ({ id: crypto.randomUUID(), title: '' }))
-			});
-		} catch (error) {
-			if (noSession(error) === null) toast(m.db_rows_start_failed({ fault: faultText(faultOf(error)) }));
-		}
 		if (parent !== null) folds.openAll([parent.id]);
-		void openWithTitleSelect(created.id);
+		void openWithTitleSelect(created);
 	}
 
 	/** The menu row of *New database*, under `parent` or at the top level. */

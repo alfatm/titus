@@ -121,6 +121,7 @@ async function beePage(withOps = true): Promise<{
 			return { ok: true, count: 1 };
 		},
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: () => undefined,
 		watchPages: () => () => {}
 	};
@@ -430,6 +431,7 @@ describe('the slash menu', () => {
 			targets: async () => [],
 			append: async () => ({ ok: true, count: 0 }),
 			createChild: async () => null,
+			createDatabase: async () => null,
 			pages: () => undefined,
 			watchPages: () => () => {},
 			me: () => me
