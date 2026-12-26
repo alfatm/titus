@@ -276,3 +276,43 @@ pub async fn rows_in_order(pool: &PgPool, database: PageId, ids: &[PageId]) -> e
     let mut by_id: HashMap<PageId, Row> = found.into_iter().map(|row| (row.id, row)).collect();
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
 }
+
+/// The row templates of `database` that stand (D-060), in the order they were made (ties by id). While the database
+/// itself does not stand, none: its templates come back with it. No page is [`Error::NotFound`], a page that is no
+/// database [`Error::NotADatabase`]. One snapshot.
+pub async fn row_templates(pool: &PgPool, database: PageId) -> erris::Result<Vec<crate::Page>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
+    let marked: Option<bool> = sqlx::query_scalar("SELECT database FROM pages WHERE id = $1")
+        .bind(database.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+    match marked {
+        None => return Err(Error::NotFound(database).into()),
+        Some(false) => return Err(Error::NotADatabase(database).into()),
+        Some(true) => {}
+    }
+    let standing = crate::standing_on(&mut tx, database).await?;
+    if standing != crate::Standing::Open {
+        tx.commit().await?;
+        return Ok(Vec::new());
+    }
+    let found = sqlx::query(
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
+                c.name AS created_by_name,
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
+         FROM pages p
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
+         JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
+         WHERE p.template_of = $1 AND p.trashed_at IS NULL
+         ORDER BY p.created_at, p.id",
+    )
+    .bind(database.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(found.iter().map(crate::page_of).collect())
+}

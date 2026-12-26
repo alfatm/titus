@@ -21,7 +21,13 @@ async fn member(pool: &PgPool, name: &str) -> erris::Result<UserId> {
 }
 
 fn original(page: &pages::Page) -> Original {
-    Original { id: page.id, parent_id: page.parent_id, position: page.position.clone(), database: page.database }
+    Original {
+        id: page.id,
+        parent_id: page.parent_id,
+        position: page.position.clone(),
+        database: page.database,
+        template_of: None,
+    }
 }
 
 fn refused_as(report: &erris::Report, wanted: impl FnOnce(&Error) -> bool) -> bool {
@@ -90,8 +96,8 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
     let b2 = PageId::generate();
     let c2 = PageId::generate();
     let below = [
-        CopyBelow { id: b2, parent: a2, position: b.position.clone(), database: false },
-        CopyBelow { id: c2, parent: b2, position: c.position.clone(), database: false },
+        CopyBelow { id: b2, parent: a2, position: b.position.clone(), database: false, template_of: false },
+        CopyBelow { id: c2, parent: b2, position: c.position.clone(), database: false, template_of: false },
     ];
     let mut tx = pool.begin().await?;
     place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below, crate::databases::ROWS_MAX).await?;
@@ -155,10 +161,11 @@ async fn a_parent_that_is_no_copy_placed_before_is_refused() -> erris::Result<()
     let x = pages::create(pool, by, None, None).await?;
     let a = pages::create(pool, by, None, Some(x.id)).await?;
     let (a2, b2, c2) = (PageId::generate(), PageId::generate(), PageId::generate());
-    let unrelated = [CopyBelow { id: b2, parent: x.id, position: "a0".to_owned(), database: false }];
+    let unrelated =
+        [CopyBelow { id: b2, parent: x.id, position: "a0".to_owned(), database: false, template_of: false }];
     let child_first = [
-        CopyBelow { id: c2, parent: b2, position: "a0".to_owned(), database: false },
-        CopyBelow { id: b2, parent: a2, position: "a0".to_owned(), database: false },
+        CopyBelow { id: c2, parent: b2, position: "a0".to_owned(), database: false, template_of: false },
+        CopyBelow { id: b2, parent: a2, position: "a0".to_owned(), database: false, template_of: false },
     ];
     for below in [&unrelated[..], &child_first[..]] {
         let mut tx = pool.begin().await?;

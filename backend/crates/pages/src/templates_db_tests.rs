@@ -238,9 +238,9 @@ async fn copies_land_after_the_pages_under_a_page_and_go_to_the_trash_whole() ->
     let own = pages::create(pool, by, Some(page.id), None).await?;
     let (first, second, deeper) = (PageId::generate(), PageId::generate(), PageId::generate());
     let below = [
-        CopyBelow { id: first, parent: page.id, position: own.position.clone(), database: false },
-        CopyBelow { id: second, parent: page.id, position: own.position.clone(), database: false },
-        CopyBelow { id: deeper, parent: first, position: own.position.clone(), database: false },
+        CopyBelow { id: first, parent: page.id, position: own.position.clone(), database: false, template_of: false },
+        CopyBelow { id: second, parent: page.id, position: own.position.clone(), database: false, template_of: false },
+        CopyBelow { id: deeper, parent: first, position: own.position.clone(), database: false, template_of: false },
     ];
     let mut tx = pool.begin().await?;
     place_below(&mut tx, by, page.id, &below).await?;

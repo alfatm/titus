@@ -124,6 +124,9 @@ pub struct Page {
     pub icon: Option<String>,
     /// The page is a template: it stands at no parent, outside the tree, and pages are made from it.
     pub template: bool,
+    /// The database this template is for (D-060): rows of it are made from it. `None` for a page template and for any
+    /// other page.
+    pub template_of: Option<PageId>,
     /// The page is a database (D-052): the pages right under it are its rows, which the tree leaves out.
     pub database: bool,
     pub created_by: UserId,
@@ -162,7 +165,7 @@ pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
              SELECT p.id, p.database FROM pages p JOIN visible v ON p.parent_id = v.id
              WHERE p.trashed_at IS NULL AND NOT v.database
          )
-         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
                 c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -179,18 +182,20 @@ pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
     Ok(rows.iter().map(page_of).collect())
 }
 
-/// Every template that stands and every page under one that stands, in the order [`tree`] answers the workspace's:
-/// by parent, the top level first, then by position within each parent. As in the tree, the walk stops at a database:
-/// its rows and the pages under them are left out (D-052).
+/// Every page template that stands and every page under one that stands, in the order [`tree`] answers the
+/// workspace's: by parent, the top level first, then by position within each parent. A row template (D-060) is no page
+/// template: it and the pages under it are left out. As in the tree, the walk stops at a database: its rows and the
+/// pages under them are left out (D-052).
 pub async fn templates(pool: &PgPool) -> erris::Result<Vec<Page>> {
     let rows = sqlx::query(
         "WITH RECURSIVE kept AS (
-             SELECT id, database FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND template
+             SELECT id, database FROM pages
+             WHERE parent_id IS NULL AND trashed_at IS NULL AND template AND template_of IS NULL
              UNION ALL
              SELECT p.id, p.database FROM pages p JOIN kept k ON p.parent_id = k.id
              WHERE p.trashed_at IS NULL AND NOT k.database
          )
-         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
                 c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -222,7 +227,7 @@ pub async fn get(pool: &PgPool, id: PageId) -> erris::Result<Page> {
 pub async fn by_ids(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Page>> {
     let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
     let rows = sqlx::query(
-        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
                 c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -273,7 +278,7 @@ const PLACES_UP: &str = "WITH RECURSIVE up AS (
          SELECT up.ord, up.depth + 1, p.id, p.parent_id FROM pages p JOIN up ON p.id = up.parent_id
      )
      SELECT up.ord, up.depth, p.trashed_at IS NOT NULL AS trashed,
-            p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+            p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
             c.name AS created_by_name,
             (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
             (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -350,7 +355,7 @@ pub async fn under(pool: &PgPool, id: PageId) -> erris::Result<Under> {
              WHERE p.trashed_at IS NULL
          )
          SELECT count(*) OVER () AS total,
-                p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
                 c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -426,7 +431,8 @@ pub async fn create_within(
 /// itself or one of its own descendants: the tree stays a tree. An `after` that is not a child of the named
 /// parent is refused as [`Error::NotASibling`] — the page to stand behind must stand in the row being
 /// joined; standing after itself, where it already stands, asks nothing of the tree and answers the calm
-/// success of a no-op. A template moved under a page loses its mark there: a template stands at no parent. A page moved
+/// success of a no-op. A template moved under a page loses its mark there, and a row template the database it names
+/// (D-060): a template stands at no parent; moved under a database, its own or another, it is a row there. A page moved
 /// under a database it is not already in, which holds [`databases::ROWS_MAX`] rows, is [`Error::Full`].
 pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: Option<PageId>) -> erris::Result<()> {
     move_within(pool, id, parent, after, databases::ROWS_MAX).await?;
@@ -466,9 +472,12 @@ pub async fn move_within(
         databases::ensure_room(&mut tx, parent, 1, rows_max).await?;
     }
     let position = position_for(&mut tx, parent, after, id).await?;
-    // A template moved under a page becomes an ordinary page there; at the top level it stays what it was.
+    // A template moved under a page becomes an ordinary page there, naming no database; at the top level it stays what
+    // it was.
     sqlx::query(
-        "UPDATE pages SET parent_id = $2, position = $3, template = template AND $2::uuid IS NULL WHERE id = $1",
+        "UPDATE pages SET parent_id = $2, position = $3, template = template AND $2::uuid IS NULL,
+                          template_of = CASE WHEN $2::uuid IS NULL THEN template_of END
+         WHERE id = $1",
     )
     .bind(id.0)
     .bind(parent.map(|parent_id| parent_id.0))
@@ -580,7 +589,7 @@ pub async fn standing(pool: &PgPool, id: PageId) -> erris::Result<Standing> {
 /// Every page the trash holds — the marked pages, whatever stands over them — newest first.
 pub async fn trashed(pool: &PgPool) -> erris::Result<Vec<TrashedPage>> {
     let rows = sqlx::query(
-        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
                 c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -618,7 +627,7 @@ where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
     let row = sqlx::query(
-        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
                 c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
@@ -820,6 +829,7 @@ fn page_of(row: &PgRow) -> Page {
         title: row.get("title"),
         icon: row.get("icon"),
         template: row.get("template"),
+        template_of: row.get::<Option<uuid::Uuid>, _>("template_of").map(PageId),
         database: row.get("database"),
         created_by: UserId(row.get("created_by")),
         created_by_name: row.get("created_by_name"),

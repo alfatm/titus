@@ -1,11 +1,13 @@
 //! *Duplicate* (D-030): a page and the pages under it copied as new pages, in one transaction — the tree rows
 //! and every copy's first edit stand together or not at all. A template is made the same way, and so is a page made
-//! from one; a template written into a page builds its copies here too.
+//! from one, a row template and a row made from one (D-060); a template written into a page builds its copies here too.
 
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
+use model::values::Value;
 use pages::copy::CopyBelow;
+use pages::filled::Placed;
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -36,21 +38,38 @@ pub(crate) struct CopyLimits {
 pub(crate) const COPY_LIMITS: CopyLimits =
     CopyLimits { pages: COPY_MAX_PAGES, bytes: COPY_MAX_BYTES, rows: pages::databases::ROWS_MAX };
 
-/// How one copy is made: where its top copy stands, what it is titled, and whether it keeps the lock.
+/// How one copy is made: where its top copy stands, and what its documents carry.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CopyAs<'a> {
-    /// The top copy's title; `None`, or an empty string, keeps the original's.
-    pub(crate) title: Option<&'a str>,
     /// Where the top copy stands, and whether it is a template.
     pub(crate) top: pages::copy::TopAt,
+    /// What the copies' documents carry.
+    pub(crate) carry: Carry<'a>,
+}
+
+/// What the documents of one copy carry of their originals'.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Carry<'a> {
+    /// The top copy's title; `None`, or an empty string, keeps the original's.
+    pub(crate) title: Option<&'a str>,
     /// Whether the copies keep their originals' lock (D-039): a duplicate does, a template's copy in or out does not.
     pub(crate) keep_lock: bool,
+    /// The top copy is a row started from a row template (D-060): untitled, these values standing over the
+    /// template's.
+    pub(crate) row: Option<&'a [(String, Value)]>,
+}
+
+impl Carry<'_> {
+    /// A template's copy, in or out: titled `title`, unlocked.
+    pub(crate) fn unlocked(title: Option<&str>) -> Carry<'_> {
+        Carry { title, keep_lock: false, row: None }
+    }
 }
 
 impl CopyAs<'_> {
     /// *Duplicate* (D-030): beside the original, every field carried.
     pub(crate) fn duplicate(title: Option<&str>) -> CopyAs<'_> {
-        CopyAs { title, top: pages::copy::TopAt::Beside, keep_lock: true }
+        CopyAs { top: pages::copy::TopAt::Beside, carry: Carry { title, keep_lock: true, row: None } }
     }
 }
 
@@ -62,28 +81,35 @@ pub(crate) async fn copy_page<J: Journal>(
     original: PageId,
     copy: CopyAs<'_>,
 ) -> erris::Result<PageId> {
-    copy_page_within(pool, journal, by, original, copy, COPY_LIMITS).await
+    let top = PageId::generate();
+    copy_page_within(pool, journal, by, original, top, copy, COPY_LIMITS).await?;
+    Ok(top)
 }
 
-/// `copy_page`, held to `limits` instead of D-030's: the tests' door to the byte limit.
+/// `copy_page` under the id `top`, held to `limits` instead of D-030's (the tests' door to the byte limit). Answers
+/// whether the copy was made, or a page `by` drew under `top` already stood where `copy.top` places it
+/// ([`pages::copy::place_copies`]): then nothing is written.
 pub(crate) async fn copy_page_within<J: Journal>(
     pool: &PgPool,
     journal: &J,
     by: UserId,
     original: PageId,
+    top: PageId,
     copy: CopyAs<'_>,
     limits: CopyLimits,
-) -> erris::Result<PageId> {
-    let top = PageId::generate();
-    let prepared = prepare(pool, journal, original, top, copy.title, copy.keep_lock, limits).await?;
+) -> erris::Result<Placed> {
+    let prepared = prepare(pool, journal, original, top, copy.carry, limits).await?;
 
     // The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls back, and no
     // copy stands.
     let mut tx = pool.begin().await?;
-    pages::copy::place_copies(&mut tx, by, original, top, copy.top, &prepared.below, limits.rows).await?;
+    let placed = pages::copy::place_copies(&mut tx, by, original, top, copy.top, &prepared.below, limits.rows).await?;
+    if placed == Placed::Standing {
+        return Ok(placed);
+    }
     store_first_edits(&mut tx, by, &prepared.copies).await?;
     tx.commit().await?;
-    Ok(top)
+    Ok(placed)
 }
 
 /// One copy of a copied set, built and not yet written.
@@ -104,16 +130,15 @@ pub(crate) struct Prepared {
     pub(crate) below: Vec<CopyBelow>,
 }
 
-/// The copy of `original` with the pages under it that stand, built and checked against `limits` before anything is
-/// written: the top copy under the id `top`, every other under a fresh one. `title` names the top copy (`None` or empty
-/// keeps the original's), and `keep_lock` says whether the copies keep their originals' lock.
+/// The copy of `original` with the pages under it that stand, and the row templates of every database among them with
+/// the pages under those (D-060), built and checked against `limits` before anything is written: the top copy under the
+/// id `top`, every other under a fresh one. `carry` says what the documents carry.
 pub(crate) async fn prepare<J: Journal>(
     pool: &PgPool,
     journal: &J,
     original: PageId,
     top: PageId,
-    title: Option<&str>,
-    keep_lock: bool,
+    carry: Carry<'_>,
     limits: CopyLimits,
 ) -> erris::Result<Prepared> {
     // 1. The pages to copy, parents first; a missing or trashed page refuses here.
@@ -164,7 +189,10 @@ pub(crate) async fn prepare<J: Journal>(
     for (id, state) in states {
         let map = Arc::clone(&remap);
         let ids = Arc::clone(&blocks);
-        let given = if id == original { title.map(str::to_owned) } else { None };
+        let is_top = id == original;
+        let given = carry.title.filter(|_| is_top).map(str::to_owned);
+        let row: Option<Vec<(String, Value)>> = carry.row.filter(|_| is_top).map(<[(String, Value)]>::to_vec);
+        let keep_lock = carry.keep_lock;
         let built = tokio::task::spawn_blocking(move || {
             let spec = collab::CopySpec {
                 title: given.as_deref(),
@@ -173,6 +201,7 @@ pub(crate) async fn prepare<J: Journal>(
                 page: id.0,
                 blocks: &ids,
                 keep_lock,
+                row: row.as_deref(),
             };
             let copied = collab::copy_update(&state, &spec)?;
             // The copy of its values, read from the very bytes its first edit stores.
@@ -202,13 +231,16 @@ pub(crate) async fn prepare<J: Journal>(
         }
         let id = page.id;
         let copy = *remap.get(&id.0).ok_or_report(format_args!("page {id}: the subtree lists it without a copy"))?;
-        let parent = page.parent_id.and_then(|parent| remap.get(&parent.0).copied());
+        // A row template stands under nothing: its database's copy is what it names.
+        let under = page.template_of.or(page.parent_id);
+        let parent = under.and_then(|parent| remap.get(&parent.0).copied());
         let parent = parent.ok_or_report(format_args!("page {id}: the subtree lists a page before its parent"))?;
         below.push(CopyBelow {
             id: PageId(copy),
             parent: PageId(parent),
             position: page.position.clone(),
             database: page.database,
+            template_of: page.template_of.is_some(),
         });
     }
 
