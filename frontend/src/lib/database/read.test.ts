@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
+import { FORMULA_MAX } from './formula/parse';
 import { observeDatabase, readDatabase } from './read';
 
 function entry(fields: Record<string, unknown>): Y.Map<unknown> {
@@ -39,7 +40,7 @@ describe('readDatabase', () => {
 			title: entry({ name: 'Task' }),
 			'bad id': entry({ name: 'x', type: 'text', pos: 'a0' }),
 			plain: { name: 'x', type: 'text' },
-			odd: entry({ name: 'x', type: 'formula', pos: 'a1' }),
+			odd: entry({ name: 'x', type: 'sparkline', pos: 'a1' }),
 			gone: entry({ name: 'x', type: 'text', pos: 'a2', deleted: true }),
 			st: entry({
 				name: 'Status',
@@ -169,6 +170,29 @@ describe('readDatabase', () => {
 			}
 		]);
 		expect(readDatabase(new Y.Doc()).views[0].id).toBe('default');
+	});
+});
+
+describe('a formula', () => {
+	// Mutation: a formula's text read past the limit, a text that is no string or absent read as undefined (taking the
+	// formula for another kind of column), its number format dropped as it is for text.
+	it('reads its text within the limit, else as no text, and keeps its format', () => {
+		const doc = docOf({
+			ok: entry({ name: 'Ok', type: 'formula', pos: 'a1', expr: 'prop("x") + 1', format: 'percent' }),
+			long: entry({ name: 'Long', type: 'formula', pos: 'a2', expr: '1'.repeat(FORMULA_MAX + 1) }),
+			edge: entry({ name: 'Edge', type: 'formula', pos: 'a3', expr: '1'.repeat(FORMULA_MAX) }),
+			odd: entry({ name: 'Odd', type: 'formula', pos: 'a4', expr: 42 }),
+			none: entry({ name: 'None', type: 'formula', pos: 'a5' })
+		});
+		const db = readDatabase(doc);
+		expect(db.properties.map((p) => [p.name, p.expr?.length, p.format])).toEqual([
+			['Ok', 13, 'percent'],
+			['Long', 0, undefined],
+			['Edge', FORMULA_MAX, undefined],
+			['Odd', 0, undefined],
+			['None', 0, undefined]
+		]);
+		expect(db.properties[0].expr).toBe('prop("x") + 1');
 	});
 });
 

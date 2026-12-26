@@ -12,6 +12,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import '../../../app.css';
 import { DatabaseEdit } from '../edit';
 import { observeDatabase, readDatabase } from '../read';
+import { words } from '../test-rows';
 import { fieldOf } from '../types';
 import type { Database, Sort } from '../types';
 import NewProperty from './NewProperty.svelte';
@@ -77,6 +78,7 @@ async function openProperty(base: ReturnType<typeof makeDatabase>, prop: string,
 			field: fieldOf(base.db(), prop) as NonNullable<ReturnType<typeof fieldOf>>,
 			edit: locked ? null : base.edit,
 			anchor,
+			words: words(),
 			onsort: (s: Sort) => seen.sorts.push(s),
 			onfilter: (p: string) => seen.filters.push(p),
 			onclose: () => (seen.closes += 1),

@@ -881,7 +881,8 @@ export interface PropertyOptionInput {
 
 /**
  * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
- * which the browser that makes it has open, and is made there, in the database's document.
+ * which the browser that makes it has open, and is made there, in the database's document. Nor is a formula (D-057): its
+ * text names properties by their ids, which the browser that writes it reads from the database's document.
  */
 export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by'
 

@@ -81,6 +81,21 @@ describe('a paste read whole', () => {
 		);
 	});
 
+	// Mutation: a cell of a worked-out column written because its result type reads the text (`computed` not asked,
+	// only the type), or the formula's own word not taken for computed.
+	it('refuses a cell of a formula, as it shows and as stored', () => {
+		const s = setup();
+		const f = s.edit.addProperty({ type: 'formula', name: 'Sum' }) as string;
+		const shown: Field = { ...s.field(f), type: 'number', computed: true };
+		const cells = [
+			{ row: 'r1', field: shown, text: '12', now: undefined },
+			{ row: 0, field: s.field(f), text: '12', now: undefined }
+		];
+		const read = readPaste(cells, words, false);
+		expect(read.refused.map((r) => r.why)).toEqual(['computed', 'computed']);
+		expect(writePaste(read, s.edit).pasted).toBe(0);
+	});
+
 	// Mutation: a locked database making the option a cell names, or its other cells refused with it.
 	it('refuses a new option on a locked database, the cells naming options that stand still written', () => {
 		const s = setup();

@@ -11,7 +11,7 @@
 	import { TriangleAlert } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { COMPUTED_TYPES } from '../../types';
+	import { isComputed } from '../../types';
 	import type { Words } from '../../types';
 	import CellValue from '../CellValue.svelte';
 	import type { Line } from '../lines';
@@ -111,7 +111,7 @@
 			tabindex={active === i ? 0 : -1}
 			aria-selected={inRange ? 'true' : 'false'}
 			aria-colindex={i + 1}
-			aria-readonly={readonly || (c.field.type !== 'title' && COMPUTED_TYPES.has(c.field.type)) ? 'true' : undefined}
+			aria-readonly={readonly || isComputed(c.field) ? 'true' : undefined}
 			aria-describedby={fault === null ? undefined : faultId}
 			data-cell
 			data-line={line.key}

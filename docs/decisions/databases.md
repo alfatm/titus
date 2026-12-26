@@ -143,6 +143,7 @@ Where the database's page differs from offidia, as a member meets it:
 | A change of an other side refused | marked at its cell, in a view and on a row's page alike, naming the row that refused, with *Try again* and *Give up* | it was written into another database's row; nothing else would say it did not land |
 | A paste or a CSV into a relation | titles: the whole cell first, then its parts at commas, case aside; a title two rows bear finds none; a title no row bears is named and nothing is made | a row is a page: a typo must not make one |
 | A filter on a relation | *has* or *has not* a row picked from the picker's list; a row made in a view filtered by *has* starts naming that row, unless the property is an other side | as a multi-select's; an other side holds nothing to start with |
+| A formula's editor | in the property's menu, opened at once on a new formula: the text in the reader's names, under it the fault in words (a press selects where it stands) or the result's type and the first row's result; property chips; functions found by typing, grouped, each with its signature and a sentence; completion of names while typing; offidia shows the fault and a help list, with no completion, and stores the text whatever it holds | a formula is read by every member's browser: a text that does not check is better kept from them than stored and shown broken |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -239,9 +240,6 @@ of one shows in both; the views of a removed block stay in the database's docume
 
 ## D-057. A formula is worked out in each reader's browser and stored nowhere (2026-12-26)
 
-*Its language, its types and its working out are built; the property that holds a formula, its column and its help
-are not yet.*
-
 **Problem:** a team wants columns made from the others: a price with its tax, the days left to a due date, a word for
 a status. offidia works formulas out in its one browser over its one document, takes a column's type from the first
 row that holds something, keeps names in the text and rewrites them on a rename, and lets `replace` and `test` take
@@ -268,6 +266,13 @@ and a CSV read it as any value. No result is stored.
 | Formulas naming formulas | worked out in the order they lean on one another; each on a ring, and each leaning on one, shows *cycle*; one leaning on a broken formula shows *broken*, naming it |
 | The result in a row | under the formula's id: a number, a text, a ticked check, a date, a list as its names joined by `, `; false and empty are no value; what a row holds there itself is never read |
 | Not in the language | regular expressions, a moment's milliseconds (`timestamp`, `fromTimestamp`), a row's id |
+| The column | bears its result's type: it filters, sorts, groups, calculates, takes a number's format and exports as a column of that type; a faulty or blank formula is a text; nothing is typed, pasted, cleared, filled or imported into it, and a row made under a filter or in a group of it starts with nothing there |
+| A setting that no longer fits | a condition, a calculation, a group or a calendar's date over a formula whose result's type has changed is left out of what acts and kept in the view: it acts again once the formula gives that type again; a board falls back to its first status or select meanwhile |
+| A fault in a column | a quiet mark in its header and in each cell, its sentence as the mark's title and accessible name |
+| A related database still being read | a formula reading its relation shows empty until it is read, never a fault |
+| The clock | a formula reading `now()` is worked out again each minute, one reading `today()` when the day turns, and only while the tab is seen; with neither, no timer |
+| A draft refused | a text that does not read, names no live property or does not check stays in the editor with its fault, and the formula stored before keeps working; the menu does not close on it; a right text is stored on leaving the field and on Ctrl+Enter |
+| A locked database | its formulas are shown with their results, read only |
 
 **Why:**
 - A result stored would be a second truth to keep in step: every row rewritten whenever a value, a formula or a related

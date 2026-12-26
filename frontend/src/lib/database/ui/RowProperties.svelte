@@ -21,7 +21,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/ui/toast.svelte';
 	import type { DatabaseEdit } from '../edit';
-	import { COMPUTED_TYPES, VALUES_MAX, fieldOf } from '../types';
+	import { VALUES_MAX, fieldOf, isComputed } from '../types';
 	import type { Database, Field, ReadWords, Row, Value } from '../types';
 	import { rowValue, shown } from '../values';
 	import type { CellAsk, CloseTo, Relations } from './cell-ask';
@@ -66,7 +66,7 @@
 	const shaping = $derived(edit !== null && !readonly);
 
 	function computed(field: Field): boolean {
-		return field.type !== 'title' && COMPUTED_TYPES.has(field.type);
+		return isComputed(field);
 	}
 
 	/** The types whose editor is a field over the value: a refusal puts what was typed back into it. */
@@ -204,6 +204,8 @@
 	 * number that is none, a text past its limit) or the owner refuses it, and the editor stays open on it, saying why,
 	 * the focus in it. */
 	export function settle(): boolean {
+		// a property's menu holding a formula that cannot be stored keeps it, as an editor holding no value does
+		if (propMenu !== null && menuEl?.settle() === false) return false;
 		const e = editing;
 		if (e === null) return true;
 		const free = cellEditor?.settle() !== false;
@@ -227,7 +229,7 @@
 
 	/** Whether an editor of a value is open: it may hold what was typed and not yet handed on. */
 	export function isEditing(): boolean {
-		return editing !== null;
+		return editing !== null || menuEl?.holding() === true;
 	}
 
 	/** Focus the first property's value; false when there is none. */
@@ -374,7 +376,18 @@
 	// ---- Menus -----------------------------------------------------------------------------------------------------
 
 	let propMenu = $state<{ field: Field; anchor: HTMLElement } | null>(null);
+	let menuEl = $state<PropertyMenu | undefined>(undefined);
 	let newProp = $state<HTMLElement | null>(null);
+
+	/** Property `id`'s menu at its name, once both are drawn. */
+	function openPropMenu(id: string): void {
+		propMenu = null;
+		void tick().then(() => {
+			const field = fieldOf(database, id);
+			const anchor = nameEl(id);
+			if (field !== undefined && anchor !== null) propMenu = { field, anchor };
+		});
+	}
 	/** A property just made here: its value takes the focus once it is drawn. */
 	let made = $state<string | null>(null);
 
@@ -424,26 +437,31 @@
 
 {#if propMenu !== null && shaping}
 	<PropertyMenu
+		bind:this={menuEl}
 		{relations}
 		{database}
 		view={null}
+		{words}
+		sample={row}
 		field={propMenu.field}
 		{edit}
 		anchor={propMenu.anchor}
 		{ondeleted}
 		onclose={() => (propMenu = null)}
-		onopen={(id) => {
-			propMenu = null;
-			void tick().then(() => {
-				const field = fieldOf(database, id);
-				const anchor = nameEl(id);
-				if (field !== undefined && anchor !== null) propMenu = { field, anchor };
-			});
-		}}
+		onopen={openPropMenu}
 	/>
 {/if}
 {#if newProp !== null && edit !== null && shaping}
-	<NewProperty {edit} {relations} anchor={newProp} onmade={(id) => (made = id)} onclose={() => (newProp = null)} />
+	<NewProperty
+		{edit}
+		{relations}
+		anchor={newProp}
+		onmade={(id, type) => {
+			if (type === 'formula') openPropMenu(id);
+			else made = id;
+		}}
+		onclose={() => (newProp = null)}
+	/>
 {/if}
 
 <style>

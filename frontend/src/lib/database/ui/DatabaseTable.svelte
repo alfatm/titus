@@ -41,7 +41,7 @@
 	import type { DatabaseEdit } from '../edit';
 	import { movedValue } from '../group';
 	import type { Group } from '../group';
-	import { COMPUTED_TYPES, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
+	import { WIDTH_MAX, WIDTH_MIN, fieldOf, isComputed } from '../types';
 	import type { Database, Field, Option, Property, ReadWords, Row, Sort, Value, View } from '../types';
 	import { rowValue, shown } from '../values';
 	import type { CellAsk, CloseTo, Relations } from './cell-ask';
@@ -620,7 +620,7 @@
 	}
 
 	function computed(field: Field): boolean {
-		return field.type !== 'title' && COMPUTED_TYPES.has(field.type);
+		return isComputed(field);
 	}
 
 	/** Begin editing the cell at `pos`: a checkbox ticks instead. False when nothing is edited there. */
@@ -683,6 +683,8 @@
 	/** What stands in an open editor is written now, through `onset`, and the editor closes. False: it is no value (a
 	 * number that is none, a text past its limit), and the editor stays open on it. */
 	export function settle(): boolean {
+		// a property's menu holding a formula that cannot be stored keeps it, as an editor holding no value does
+		if (propMenu !== null && menuEl?.settle() === false) return false;
 		if (editing === null) return true;
 		const free = cellEditor?.settle() !== false;
 		if (!free) return false;
@@ -693,7 +695,7 @@
 
 	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
 	export function isEditing(): boolean {
-		return editing !== null;
+		return editing !== null || menuEl?.holding() === true;
 	}
 
 	/** Focus the cell of `row` and `prop`, drawing it and scrolling to it, one cell; false when it is not in this table. */
@@ -721,6 +723,18 @@
 	// ---- Menus and popovers ------------------------------------------------------------------------------------------
 
 	let propMenu = $state<{ field: Field; anchor: HTMLElement } | null>(null);
+	let menuEl = $state<PropertyMenu | undefined>(undefined);
+
+	/** Property `id`'s menu at its header, once both are drawn. */
+	function openPropMenu(id: string): void {
+		propMenu = null;
+		void tick().then(() => {
+			const field = fieldOf(database, id);
+			const col = columns.findIndex((c) => c.field.id === id);
+			const anchor = cellEl('header', col);
+			if (field !== undefined && anchor !== null) propMenu = { field, anchor };
+		});
+	}
 	let newProp = $state<HTMLElement | null>(null);
 	let faultAt = $state<{ row: string; prop: string; anchor: HTMLElement } | null>(null);
 	const faultWords = $derived(faultAt === null ? null : (unstored?.get(faultAt.row)?.get(faultAt.prop)?.fault ?? null));
@@ -1325,6 +1339,7 @@
 			ondrag={headerDown}
 			tick={tickHead}
 			ontickall={tickAll}
+			fault={words.fault}
 		/>
 		<div class="body" role="rowgroup" bind:this={body}>
 			{#each items as item (item.key)}
@@ -1413,9 +1428,12 @@
 
 {#if propMenu !== null}
 	<PropertyMenu
+		bind:this={menuEl}
 		{relations}
 		{database}
 		{view}
+		{words}
+		sample={rows[0]}
 		field={propMenu.field}
 		edit={readonly ? null : edit}
 		anchor={propMenu.anchor}
@@ -1423,19 +1441,21 @@
 		{onfilter}
 		{ondeleted}
 		onclose={() => (propMenu = null)}
-		onopen={(id) => {
-			propMenu = null;
-			void tick().then(() => {
-				const field = fieldOf(database, id);
-				const col = columns.findIndex((c) => c.field.id === id);
-				const anchor = cellEl('header', col);
-				if (field !== undefined && anchor !== null) propMenu = { field, anchor };
-			});
-		}}
+		onopen={openPropMenu}
 	/>
 {/if}
 {#if newProp !== null && edit !== null && !readonly}
-	<NewProperty {edit} {relations} anchor={newProp} after={columns.at(-1)?.field.id} {view} onmade={() => {}} onclose={() => (newProp = null)} />
+	<NewProperty
+		{edit}
+		{relations}
+		anchor={newProp}
+		after={columns.at(-1)?.field.id}
+		{view}
+		onmade={(id, type) => {
+			if (type === 'formula') openPropMenu(id);
+		}}
+		onclose={() => (newProp = null)}
+	/>
 {/if}
 {#if faultAt !== null && faultWords !== null}
 	{@const f = faultAt}

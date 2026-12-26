@@ -6,7 +6,7 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import type { DatabaseEdit } from '../edit';
-import { COMPUTED_TYPES } from '../types';
+import { isComputed } from '../types';
 import type { Field, Option, Property, ReadWords, Value } from '../types';
 import { parseValue, rowsNamed, sameValue } from '../values';
 import { nextOptionColor, typedCell } from './cell-ask';
@@ -159,7 +159,7 @@ export function readPaste(cells: readonly PasteCell[], words: ReadWords, locked:
 	const out: PasteRead = { cells: [], fresh: new Map(), refused: [] };
 	for (const c of cells) {
 		const { field, text } = c;
-		if (field.type !== 'title' && COMPUTED_TYPES.has(field.type)) {
+		if (isComputed(field)) {
 			out.refused.push({ field, why: 'computed', text });
 			continue;
 		}

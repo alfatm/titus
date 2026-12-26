@@ -128,6 +128,21 @@ describe('fromCsv', () => {
 		]);
 	});
 
+	// Mutation: a column named like a formula filled, its cells written into what is worked out (as stored, or as it
+	// shows with its result type), or a column of formula texts guessed into a formula.
+	it('fills no formula and guesses none', () => {
+		const shown = database([prop('f', 'number', { computed: true, expr: '1' }), prop('g', 'formula', { expr: '' })]);
+		const out = fromCsv([['Name', 'f', 'g', 'Sums'], ['a', '5', 'x', '=1+1'], ['b', '6', 'y', '=A1*2']], shown, words());
+		expect(out.left.map((l) => [l.column, l.why])).toEqual([
+			[1, 'computed'],
+			[2, 'computed'],
+			[1, 'computed'],
+			[2, 'computed']
+		]);
+		expect(out.properties.map((p) => [p.name, p.type])).toEqual([['Sums', 'text']]);
+		expect(out.rows.map((r) => [...r.values.keys()].filter((k) => k === 'f' || k === 'g'))).toEqual([[], []]);
+	});
+
 	// Mutation: a text past 20 000 characters left out (or sent whole, refused) instead of cut and named; a column past
 	// 100 properties whose cells are all blank left out unsaid.
 	it('cuts a text past its limit, naming it, and names a column past the properties by its name', () => {

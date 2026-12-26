@@ -17,7 +17,7 @@
 	import { TITLE, VIEW_KINDS, fieldMap } from '../types';
 	import type { Database, View } from '../types';
 	import { dragRow } from './drag-order';
-	import { fieldName, kindIcon, kindLabel, typeIcon } from './labels';
+	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
 	let {
 		database,
@@ -205,7 +205,7 @@
 						{#each view.columns as column, i (column.prop)}
 							{@const field = fields.get(column.prop)}
 							{#if field !== undefined}
-								{@const Icon = typeIcon(field.type)}
+								{@const Icon = typeIcon(madeAs(field))}
 								<div class="col" data-column-row>
 									<button
 										type="button"

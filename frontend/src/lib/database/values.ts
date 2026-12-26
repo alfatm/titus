@@ -8,12 +8,12 @@
 import { dateLabel, parseDate } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
 import {
-	COMPUTED_TYPES,
 	OPTION_TYPES,
 	PEOPLE_MAX,
 	ROWS_MAX,
 	TEXT_MAX,
 	VALUE_OPTIONS_MAX,
+	isComputed,
 	validId
 } from './types';
 import type { Field, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
@@ -388,7 +388,7 @@ export function rowsNamed(property: Field, text: string, words: ReadWords): { ro
 export function parseValue(property: Property, text: string, words: ReadWords): Parsed | 'unreadable' {
 	const t = text.trim();
 	if (t === '') return { value: null, newOptions: [] };
-	if (COMPUTED_TYPES.has(property.type)) return 'unreadable';
+	if (isComputed(property)) return 'unreadable';
 	switch (property.type) {
 		case 'relation': {
 			const named = rowsNamed(property, t, words);
