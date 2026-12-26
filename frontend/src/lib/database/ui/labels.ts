@@ -18,6 +18,7 @@ import {
 	Hash,
 	LayoutGrid,
 	Link,
+	MousePointerClick,
 	List,
 	Paperclip,
 	Phone,
@@ -61,7 +62,8 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	relation: m.db_type_relation,
 	files: m.db_type_files,
 	formula: m.db_type_formula,
-	rollup: m.db_type_rollup
+	rollup: m.db_type_rollup,
+	button: m.db_type_button
 };
 
 /** offidia's icons of the types (`DB_TYPES`). */
@@ -86,7 +88,8 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	relation: ArrowUpRight,
 	files: Paperclip,
 	formula: Sigma,
-	rollup: Search
+	rollup: Search,
+	button: MousePointerClick
 };
 
 /** The name of a type, the title's included. */

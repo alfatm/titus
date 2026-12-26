@@ -56,7 +56,8 @@
 
 	const id = $props.id();
 	const fields = $derived(fieldMap(database));
-	const fieldList = $derived([...fields.values()]);
+	// a button holds nothing to compare (D-071)
+	const fieldList = $derived([...fields.values()].filter((f) => f.type !== 'button'));
 	const full = $derived(countConditions(filter) >= FILTER_CONDITIONS_MAX);
 	/** The condition whose list of values, or calendar, stands open: its path joined. */
 	let listOpen = $state<string | null>(null);

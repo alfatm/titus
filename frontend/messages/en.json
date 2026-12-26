@@ -1846,5 +1846,6 @@
 	"db_auto_fault_gone": "Does nothing: a property it names is deleted",
 	"db_auto_fault_retyped": "Does nothing: “{name}” is no longer of a type it fits",
 	"db_auto_fault_computed": "Does nothing: “{name}” is worked out, and nobody writes it",
-	"db_auto_fault_option": "Does nothing: an option of “{name}” it names is deleted"
+	"db_auto_fault_option": "Does nothing: an option of “{name}” it names is deleted",
+	"db_type_button": "Button"
 }

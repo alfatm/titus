@@ -62,6 +62,8 @@ function typeOfField(field: Field): FormulaType {
 		// a formula is answered by its own type before this is asked, a rollup read under its result's (`seenAs`)
 		case 'formula':
 		case 'rollup':
+		// a button holds nothing and is never offered to a formula (D-071)
+		case 'button':
 			return 'text';
 	}
 }
@@ -321,7 +323,8 @@ export function formulasOf(database: Database): Formula[] {
 
 /** Every field a formula of `database` may read: the title and each live property. */
 export function fieldsOf(database: Database): Field[] {
-	return [{ id: TITLE, name: database.titleName, type: 'title', options: [] }, ...database.properties];
+	// a button holds no value to read (D-071)
+	return [{ id: TITLE, name: database.titleName, type: 'title', options: [] }, ...database.properties.filter((p) => p.type !== 'button')];
 }
 
 /** The property a board falls back to grouping by: its first status, then its first select. */

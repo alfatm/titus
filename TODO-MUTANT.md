@@ -3268,3 +3268,24 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/ui/timeline.browser.test.ts › draws a parent the filter hides dimmed, its bar never moved by hand: the hidden parent left out or drawn as a row of its own; not saying why; its bar dragged or stretched.
 - frontend/src/lib/database/ui/timeline.browser.test.ts › draws no arrow to a row folded away: an arrow drawn to a folded row, or none once it is opened.
 - frontend/src/lib/database/ui/timeline.browser.test.ts › stands the toggle in the track's corner without the table at the left: no toggle without the side table; a press on it dating or opening the row.
+- frontend/src/lib/database/buttons.test.ts › reads the label, the colour and the steps in their order, skipping a step of no kind: the steps read in the order written rather than by `pos`, the label or colour dropped, a step of no kind kept.
+- frontend/src/lib/database/buttons.test.ts › keeps at most twenty steps, and a deleted step reads as gone: `STEPS_MAX` not kept by the edit, or a deleted step still read.
+- frontend/src/lib/database/buttons.test.ts › reads a set in no shape as at fault, naming its property: a set in no shape dropped (it would then do nothing unsaid) rather than read as at fault.
+- frontend/src/lib/database/buttons.test.ts › says each fault: a property, an option, a database gone, in the trash, a step gone, a relation gone: any one of the faults not found, or a fault found where none is.
+- frontend/src/lib/database/buttons.test.ts › refuses what a type does not take: a set allowed that its type does not take (the title of the other side, `+n` on a text, `mode` on a select).
+- frontend/src/lib/database/buttons.test.ts › says a formula that does not read, and one whose result does not fit: a formula that does not read, or whose result does not fit, taken as acting.
+- frontend/src/lib/database/buttons.test.ts › opens http(s) and mailto alone: an address of another scheme (`javascript:`) let through.
+- frontend/src/lib/database/buttons.test.ts › works out each kind of set over the pressed row: any kind of set worked out wrong: options, a list's modes, `+n`, a flip, *Now*, *Today*, whoever pressed, a copy, clearing.
+- frontend/src/lib/database/buttons.test.ts › fills `{{Property}}` with the pressed row’s value, stored by id: `{{…}}` not replaced, replaced by the name rather than the row's value, or stored by name.
+- frontend/src/lib/database/buttons.test.ts › writes a formula’s result over the pressed row: a formula's result not written, written over the wrong row, or worked out over no row.
+- frontend/src/lib/database/buttons.test.ts › changes the rows a filter passes, and the rows a relation names: the filter ignored (every row changed), applied to the wrong database, or the rows a relation names mixed up.
+- frontend/src/lib/database/buttons.test.ts › makes a row with its values, and names it in a relation of the pressed row: a made row's values written as cells after it, the row a step made not named in a relation, or rows made counted as changed.
+- frontend/src/lib/database/buttons.test.ts › splits the press at each question: the steps after a question in the same part as those before it (one undo step for both), or the question's `{{…}}` not filled.
+- frontend/src/lib/database/buttons.test.ts › works each step over what the steps before it left: a step's later write not standing over an earlier one's, or each step reading the row as read rather than as left.
+- frontend/src/lib/database/buttons.test.ts › refuses the whole press when a database it needs cannot be read: a database that cannot be read pressed over (half the steps done) rather than the press refused whole.
+- frontend/src/lib/database/buttons.test.ts › counts the rows it changes: changes not counted by distinct rows, so the question past fifty would not be asked.
+- frontend/src/lib/database/buttons.test.ts › keeps both members’ sets of one step, and both members’ steps: sets kept as one value, so a second member's set of another property replaces the first's.
+- frontend/src/lib/database/buttons.test.ts › writes nothing for no change, and changes no type to or from a button: a step's settings written when unchanged (an empty undo step), or a type changed to or from a button.
+- frontend/src/lib/database/buttons.test.ts › copies the steps with the property, apart from the original: a duplicate sharing the original's steps map (a write into one showing in both) or losing its steps.
+- frontend/src/lib/database/buttons.test.ts › names this database by no id, so a copy of it names its own: a copy of the database naming the original rather than itself, where a step names this database.
+- frontend/src/lib/database/buttons.test.ts › writes whoever pressed only when someone is known: whoever pressed written for nobody (an empty member id) rather than nothing written.
