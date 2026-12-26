@@ -372,6 +372,8 @@
 	/** The database's document beside a row's page, made once the page is known to be its row and kept while it stays
 	 * one: the editor and the row's head in it are made afresh at each lock and unlock. */
 	let rowDb = $state.raw<RowDatabase | null>(null);
+	/** A row's page of a database whose rows' pages are wide (D-070): wide as a page's own setting makes it. */
+	const rowWide = $derived(rowDb?.layout.wide === true);
 	/** Databases the row was moved out of while they held an edit of this tab: still joined, unseen, until the page closes. */
 	const leftDbs: RowDatabase[] = [];
 	$effect(() => {
@@ -1210,7 +1212,7 @@
 	{/if}
 </svelte:head>
 
-<p class="status" class:wide={live.look.fullWidth === true || isDatabase === true} data-status-line>
+<p class="status" class:wide={live.look.fullWidth === true || isDatabase === true || rowWide} data-status-line>
 	<span>{#if !alarm}{statusLine(shownStatus)}{/if}</span>
 	<span role="status">{#if alarm && trashBanner}{trashBannerText}{:else if alarm}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
@@ -1234,7 +1236,7 @@
 {#snippet headEnd()}
 	{#if rowDb !== null}
 		{#key rowDb}
-			<RowHead bind:this={rowHead} {live} db={rowDb} page={here?.page} locked={drawnLocked} {today} template={ownRowTemplate !== null} />
+			<RowHead bind:this={rowHead} {live} db={rowDb} page={here?.page} locked={drawnLocked} {today} template={ownRowTemplate !== null} beside={panel} rightTaken={panelOpen} />
 		{/key}
 	{/if}
 	<BacklinksList {id} />
@@ -1244,7 +1246,7 @@
 	{#if rowDb !== null && trashedView?.kind === 'version'}
 		{@const model = trashedView.model}
 		{#key rowDb}
-			<RowHead live={{ id, doc: model.doc, undo: null, title: model.title(), icon: model.icon() }} db={rowDb} page={here?.page} locked {today} readonly template={ownRowTemplate !== null} />
+			<RowHead live={{ id, doc: model.doc, undo: null, title: model.title(), icon: model.icon() }} db={rowDb} page={here?.page} locked {today} readonly template={ownRowTemplate !== null} beside={panel} rightTaken={panelOpen} />
 		{/key}
 	{/if}
 	<PageDiscussion threads={ownThreads} {me} ops={null} {drafts} composing={false} />
@@ -1262,7 +1264,7 @@
 	{@const dbTitle = templateDb?.page.title ?? ''}
 	{@const [before, after] = m.db_tpl_banner({ db: '\u0000' }).split('\u0000')}
 	<!-- A row template's page says whose it is (D-060): the database named in the sentence, as a link to it. -->
-	<div class="template-line" class:wide={live.look.fullWidth === true} data-row-template-line>
+	<div class="template-line" class:wide={live.look.fullWidth === true || rowWide} data-row-template-line>
 		<LayoutTemplate size={14} aria-hidden="true" />
 		<span>{before}<a class="template-db" href="/p/{encodeURIComponent(ownRowTemplate.database)}">{dbTitle === '' ? m.editor_ph_title() : dbTitle}</a>{after}</span>
 	</div>
@@ -1284,7 +1286,7 @@
 {#if live.ready}
 	<div class="page-entry" class:db={isDatabase === true} bind:this={entryEl}>
 		{#key drawnLocked}
-			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} databases={pageDbs} />
+			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} databases={pageDbs} wide={rowWide} />
 		{/key}
 		{#if showHint && entryEl !== null}
 			<TemplateHint pageId={id} entry={entryEl} database={rowOf ?? undefined} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
@@ -1292,7 +1294,7 @@
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry" class:db={isDatabase === true} bind:this={trashedEl}>
-		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} {ops} readonly headEnd={trashedHeadEnd} comments={trashedComments} body={isDatabase === false ? undefined : trashedBody} />
+		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} {ops} readonly headEnd={trashedHeadEnd} comments={trashedComments} body={isDatabase === false ? undefined : trashedBody} wide={rowWide} />
 	</div>
 {/if}
 

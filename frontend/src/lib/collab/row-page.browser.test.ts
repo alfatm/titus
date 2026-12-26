@@ -12,12 +12,13 @@ import type { QueryClient } from '@tanstack/svelte-query';
 import { mount, tick, unmount } from 'svelte';
 import type { Component } from 'svelte';
 import * as Y from 'yjs';
-import { userEvent } from 'vitest/browser';
+import { page as browserPage, userEvent } from 'vitest/browser';
 
 import '../../app.css';
 import { api } from '#lib/api';
 import type { DatabaseRow, Page, PagePlace } from '#lib/api/generated';
 import { goto } from '$app/navigation';
+import { panelShown } from '#lib/shell/row-panel.svelte';
 import { DatabaseEdit } from '#lib/database/edit';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
@@ -483,5 +484,278 @@ describe("a row's page with sub-items", () => {
 		expect(sent.after_id).toBe(SECOND);
 		expect(sent.rows[0].values).toEqual([{ property_id: parent, rows: [v.id] }]);
 		await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe(`/p/${sent.rows[0].id}`);
+
+		// beside its database, the next one opens in the panel in this row's place
+		await browserPage.viewport(1280, 800);
+		Object.assign(panelShown, { database: DB, row: v.id });
+		try {
+			(v.container.querySelector('[data-sub-add-page]') as HTMLElement).click();
+			await expect.poll(() => create.mock.calls.length).toBe(2);
+			await expect.poll(() => String(vi.mocked(goto).mock.calls.at(-1)?.[0])).toContain(`row=${create.mock.calls[1][0].rows[0].id}`);
+		} finally {
+			Object.assign(panelShown, { database: null, row: null });
+		}
 	});
 });
+
+describe("the layout of a row's page (D-070)", () => {
+	/** A database with *Notes*, *B* and *C*, text all three. */
+	function threeProps(): { room: Y.Doc; edit: DatabaseEdit; notes: string; b: string; c: string } {
+		const { room, notes, edit } = databaseRoom();
+		const b = edit.addProperty({ type: 'text', name: 'B' }) as string;
+		const c = edit.addProperty({ type: 'text', name: 'C' }) as string;
+		return { room, edit, notes, b, c };
+	}
+
+	const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-row-layout]');
+	const grip = (prop: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-rl-grip="${CSS.escape(prop)}"]`);
+	/** The names of a list of the page's properties. */
+	const names = (v: View, selector: string): string[] => [...v.container.querySelectorAll(`${selector} dt`)].map(text);
+	const place = (db: Y.Doc, prop: string): unknown => db.getMap<Y.Map<unknown>>('props').get(prop)?.get('place');
+
+	afterEach(() => {
+		localStorage.removeItem(`titus:db-sections:${MEMBER}:${DB}`);
+	});
+
+	async function openLayout(v: View): Promise<void> {
+		await userEvent.click(v.container.querySelector('[data-row-layout-open]') as HTMLElement);
+		await expect.poll(() => dialog()).not.toBeNull();
+	}
+
+	it('pins a property moved by keys in the dialog, its name above its value, and one Ctrl+Z takes back the last move', async () => {
+		// Mutation caught: a step that does not cross from the first group into the pinned, the pinned not drawn in their own
+		// line, the change written as more than one step of the database's undo (or under an origin it does not take), or
+		// Ctrl+Z in the dialog handed to the page's own undo.
+		const { room: db, notes, b, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		grip(b)?.focus();
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['B', 'Notes', 'C']);
+		await expect.poll(() => document.activeElement).toBe(grip(b));
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.poll(() => names(v, '[data-row-pins]')).toEqual(['B']);
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['Notes', 'C']);
+		expect(place(db, b)).toBeUndefined();
+		await expect.poll(() => sentPlace(v, db, b)).toBe('pin');
+		await expect.poll(() => document.activeElement).toBe(grip(b));
+
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => v.container.querySelector('[data-row-pins]')).toBeNull();
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['B', 'Notes', 'C']);
+		expect(text(titleEl(v))).toBe('Row');
+		void notes;
+		void c;
+	});
+
+	it('drags a property into the pinned in the dialog, and hides the names of the pinned by its switch', async () => {
+		// Mutation caught: a drop above a group's head placed in the group before it, a drop index off by one, or the switch
+		// of the names not read by the page.
+		const { room: db, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		const head = document.querySelector<HTMLElement>('[data-rl-group="pin"] [data-rl-head]') as HTMLElement;
+		const from = grip(c) as HTMLElement;
+		from.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, clientY: from.getBoundingClientRect().top + 2 }));
+		window.dispatchEvent(new PointerEvent('pointermove', { clientY: head.getBoundingClientRect().bottom - 1 }));
+		window.dispatchEvent(new PointerEvent('pointerup', {}));
+		await expect.poll(() => names(v, '[data-row-pins]')).toEqual(['C']);
+		const pinName = v.container.querySelector<HTMLElement>('[data-row-pins] dt') as HTMLElement;
+		expect(getComputedStyle(pinName).width).not.toBe('1px');
+
+		await userEvent.click(document.querySelector('[data-rl-switch="pinNames"]') as HTMLElement);
+		await expect.poll(() => getComputedStyle(v.container.querySelector('[data-row-pins] dt') as HTMLElement).width).toBe('1px');
+	});
+
+	it('hides a property when empty and another always, both shown by N more, and Hide in a property\'s menu', async () => {
+		// Mutation caught: *Hide when empty* hiding a value that holds something, *Always hide* showing one, *N more* not
+		// opening what hides, or *Hide* of a property's menu writing anything but `always` on its entry.
+		const { room: db, notes, b, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom({ [c]: { text: 'Kept' } }), db);
+		await openLayout(v);
+		await userEvent.selectOptions(document.querySelector(`[data-rl-shown="${notes}"]`) as HTMLSelectElement, 'empty');
+		await userEvent.selectOptions(document.querySelector(`[data-rl-shown="${c}"]`) as HTMLSelectElement, 'empty');
+		await userEvent.click(document.querySelector('[data-rl-close]') as HTMLElement);
+		await expect.poll(() => dialog()).toBeNull();
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['B', 'C']);
+		expect(text(v.container.querySelector('[data-row-more]'))).toBe('1 more property');
+
+		await userEvent.click(nameEl(v, b) as HTMLElement);
+		await userEvent.click(document.querySelector('[data-prop-hide-row]') as HTMLElement);
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['C']);
+		await expect.poll(() => sentHide(v, db, b)).toBe('always');
+		expect(text(v.container.querySelector('[data-row-more]'))).toBe('2 more properties');
+		await userEvent.click(v.container.querySelector('[data-row-more]') as HTMLElement);
+		expect(names(v, '[data-row-hidden]')).toEqual(['Notes', 'B']);
+		expect(text(v.container.querySelector('[data-row-more]'))).toBe('Hide 2 properties');
+	});
+
+	it('adds a section, names it, moves a property into it by keys, folds it by its name, and deletes it with Undo', async () => {
+		// Mutation caught: a section not written to the root map, its name not written on Enter, a step down from the first
+		// group's last not reaching the section, a fold not hiding its lines or not kept in this browser, or a deletion
+		// that offers no *Undo*.
+		const { room: db, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		await userEvent.click(document.querySelector('[data-rl-section-add]') as HTMLElement);
+		await expect.poll(() => (document.activeElement as HTMLElement | null)?.hasAttribute('data-rl-section-name')).toBe(true);
+		await userEvent.keyboard('Details{Enter}');
+		grip(c)?.focus();
+		await userEvent.keyboard('{ArrowDown}');
+		await userEvent.click(document.querySelector('[data-rl-close]') as HTMLElement);
+		const section = v.container.querySelector<HTMLElement>('[data-row-section]');
+		await expect.poll(() => text(section?.querySelector('.sec-hd') ?? null)).toBe('Details');
+		expect(names(v, '[data-row-section]')).toEqual(['C']);
+		expect(names(v, '[data-row-groups] > dl.list')).toEqual(['Notes', 'B']);
+
+		const header = section?.querySelector<HTMLElement>('.sec-hd') as HTMLElement;
+		await userEvent.click(header);
+		await expect.poll(() => header.getAttribute('aria-expanded')).toBe('false');
+		expect(valueEl(v, c)).toBeNull();
+		expect(text(header)).toBe('Details 1');
+		expect(localStorage.getItem(`titus:db-sections:${MEMBER}:${DB}`)).toContain('"');
+
+		await openLayout(v);
+		await userEvent.click(document.querySelector('[data-rl-section-delete]') as HTMLElement);
+		await expect.poll(() => v.container.querySelector('[data-row-section]')).toBeNull();
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['C', 'Notes', 'B']);
+		const said = toastStub.mock.calls.at(-1);
+		expect(said?.[0]).toBe(m.db_deleted({ name: 'Details' }));
+		(said?.[1] as { action: { run: () => void } }).action.run();
+		await expect.poll(() => v.container.querySelector('[data-row-section]')).not.toBeNull();
+	});
+
+	it('keeps the keys in the dialog after a change draws the focused control anew: one Ctrl+Z after another, and after a section deleted', async () => {
+		// Mutation caught: the focus not given back to a grip drawn in another group (the second Ctrl+Z lost), or lost with
+		// the button of the section it deleted.
+		const { room: db, c } = threeProps();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		await userEvent.click(document.querySelector('[data-rl-section-add]') as HTMLElement);
+		await expect.poll(() => (document.activeElement as HTMLElement | null)?.hasAttribute('data-rl-section-name')).toBe(true);
+		grip(c)?.focus();
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(() => names(v, '[data-row-section]')).toEqual(['C']);
+		await expect.poll(() => document.activeElement).toBe(grip(c));
+
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => names(v, '[data-row-groups] > dl.list')).toEqual(['Notes', 'B', 'C']);
+		await expect.poll(() => document.activeElement).toBe(grip(c));
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).toBeNull();
+		await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).not.toBeNull();
+
+		await userEvent.click(document.querySelector('[data-rl-section-delete]') as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).toBeNull();
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).not.toBeNull();
+	});
+
+	it('a locked database shows its layout and offers no Layout', async () => {
+		// Mutation caught: the layout read only where it may be changed, or *Layout* offered on a locked database.
+		const { room: db, edit, b } = threeProps();
+		edit.placeOnRowPage(b, 'pin', 0);
+		db.getMap('page').set('locked', true);
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		expect(names(v, '[data-row-pins]')).toEqual(['B']);
+		expect(v.container.querySelector('[data-row-layout-open]')).toBeNull();
+	});
+
+	it("keeps the sub-items' lines last, under the sections and what hides", async () => {
+		// Mutation caught: the sub-items drawn before a section, or out of the group of properties.
+		const { room: db, edit, b, c } = threeProps();
+		edit.turnOnSubItems(DB, { parent: 'Parent item', children: 'Sub-items' });
+		const section = edit.addSection('More') as string;
+		edit.placeOnRowPage(c, section, 0);
+		edit.setRowHide(b, 'always');
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await expect.poll(() => v.container.querySelector('[data-row-subs]')).not.toBeNull();
+		const groups = v.container.querySelector('[data-row-groups]') as HTMLElement;
+		expect(groups.lastElementChild?.hasAttribute('data-row-subs')).toBe(true);
+		expect(groups.querySelector('[data-row-section]')).not.toBeNull();
+		expect(groups.querySelector('[data-row-more]')).not.toBeNull();
+	});
+});
+
+describe("a row's page at the side and at full width (D-070)", () => {
+	afterEach(() => {
+		localStorage.removeItem(`titus:db-side:${MEMBER}:${DB}`);
+	});
+
+	it('stands the groups at the side of a page 1200 px wide, folds them away and back, and under the title at 800', async () => {
+		// Mutation caught: the side read from anything but the switch, a page narrower than 1000 px given the side, the fold
+		// not hiding the groups or not offering them back under the title, the page's column not making room.
+		const { room: db, edit, notes } = databaseRoom();
+		edit.setRowSwitch('side', true);
+		const v = mountRow();
+		v.container.style.width = '1200px';
+		await joinBoth(v, rowRoom(), db);
+		await expect.poll(() => v.container.querySelector('[data-row-side]')).not.toBeNull();
+		const groups = (): HTMLElement => v.container.querySelector('[data-row-groups]') as HTMLElement;
+		const title = titleEl(v) as HTMLElement;
+		expect(groups().getBoundingClientRect().left).toBeGreaterThanOrEqual(title.getBoundingClientRect().right);
+		expect(valueEl(v, notes)).not.toBeNull();
+
+		await userEvent.click(v.container.querySelector('[data-row-side-fold]') as HTMLElement);
+		await expect.poll(() => v.container.querySelector('[data-row-side-show]')).not.toBeNull();
+		expect(getComputedStyle(groups()).display).toBe('none');
+		await userEvent.click(v.container.querySelector('[data-row-side-show]') as HTMLElement);
+		await expect.poll(() => getComputedStyle(groups()).display).not.toBe('none');
+
+		v.container.style.width = '800px';
+		await expect.poll(() => v.container.querySelector('[data-row-side]')).toBeNull();
+		expect(groups().getBoundingClientRect().top).toBeGreaterThan(title.getBoundingClientRect().bottom);
+		expect(v.container.querySelector('[data-row-side-fold]')).toBeNull();
+	});
+
+	it("widens every row's page of the database by its switch, writing nothing into the row's document", async () => {
+		// Mutation caught: the width read from the row's own look alone, the switch written into the row's document, or
+		// the page not widened as the switch turns on.
+		const { room: db } = databaseRoom();
+		const row = rowRoom();
+		const v = mountRow();
+		await joinBoth(v, row, db);
+		const page = (): HTMLElement => v.container.querySelector('.page') as HTMLElement;
+		expect(page().hasAttribute('data-wide')).toBe(false);
+		await userEvent.click(v.container.querySelector('[data-row-layout-open]') as HTMLElement);
+		await userEvent.click(document.querySelector('[data-rl-switch="wide"]') as HTMLElement);
+		await expect.poll(() => page().hasAttribute('data-wide')).toBe(true);
+		expect(sentDb(v, db).getMap('page').get('row_wide')).toBe(true);
+		const rowCopy = new Y.Doc();
+		Y.applyUpdate(rowCopy, Y.encodeStateAsUpdate(row));
+		for (const message of (socketOf(v, v.id) as FakeSocket).sent) {
+			const frame = clientFrame(message);
+			if (frame.tag === 0x01) Y.applyUpdate(rowCopy, frame.body);
+		}
+		expect(rowCopy.getMap('page').toJSON()).toEqual({});
+	});
+});
+
+/** The database's document as the room would hold it after the tab sent every edit, each stored as it comes. */
+function sentDb(v: View, db: Y.Doc): Y.Doc {
+	const socket = socketOf(v, DB) as FakeSocket;
+	storeAll(socket, db);
+	const copy = new Y.Doc();
+	Y.applyUpdate(copy, Y.encodeStateAsUpdate(db));
+	for (const message of socket.sent) {
+		const frame = clientFrame(message);
+		if (frame.tag === 0x01) Y.applyUpdate(copy, frame.body);
+	}
+	return copy;
+}
+
+function sentPlace(v: View, db: Y.Doc, prop: string): unknown {
+	return sentDb(v, db).getMap<Y.Map<unknown>>('props').get(prop)?.get('place');
+}
+
+function sentHide(v: View, db: Y.Doc, prop: string): unknown {
+	return sentDb(v, db).getMap<Y.Map<unknown>>('props').get(prop)?.get('hide');
+}

@@ -105,19 +105,19 @@
 
 	// ---- The name ----
 
-	let nameEl = $state<HTMLInputElement | undefined>(undefined);
+	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let dirty = false;
 	let seeded: HTMLInputElement | null = null;
 	$effect(() => {
 		const el = nameEl;
-		if (el === undefined || el === seeded) return;
+		if (el === undefined || el === null || el === seeded) return;
 		seeded = el;
 		el.value = untrack(() => current?.name ?? '');
 	});
 
 	function rename(): void {
 		const a = current;
-		if (a === undefined || nameEl === undefined || !dirty) return;
+		if (a === undefined || nameEl === undefined || nameEl === null || !dirty) return;
 		dirty = false;
 		edit.renameAutomation(a.id, nameEl.value.trim());
 	}

@@ -31,6 +31,15 @@ describe('firstShape', () => {
 		expect(shape.rows).toBe(3);
 	});
 
+	it('a form writes its one form view and no row; a feed its one feed view and three empty rows, as a list', () => {
+		// Mutation caught: a form opening as a table or made with empty rows it never asked for (each counted as a
+		// response); a feed opening as a table or with rows of none.
+		const form = firstShape('form', NAMES);
+		expect(form).toEqual({ properties: [], views: [{ id: expect.stringMatching(/^[A-Za-z0-9_-]{12}$/), name: '', kind: 'form' }], rows: 0 });
+		const feed = firstShape('feed', NAMES);
+		expect(feed).toEqual({ properties: [], views: [{ id: expect.stringMatching(/^[A-Za-z0-9_-]{12}$/), name: '', kind: 'feed' }], rows: 3 });
+	});
+
 	it('a board has a Status of three groups to group by, its view grouped by it, and no row', () => {
 		// Mutation caught: a board made with no status (it opens on nothing to group by), its options out of the groups'
 		// order or without their colours, the view grouped by nothing, or empty rows made under it.

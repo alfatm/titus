@@ -6,6 +6,7 @@
 import type { Button } from './buttons';
 import type { ChartStored } from './chart';
 import type { DepShift } from './dependencies';
+import type { StoredForm } from './form';
 import type { Role, SubMode } from './sub-items';
 
 /** The types of a property: the first wave's, a relation to another database (D-055), files (D-059), a formula (D-057)
@@ -99,8 +100,8 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart' | 'form' | 'feed';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart', 'form', 'feed'];
 
 /** A timeline's scale, as its view stores it (D-063); absent: month. */
 export type TimelineScale = 'day' | 'week' | 'quarter' | 'year';
@@ -324,6 +325,10 @@ export interface View {
 	sub?: SubMode;
 	/** A timeline draws no arrows of dependencies (D-065). */
 	noDeps?: true;
+	/** What a form asks (D-067), kept whatever kind the view is turned into; absent: nothing stored. */
+	form?: StoredForm;
+	/** A feed's cards without their pages' text (D-068). */
+	noBody?: true;
 }
 
 /** A row as the server answers it, its values by property id. */

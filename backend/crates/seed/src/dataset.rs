@@ -178,6 +178,12 @@ pub struct ViewIn {
     /// A chart's own settings.
     #[serde(default)]
     pub chart: Option<ChartIn>,
+    /// A form's words and questions.
+    #[serde(default)]
+    pub form: Option<FormIn>,
+    /// A feed's setting.
+    #[serde(default)]
+    pub feed: Option<FeedIn>,
 }
 
 /// A chart's settings, each absent for offidia's default: its kind (bar), the property it counts by (`x`) and a date's
@@ -216,6 +222,37 @@ pub struct TimelineIn {
     pub table: Option<bool>,
     #[serde(default)]
     pub cols: Vec<String>,
+}
+
+/// What a form asks: its title, its description and its questions in order, none meaning every property a member
+/// fills.
+#[derive(Debug, Default, Deserialize)]
+pub struct FormIn {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub fields: Option<Vec<QuestionIn>>,
+}
+
+/// One question of a form: the property it asks, its own words, its note, and whether it must be answered.
+#[derive(Debug, Deserialize)]
+pub struct QuestionIn {
+    pub prop: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub desc: String,
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// A feed's setting: `body` false hides the pages' text.
+#[derive(Debug, Default, Deserialize)]
+pub struct FeedIn {
+    #[serde(default)]
+    pub body: Option<bool>,
 }
 
 /// One sort of a view.

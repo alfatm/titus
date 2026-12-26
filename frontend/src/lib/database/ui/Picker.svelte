@@ -1,14 +1,14 @@
 <!--
 	The frame of a list picked by typing (offidia's `openPickPop`, as `PageTags` has it): a popover at the cell holding
-	what is chosen, a field that finds, a hint and the rows. ↑/↓ move and wrap, Enter picks the active row, Backspace in
-	an empty field takes the last chosen one off, → at the field's end opens what the active row offers (an option's
+	what is chosen, a field that finds, a hint and the rows. ↑/↓ move and wrap, Enter picks the active row (one
+	chosen already in a single choice stays, and the list closes), Backspace in an empty field takes the last chosen one off, → at the field's end opens what the active row offers (an option's
 	editor); Tab and Shift+Tab close towards the next or the previous cell, Escape or a press outside closes where it
 	stands. A `panel` stands in the list's place while it is given (an option being edited), and Escape then goes back to
 	the list. A key of an input method's composition is the composition's. The field holds the focus; the active row is
 	told to a screen reader as the field's active descendant, the chosen ones as selected.
 -->
 <script lang="ts" generics="T">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 
@@ -80,14 +80,21 @@
 		el.focus();
 	});
 
-	// A new list starts on its first row; a shorter one keeps the active row within it.
+	// A new list starts on its first row, the whole list of a single choice on the row chosen; a shorter one keeps the
+	// active row within it.
 	$effect(() => {
-		void query;
-		active = 0;
+		const whole = query === '';
+		active = untrack(() => (whole && !multi ? Math.max(0, items.findIndex(selected)) : 0));
+		if (untrack(() => active) > 0) void tick().then(showActive);
 	});
 	$effect(() => {
 		if (active >= items.length) active = Math.max(0, items.length - 1);
 	});
+
+	/** Bring the active row into the list's window. */
+	function showActive(): void {
+		list?.querySelector(`#${CSS.escape(`${id}-${active}`)}`)?.scrollIntoView({ block: 'nearest' });
+	}
 
 	/** Close once, towards `to`. */
 	function shut(to: CloseTo): void {
@@ -112,10 +119,13 @@
 			if (items.length === 0) return;
 			active = (active + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
 			await tick();
-			list?.querySelector(`#${CSS.escape(`${id}-${active}`)}`)?.scrollIntoView({ block: 'nearest' });
+			showActive();
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			choose(items[active]);
+			const item = items[active];
+			// Enter takes a row, never a single choice off: the one chosen stays (Backspace, or a press on it, takes it off)
+			if (item !== undefined && !multi && selected(item)) shut('stay');
+			else choose(item);
 		} else if (event.key === 'Tab') {
 			event.preventDefault();
 			shut(event.shiftKey ? 'back' : 'next');

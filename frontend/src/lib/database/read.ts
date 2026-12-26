@@ -20,6 +20,7 @@ import { readButton } from './buttons';
 import { calcsFor } from './calc';
 import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
+import { readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { ROLES, SUB_MODES } from './sub-items';
@@ -295,6 +296,10 @@ export function readDatabase(doc: Y.Doc): Database {
 			const sub = subOf(map.get('sub'));
 			if (sub !== undefined) view.sub = sub;
 			if (map.get('noDeps') === true) view.noDeps = true;
+			// a form's questions and a feed's setting (D-067, D-068), kept whatever kind the view is turned into
+			const form = readForm(map.get('form'));
+			if (form !== undefined) view.form = form;
+			if (map.get('noBody') === true) view.noBody = true;
 			return view;
 		});
 	const viewIds = new Set(viewsRoot.keys());
