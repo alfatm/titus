@@ -114,9 +114,13 @@ export const CARD_SIZES: readonly CardSize[] = ['small', 'large'];
 /** A gallery's cards shown without a preview (D-062). */
 export const NO_COVER = 'none';
 
+/** The currencies a number may be shown in, each stored as its ISO code in lower case, in the menu's order (D-053). */
+export const CURRENCIES = ['rub', 'usd', 'eur', 'gbp', 'jpy', 'cny', 'krw', 'kzt', 'try', 'inr', 'chf'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
 /** A number's format; absent: plain. */
-export type NumberFormat = 'comma' | 'percent';
-export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent'];
+export type NumberFormat = 'comma' | 'percent' | Currency;
+export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent', ...CURRENCIES];
 
 /** The group of a status option; anything else stored reads `todo`. */
 export type StatusGroup = 'todo' | 'doing' | 'done';

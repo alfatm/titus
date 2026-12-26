@@ -55,6 +55,7 @@
 	import ButtonEditor from './ButtonEditor.svelte';
 	import { relatedFields, rollupCalcs } from '../rollup';
 	import { rollupCalcLabel } from './rollup-words';
+	import NumberFormatOptions from './NumberFormatOptions.svelte';
 	import { fieldName, madeAs, statusGroupLabel, typeIcon, typeLabel } from './labels';
 	import { statusNames } from './status-names';
 	import OptionEdit from './OptionEdit.svelte';
@@ -105,12 +106,6 @@
 		/** The members a button's step may set as a person. */
 		members?: readonly { id: string; name: string }[];
 	} = $props();
-
-	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
-		plain: m.db_format_plain,
-		comma: m.db_format_comma,
-		percent: m.db_format_percent
-	};
 
 	const id = $props.id();
 	const field = $derived(fieldOf(database, given.id));
@@ -457,9 +452,7 @@
 										edit?.setFormat(given.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
 									}}
 								>
-									{#each ['plain', ...NUMBER_FORMATS] as const as f (f)}
-										<option value={f}>{FORMAT_WORDS[f]()}</option>
-									{/each}
+									<NumberFormatOptions locale={words.locale} />
 								</select>
 							</label>
 						{/if}
@@ -629,9 +622,7 @@
 						edit?.setFormat(f.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
 					}}
 				>
-					{#each ['plain', ...NUMBER_FORMATS] as const as one (one)}
-						<option value={one}>{FORMAT_WORDS[one]()}</option>
-					{/each}
+					<NumberFormatOptions locale={words.locale} />
 				</select>
 			</label>
 		{/if}

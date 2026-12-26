@@ -34,7 +34,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
 export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_exists', 'page_locked', 'page_not_empty', 'page_is_database', 'database_invalid', 'database_full', 'value_invalid', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
 
 /** How a number is shown. */
-export const NumberFormatSchema = z.enum(['comma', 'percent'])
+export const NumberFormatSchema = z.enum(['comma', 'percent', 'rub', 'usd', 'eur', 'gbp', 'jpy', 'cny', 'krw', 'kzt', 'try', 'inr', 'chf'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])

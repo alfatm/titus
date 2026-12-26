@@ -248,10 +248,12 @@ fn settings_of(
     reading: &Reading<'_>,
 ) -> erris::Result<Vec<(&'static str, Any)>> {
     let mut fields: Vec<(&'static str, Any)> = Vec::new();
-    // Titus has no currencies: a sum of money keeps its grouping and loses its sign.
+    // offidia's currencies by the codes Titus stores them under.
     let format = match property.format.as_deref() {
         Some("percent") => Some("percent"),
-        Some("comma" | "won" | "dollar") => Some("comma"),
+        Some("comma") => Some("comma"),
+        Some("won") => Some("krw"),
+        Some("dollar") => Some("usd"),
         _other => None,
     };
     fields.extend(format.map(|format| ("format", Any::from(format))));

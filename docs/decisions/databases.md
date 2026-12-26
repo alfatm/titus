@@ -87,7 +87,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 
 | | First | Second | Third |
 |---|---|---|---|
-| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071) |
+| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071), a number as money (built) |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form (built, D-067), feed (built, D-068) |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
@@ -211,6 +211,8 @@ Where the database's page differs from offidia, as a member meets it:
 | Rows a press added | said with *Undo*, which sends them to the trash; offidia says how many | a row is a page made on the server, which no Ctrl+Z takes back |
 | A press that changes values, and who may press | anyone who may edit the rows, a locked database too; offidia only in its edit mode, a locked page refused | the lock holds the properties, not the rows (D-039) |
 | A button's press on a card or a row | presses, never opens the row; Enter and Space on its cell in a table press it | a press that also opened the row would hide what it did |
+| A number as money | eleven currencies beside plain, with separators and percent: ruble, dollar, euro, pound, yen, yuan, won, tenge, lira, rupee and franc, stored by their ISO codes and offered under a heading of their own; an amount written as the reader's language writes it, with the narrow sign, two decimals where it has any and none where it is whole, never any for the yen and the won; in cells, calculations, a chart, a rollup and a formula alike; offidia has the won and the dollar, each written one way | a team counts in its own money, and reads an amount as its own language writes one |
+| Money typed, pasted or imported | a currency's sign or code before the number or after it is left out; a column of a CSV or a Notion export whose every filled cell bears one sign becomes a number in that currency, `¥` alone the yen's; mixed signs make a plain number; a CSV writes the bare number; offidia leaves out `₩` and `$` alone | an amount pasted from a bank or a spreadsheet reads whole, and the file a spreadsheet reads holds numbers |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
