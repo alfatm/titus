@@ -42,7 +42,7 @@ function csvCell(text: string): string {
 }
 
 /** A cell without the apostrophe `csvCell` defused it with, so a phone (`+7 900…`) comes back as it was. */
-function csvPlain(text: string): string {
+export function csvPlain(text: string): string {
 	return /^'[=+\-@]/.test(text) ? text.slice(1) : text;
 }
 
@@ -121,7 +121,7 @@ export interface CsvImport {
 	left: Left[];
 }
 
-const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
+export const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
 /** A day with its year, in digits or with its month's name (`December 25, 2026`, as Notion exports one), and a time. */
 const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}|\d{1,2}\s\p{L}{3,}\.?\s\d{4}(?:\sг\.?)?)(?:[T\s]\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)?`;
 const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`, 'u');
@@ -252,7 +252,7 @@ const TEXT_VALUE_TYPES: ReadonlySet<PropertyType> = new Set(['text', 'url', 'ema
 
 /** A cell of a text's type past `TEXT_MAX` characters (code points, as the server counts them), trimmed and cut to
  * them; null for any other. */
-function cutText(property: Property, text: string): string | null {
+export function cutText(property: Property, text: string): string | null {
 	const t = text.trim();
 	if (!TEXT_VALUE_TYPES.has(property.type) || t.length <= TEXT_MAX) return null;
 	const chars = Array.from(t);
@@ -261,12 +261,12 @@ function cutText(property: Property, text: string): string | null {
 
 /** One cell as a value of `property`, making the options it names that the property has not, within its limit and
  * unless the database is `locked`. */
-function cellValue(
+export function cellValue(
 	property: Property,
 	fresh: boolean,
 	text: string,
 	words: ReadWords,
-	out: CsvImport,
+	out: Pick<CsvImport, 'options'>,
 	locked: boolean
 ): Value | null | 'unreadable' | 'too_many_options' | 'locked' {
 	const parsed = parseValue(property, text, words);

@@ -190,8 +190,9 @@
 	import { pickFile } from '#lib/editor/media/pick';
 	import { monthOf, todayOf } from '../calendar';
 	import { csvFileName, groupedOnce, toCsv } from '../csv';
-	import { csvInto, readCsvFile, writeInto } from '../csv-into';
-	import type { CsvInto } from '../csv-into';
+	import { readCsvFile, writeInto } from '../csv-into';
+	import { FIRST_CHOICES, planCsv } from '../csv-merge';
+	import type { CsvChoices, CsvPlan } from '../csv-merge';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
 	import { groupRows, presetValues } from '../group';
@@ -201,7 +202,7 @@
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { COMPUTED_TYPES, fieldOf, TITLE } from '../types';
+	import { COMPUTED_TYPES, fieldMap, fieldOf, TITLE } from '../types';
 	import type { Database, Field, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
@@ -693,11 +694,16 @@
 
 	/** The file *Import CSV…* read, while its dialog asks. */
 	let csvFile = $state.raw<{ name: string; table: string[][] } | null>(null);
-	/** How many rows the database holds. */
-	const rowCount = $derived(all.length);
+	/** What the member chose in its dialog. */
+	let csvChoices = $state.raw<CsvChoices>(FIRST_CHOICES);
 	/** What the file comes to in the database as it stands now: a property another member adds, renames or deletes, a lock
-	 * and rows made meanwhile show in the dialog, and *Import* makes what it shows. */
-	const csvIn = $derived(csvFile === null ? null : csvInto(csvFile.name, csvFile.table, database, rowCount, words, edit === null));
+	 * and rows made or changed meanwhile show in the dialog, and *Import* makes what it shows. Nothing is matched against
+	 * rows not all read yet. */
+	const csvPlan = $derived(
+		csvFile === null || !store.loaded
+			? null
+			: planCsv(csvFile.name, csvFile.table, database, all, new Set(list.map((row) => row.id)), csvChoices, words, edit === null)
+	);
 
 	/** *Import CSV…*: a file picked and read as an import reads one; a file past the limit, unreadable or empty is said
 	 * and nothing follows; else the dialog asks. A locked database takes no new property or option. */
@@ -710,15 +716,30 @@
 			toast(read.fault === 'too_large' ? m.db_csv_too_large(said) : read.fault === 'unreadable' ? m.db_csv_unreadable(said) : m.db_csv_empty(said));
 			return;
 		}
+		csvChoices = FIRST_CHOICES;
 		csvFile = { name: file.name, table: read.table };
 	}
 
-	/** *Import* in its dialog: the new properties and options in one step of undo, then the rows after the last row;
-	 * what follows (a refusal, *Try again*, the page unsaved until stored) is the store's. */
-	function importRows(into: CsvInto): void {
+	/** *Import* in its dialog: the new properties and options and the cells of the rows updated in one step of undo, the
+	 * titles among the cells; then the rows added after the last row. What follows (each row's writes in turn, at most
+	 * the store's six requests at once, a refusal, *Try again*, the page unsaved until all are answered) is the store's. */
+	function importRows(plan: CsvPlan): void {
 		csvFile = null;
-		const made = store.create(all.at(-1)?.id ?? null, writeInto(into, edit, source));
-		toast(m.db_csv_added({ n: made.length }));
+		let rows: ReturnType<typeof writeInto>['rows'] = [];
+		const step = (): void => {
+			const written = writeInto(plan, edit, source);
+			rows = written.rows;
+			const fields = fieldMap(readDatabase(source));
+			const cells = written.cells.flatMap(({ row, prop, value }) => {
+				const field = fields.get(prop);
+				return field === undefined ? [] : [{ row, field, value }];
+			});
+			if (cells.length > 0) set(cells);
+		};
+		if (undo === null) step();
+		else undo.together(step);
+		const made = rows.length === 0 ? [] : store.create(all.at(-1)?.id ?? null, rows);
+		toast(plan.updates.length === 0 ? m.db_csv_added({ n: made.length }) : m.db_csv_merged({ added: made.length, updated: plan.updates.length }));
 	}
 
 	// ---- Keys ---------------------------------------------------------------------------------------------------------
@@ -1219,12 +1240,19 @@
 </div>
 
 {#if settingsAt !== null}
-	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly || !store.loaded ? undefined : () => void importCsv()} />
+	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly ? undefined : () => void importCsv()} />
 {/if}
 
-{#if csvIn !== null}
-	{@const into = csvIn}
-	<CsvIntoDatabase {into} {database} onimport={() => importRows(into)} oncancel={() => (csvFile = null)} />
+{#if csvFile !== null}
+	<CsvIntoDatabase
+		file={csvFile.name}
+		plan={csvPlan}
+		choices={csvChoices}
+		{database}
+		onchoose={(next) => (csvChoices = next)}
+		onimport={importRows}
+		oncancel={() => (csvFile = null)}
+	/>
 {/if}
 
 <style>
