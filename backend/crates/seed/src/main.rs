@@ -25,10 +25,12 @@
 //! Russian dictionary, so nothing here is.
 //!
 //! What Titus has no place for yet is left out and counted, not approximated: every block of a type its editor has
-//! none for (buttons, synced blocks), and of offidia's databases the button property, automations, sub-items and
-//! dependencies. The files of a database's rows are uploaded to the
-//! development object store, as a member's are; the file of a video's, an audio's or a PDF's block, a bookmark's
-//! picture and a cover that is a picture are left out of the blocks and pages that stand; so is a page's lock.
+//! none for (buttons, synced blocks), and of offidia's databases what Titus cannot carry (a property type or a view
+//! kind it does not draw, an automation or a button's step it cannot write) and what each member keeps in their own
+//! browser in Titus (the parents a view keeps open, the groups it keeps folded). The files of a database's rows are
+//! uploaded to the development object store, as a member's are; the file of a video's, an audio's or a PDF's block, a
+//! bookmark's picture and a cover that is a picture are left out of the blocks and pages that stand; so is a page's
+//! lock.
 #![expect(
     clippy::disallowed_macros,
     reason = "a dev tool run by hand: its output is the report to the person at the terminal"

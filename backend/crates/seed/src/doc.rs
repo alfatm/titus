@@ -436,7 +436,8 @@ pub struct Records {
 /// The whole page document as one Yjs update, v1 encoding: the root `title` text, the root map `page` with
 /// its key `icon` when the page has a mark and the fields of its `look` (and nothing under `page` when it has
 /// neither), and one nested `Map` per block under `blocks`, each holding its `pos` — the keys chained in order — and
-/// its `html` text; for a database its `records`' properties and views, for a row its values.
+/// its `html` text; for a database its `records`' properties, views, automations and sections, and the switches of
+/// the layout of its rows' pages under `page`; for a row its values.
 pub fn page_update(
     title: &str,
     icon: Option<&str>,
@@ -453,10 +454,17 @@ pub fn page_update(
     let props = doc.get_or_insert_map("props");
     let views = doc.get_or_insert_map("views");
     let values = doc.get_or_insert_map("values");
+    let automations = doc.get_or_insert_map("automations");
+    let sections = doc.get_or_insert_map("sections");
     let mut txn = doc.transact_mut();
     if let Some(database) = &records.database {
         database::write_entries(&mut txn, &props, &database.props);
         database::write_entries(&mut txn, &views, &database.views);
+        database::write_entries(&mut txn, &automations, &database.automations);
+        database::write_entries(&mut txn, &sections, &database.sections);
+        for (key, value) in &database.page {
+            page_root.insert(&mut txn, *key, value.clone());
+        }
     }
     for (property, value) in &records.values {
         values.insert(&mut txn, property.as_str(), database::any_of(value));

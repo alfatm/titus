@@ -2,8 +2,8 @@
 	*Layout* of a database's rows' pages (D-070), from a row's page and from the database's settings: the properties by
 	group, the pinned (with how many of fifteen), the first group and each section; each property dragged by its grip
 	or moved by ↑ and ↓ on it, within its group and past its edge into the next; each one's *Always show*, *Hide when
-	empty* or *Always hide*; sections added, named and deleted (the owner offers the deletion's *Undo*); the four
-	switches. Each change is written at once, one step of the database's undo, which Ctrl+Z and Ctrl+Shift+Z here take
+	empty* or *Always hide*; sections added, named, moved among themselves with their properties by their grip or by ↑
+	and ↓ on it, and deleted (the owner offers the deletion's *Undo*); the four switches. Each change is written at once, one step of the database's undo, which Ctrl+Z and Ctrl+Shift+Z here take
 	back and make again (`undo`), a field being typed in keeping the browser's own. Escape, a press beside it and *Done*
 	close it. The owner shows it only while the database may be changed.
 -->
@@ -80,23 +80,52 @@
 		edit.placeOnRowPage(id, group, to);
 	}
 
-	/** What last held the focus here: a property's grip by its id, another control (null), nothing yet (undefined). */
+	/** What last held the focus here: a grip, a property's or a section's, by what finds it again; another control
+	 * (null); nothing yet (undefined). */
 	let held: string | null | undefined;
 
 	function onFocusin(event: FocusEvent): void {
-		held = event.target instanceof HTMLElement ? (event.target.dataset.rlGrip ?? null) : null;
+		const target = event.target instanceof HTMLElement ? event.target : null;
+		const prop = target?.dataset.rlGrip;
+		const section = target?.dataset.rlSectionGrip;
+		if (prop !== undefined) held = `[data-rl-grip="${CSS.escape(prop)}"]`;
+		else if (section !== undefined) held = `[data-rl-section-grip="${CSS.escape(section)}"]`;
+		else held = null;
 	}
 
-	// A property drawn anew in another group, or a section gone, takes the focused control with it, and the keys then
-	// go past the dialog: the property's grip takes the focus back where it is now, or else the dialog's body does.
+	// A property drawn anew in another group, a section moved, or a section gone, takes the focused control with it, and
+	// the keys then go past the dialog: the grip takes the focus back where it is now, or else the dialog's body does.
 	$effect(() => {
 		void groups;
 		if (held === undefined || bodyEl === undefined || bodyEl === null) return;
 		if (document.activeElement !== null && document.activeElement !== document.body) return;
-		const grip = held === null ? null : bodyEl.querySelector<HTMLElement>(`[data-rl-grip="${CSS.escape(held)}"]`);
+		const grip = held === null ? null : bodyEl.querySelector<HTMLElement>(held);
 		if (grip === null) bodyEl.focus({ preventScroll: true });
 		else grip.focus();
 	});
+
+	/** Section `id` one step up (-1) or down (1) among the sections, its properties with it; nothing past the ends. */
+	function sectionKeys(event: KeyboardEvent, id: string): void {
+		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+		event.preventDefault();
+		const ids = layout.sections.map((s) => s.id);
+		const at = ids.indexOf(id);
+		if (at < 0) return;
+		if (event.key === 'ArrowUp' && at > 0) edit.moveSection(id, at >= 2 ? ids[at - 2] : null);
+		if (event.key === 'ArrowDown' && at < ids.length - 1) edit.moveSection(id, ids[at + 1]);
+	}
+
+	function startSectionDrag(event: PointerEvent, id: string): void {
+		const ids = layout.sections.map((s) => s.id);
+		const from = ids.indexOf(id);
+		if (from < 0) return;
+		const blocks = (): HTMLElement[] => ids.flatMap((sid) => listEl?.querySelector<HTMLElement>(`[data-rl-group="${CSS.escape(sid)}"]`) ?? []);
+		dragRow(event, from, blocks, (_from, to) => {
+			const others = ids.filter((sid) => sid !== id);
+			edit.moveSection(id, to > 0 ? others[to - 1] : null);
+		});
+	}
 
 	function gripKeys(event: KeyboardEvent, id: string): void {
 		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
@@ -220,6 +249,15 @@
 						{:else if group.section !== undefined}
 							{@const section = group.section}
 							<div class="sec-hd" data-rl-head>
+								<button
+									type="button"
+									class="grip"
+									aria-label={m.db_rl_section_move({ name: sectionName(section.name) })}
+									title={m.db_rl_section_move({ name: sectionName(section.name) })}
+									onpointerdown={(event) => startSectionDrag(event, section.id)}
+									onkeydown={(event) => sectionKeys(event, section.id)}
+									data-rl-section-grip={section.id}><GripVertical size={14} aria-hidden="true" /></button
+								>
 								<input
 									type="text"
 									value={section.name}
@@ -315,7 +353,8 @@
 		min-width: 0;
 		border-radius: 4px;
 	}
-	:global(.row-layout .prop.dragging) {
+	:global(.row-layout .prop.dragging),
+	:global(.row-layout .group.dragging) {
 		opacity: 0.5;
 	}
 	:global(.row-layout .drop-before) {

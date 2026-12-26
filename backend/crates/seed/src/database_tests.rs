@@ -120,6 +120,8 @@ fn english() -> English {
         ("v9::요청", "Request"),
         ("무엇?", "What?"),
         ("언제", "When"),
+        ("끝나면", "When done"),
+        ("자세히", "Details"),
         ("하늘.svg", "haneul.svg"),
         ("prop(\"예산\") * 2", "prop(\"Budget\") * 2"),
     ];
@@ -463,5 +465,367 @@ fn a_button_is_written_with_its_steps() -> erris::Result<()> {
         .map(|step| step.sets.is_none())
         .collect();
     be::eq!(plain.as_slice(), [true, true, true], "no sets beside a question, an open or an icon")?;
+    Ok(())
+}
+
+/// A plan whose rows nest and wait for one another, the relation saying a row's parent standing after its other side;
+/// its automations, the layout of its rows' pages and views grouped in two levels; and a second database whose
+/// dependencies name the relations its sub-items stand over.
+fn plan() -> erris::Result<Demo> {
+    let plan = json!({
+        "props": [
+            { "id": "title", "name": "title", "type": "title" },
+            { "id": "st", "name": "st", "type": "status",
+              "options": [{ "id": "todo", "name": "todo", "group": "todo" },
+                          { "id": "done", "name": "done", "group": "done" }] },
+            { "id": "pri", "name": "pri", "type": "select", "options": [{ "id": "hi", "name": "hi" }] },
+            { "id": "tags", "name": "tags", "type": "multi_select", "options": [{ "id": "t1", "name": "t1" }] },
+            { "id": "when", "name": "when", "type": "date" },
+            { "id": "num", "name": "num", "type": "number" },
+            { "id": "ok", "name": "ok", "type": "checkbox" },
+            { "id": "note", "name": "note", "type": "text" },
+            { "id": "fx", "name": "fx", "type": "formula", "expr": "1" },
+            { "id": "odd", "name": "odd", "type": "sparkle" },
+            { "id": "down", "name": "down", "type": "relation", "db": "plan", "pair": "up" },
+            { "id": "up", "name": "up", "type": "relation", "db": "plan", "pair": "down" },
+            { "id": "before", "name": "before", "type": "relation", "db": "plan", "pair": "after" },
+            { "id": "after", "name": "after", "type": "relation", "db": "plan", "pair": "before" }
+        ],
+        "views": [
+            { "id": "v1", "name": "", "type": "table", "sub": "flat", "subOpen": ["r1", "r2"], "group": "when",
+              "subGroup": "st",
+              "subGroupCfg": { "by": "group", "sort": "desc", "hidden": ["g:done"], "collapsed": ["g:todo"],
+                               "hideEmpty": true } },
+            { "id": "v2", "name": "", "type": "board", "group": "num",
+              "groupCfg": { "step": 10, "sort": "asc", "hidden": ["", "20"], "collapsed": ["10"] } },
+            { "id": "v3", "name": "", "type": "board", "group": "when", "groupCfg": { "by": "month" } },
+            { "id": "v4", "name": "", "type": "board", "group": "num", "groupCfg": { "step": 5 }, "subGroup": "num" },
+            { "id": "v5", "name": "", "type": "timeline", "date": "when", "timeline": { "deps": false } },
+            { "id": "v6", "name": "", "type": "list", "group": "note", "groupCfg": { "by": "alpha" }, "sub": "nested" }
+        ],
+        "subitems": { "parent": "up", "children": "down" },
+        "deps": { "blockedBy": "before", "blocking": "after", "shift": "gap", "weekends": true, "date": "when" },
+        "automations": [
+            { "id": "a1", "name": "끝나면", "trigger": { "type": "edit", "prop": "st", "to": "done" },
+              "actions": [{ "prop": "num", "value": 100 }, { "prop": "ok", "value": true },
+                          { "prop": "fx", "value": 1 },
+                          { "prop": "gone", "value": 1 }, { "prop": "pri", "value": "nope" }] },
+            { "id": "a2", "name": "", "off": true, "trigger": { "type": "add" },
+              "actions": [{ "prop": "pri", "value": "hi" }, { "prop": "tags", "value": ["t1"] },
+                          { "prop": "when", "now": true }, { "prop": "note", "value": "새" },
+                          { "prop": "ok", "value": false }, { "prop": "num", "clear": true }] },
+            { "id": "a3", "name": "", "trigger": { "type": "edit", "prop": "ok", "to": false }, "actions": [] },
+            { "id": "a4", "name": "", "trigger": { "type": "edit", "prop": "note", "to": "x" }, "actions": [] },
+            { "id": "a5", "name": "", "trigger": { "type": "edit", "prop": "down" }, "actions": [] },
+            { "id": "a6", "name": "", "trigger": { "type": "edit", "prop": "fx" }, "actions": [] }
+        ],
+        "layout": {
+            "pin": ["st", "when", "odd"], "pinLabels": false,
+            "hide": { "note": "empty", "num": "always", "ok": "sometimes", "odd": "always" },
+            "main": ["num", "note", "st"],
+            "sections": [{ "id": "g1", "name": "자세히", "props": ["ok", "tags"] },
+                         { "id": "bad~", "name": "", "props": ["when", "pri"] }],
+            "panel": true, "icons": false, "fullWidth": true
+        }
+    });
+    let loose = json!({
+        "props": [
+            { "id": "title", "name": "title", "type": "title" },
+            { "id": "a", "name": "a", "type": "relation", "db": "loose", "pair": "b" },
+            { "id": "b", "name": "b", "type": "relation", "db": "loose", "pair": "a" }
+        ],
+        "views": [{ "id": "w1", "name": "", "type": "timeline", "timeline": { "deps": false } }],
+        "subitems": { "parent": "a", "children": "b" },
+        "deps": { "blockedBy": "b", "blocking": "a" }
+    });
+    let document = json!({
+        "pages": [
+            { "id": "top", "title": "top" },
+            { "id": "plan", "title": "plan", "parent": "top", "db": plan },
+            { "id": "r1", "title": "one", "parent": "plan",
+              "props": { "up": ["r2"], "down": ["r3"], "before": ["r2"], "after": ["r3"] } },
+            { "id": "r2", "title": "two", "parent": "plan" },
+            { "id": "r3", "title": "three", "parent": "plan" },
+            { "id": "loose", "title": "loose", "parent": "top", "db": loose }
+        ]
+    });
+    parse(&document.to_string())
+}
+
+/// The order keys of one list, as the seed draws them: the first `n`.
+fn keys(n: usize) -> erris::Result<Vec<String>> {
+    let mut drawn: Vec<String> = Vec::with_capacity(n);
+    for _ in 0..n {
+        drawn.push(model::position::key_between(drawn.last().map(String::as_str), None)?);
+    }
+    Ok(drawn)
+}
+
+/// The relation saying a row's parent carries the role and holds the values though it stands second in its pair; the
+/// relation saying what a row waits for carries `blocked_by` with offidia's settings in Titus's words; a view shows its
+/// sub-items as offidia's does and a timeline hides its arrows; dependencies over the pair the sub-items stand over are
+/// left out and counted, their view's arrows with them.
+///
+/// Mutations this catches: the first side of the pair kept as ever, so the role lands on the side read backwards (the
+/// client never reads it as acting) and a row's parent is not written; the role left out or put on the other side;
+/// `gap` written as `overlap`, weekends or the date dropped; `sub` dropped or `nested` written; `noDeps` dropped or
+/// written where no dependencies stand; one relation given both roles.
+#[test]
+fn sub_items_and_dependencies_carry_their_roles() -> erris::Result<()> {
+    let demo = plan()?;
+    let ids = made(&demo);
+    let id_of = |page: &str| ids.get(page).map(ToString::to_string).unwrap_or_default();
+    let tasks = database(&demo, "plan", &ids)?;
+    let relation = |extra: &[(&'static str, Json)]| {
+        let mut fields = vec![("type", json!("relation")), ("target", json!(id_of("plan")))];
+        fields.extend(extra.iter().cloned());
+        fields
+    };
+    for (id, want) in [
+        ("up", relation(&[("name", json!("up")), ("role", json!("parent"))])),
+        ("down", relation(&[("name", json!("down")), ("mirror", json!("up"))])),
+        (
+            "before",
+            relation(&[
+                ("name", json!("before")),
+                ("role", json!("blocked_by")),
+                ("shift", json!("gap")),
+                ("weekends", json!(true)),
+                ("dates", json!("when")),
+            ]),
+        ),
+        ("after", relation(&[("name", json!("after")), ("mirror", json!("before"))])),
+    ] {
+        be::eq!(fields(&tasks.props, id)?, wanted(&want), "the relation `{id}`")?;
+    }
+    let sub = fields(&tasks.views, "v1")?;
+    be::eq!(sub.get("sub"), Some(&Any::from("flat")), "a view showing every row flat")?;
+    be::eq!(fields(&tasks.views, "v6")?.get("sub"), None, "nested, the default, written as none")?;
+    be::eq!(fields(&tasks.views, "v5")?.get("noDeps"), Some(&Any::from(true)), "a timeline's arrows hidden")?;
+
+    let (book, english) = (Book::read(&demo)?, english());
+    let reading = Reading { english: &english, assets: &demo.assets, pages: &ids };
+    let row = page(&demo, "r1")?;
+    let over = be::some!(book.over(row), "the row stands in the plan")?;
+    let values = database::values_of(row, over, &book, &reading, &HashMap::new())?;
+    let written: Vec<&str> = values.iter().map(|(prop, _value)| prop.as_str()).collect();
+    be::eq!(written.as_slice(), ["up", "before"], "the sides carrying a role hold the values")?;
+
+    let loose = database(&demo, "loose", &ids)?;
+    let a = fields(&loose.props, "a")?;
+    be::eq!(a.get("role"), Some(&Any::from("parent")), "the sub-items stand")?;
+    let b = fields(&loose.props, "b")?;
+    be::eq!((b.get("role"), b.get("mirror")), (None, Some(&Any::from("a"))), "the same pair waits for nothing")?;
+    be::eq!(fields(&loose.views, "w1")?.get("noDeps"), None, "no arrows to hide")?;
+    let left = database::left_out(page(&demo, "loose")?, &book);
+    let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
+    be::eq!(left.as_slice(), [("dependencies", 1)], "dependencies over the parent's pair counted")?;
+    Ok(())
+}
+
+/// Automations in the database's own map, each with its *when* and its sets by property in Titus's words, those Titus
+/// cannot carry left out and counted, as are the sets it cannot write.
+///
+/// Mutations this catches: the map not written, or the automations put elsewhere; the name left in Korean; a change
+/// written as a row added or the value changed to dropped; a tick changed to written as a string; *off* dropped; a
+/// set written in offidia's words (a bare option id, `now`, `false` for a box) or as a Yjs map; a set into a formula,
+/// a property gone or an option gone written; a *when* naming a text's value, the other side of a relation or a
+/// worked-out property written, which would sit at fault; what is left out not counted.
+#[test]
+fn automations_are_written_in_titus_words() -> erris::Result<()> {
+    let demo = plan()?;
+    let tasks = database(&demo, "plan", &made(&demo))?;
+    let order: Vec<&str> = tasks.automations.iter().map(|entry| entry.id.as_str()).collect();
+    be::eq!(order.as_slice(), ["a1", "a2", "a3"], "those Titus carries, in order")?;
+    let first = [("name", json!("When done")), ("on", json!("edit")), ("prop", json!("st")), ("to", json!("done"))];
+    be::eq!(fields(&tasks.automations, "a1")?, wanted(&first), "a change to a status's option")?;
+    be::eq!(fields(&tasks.automations, "a2")?, wanted(&[("name", json!("")), ("off", json!(true))]), "a row added")?;
+    let third = [("name", json!("")), ("on", json!("edit")), ("prop", json!("ok")), ("to", json!(false))];
+    be::eq!(fields(&tasks.automations, "a3")?, wanted(&third), "a box unticked")?;
+    let sets = |id: &str| -> erris::Result<BTreeMap<String, Any>> {
+        let entry = be::some!(tasks.automations.iter().find(|entry| entry.id == id), "the automation `{id}`")?;
+        let sets = be::some!(entry.sets.as_ref(), "with its map of sets")?;
+        Ok(sets.iter().map(|(prop, to)| (prop.clone(), to.clone())).collect())
+    };
+    let wanted_sets = |sets: &[(&str, Json)]| -> BTreeMap<String, Any> {
+        sets.iter().map(|(prop, to)| ((*prop).to_string(), any_of(to))).collect()
+    };
+    let done = [("num", json!({ "value": { "number": 100 } })), ("ok", json!({ "value": { "check": true } }))];
+    be::eq!(sets("a1")?, wanted_sets(&done), "what Titus can write of it")?;
+    let added = [
+        ("pri", json!({ "value": { "options": ["hi"] } })),
+        ("tags", json!({ "value": { "options": ["t1"] } })),
+        ("when", json!({ "today": true })),
+        ("note", json!({ "value": { "text": "새" } })),
+        ("ok", json!({ "clear": true })),
+        ("num", json!({ "clear": true })),
+    ];
+    be::eq!(sets("a2")?, wanted_sets(&added), "each kind of set")?;
+    be::eq!(sets("a3")?, wanted_sets(&[]), "an empty map stands")?;
+    Ok(())
+}
+
+/// The layout of rows' pages on each property's own entry: the pinned, a section's and the first group's in offidia's
+/// order, a property named twice keeping its first place, how each hides; the sections in their own map, an id in no
+/// shape drawn anew; the switches in the map `page`, each only when not the default.
+///
+/// Mutations this catches: the places not written, or kept as one value; the order lost (every `rowPos` the same, or
+/// drawn across groups); the first group given a `place`; a property placed twice, or the main order taken before a
+/// section's; a property Titus does not write placed; an unknown hide written; a section's id kept with its `~`; a
+/// switch written as its default, or under offidia's name.
+#[test]
+fn a_rows_page_layout_is_written_on_each_property() -> erris::Result<()> {
+    let demo = plan()?;
+    let tasks = database(&demo, "plan", &made(&demo))?;
+    let at = keys(2)?;
+    let (first, second) = (json!(at.first()), json!(at.get(1)));
+    let placed = |id: &str| -> erris::Result<BTreeMap<&'static str, Any>> {
+        let all = fields(&tasks.props, id)?;
+        Ok(all.into_iter().filter(|(key, _value)| ["place", "rowPos", "hide"].contains(key)).collect())
+    };
+    for (id, want) in [
+        ("st", vec![("place", json!("pin")), ("rowPos", first.clone())]),
+        ("when", vec![("place", json!("pin")), ("rowPos", second.clone())]),
+        ("ok", vec![("place", json!("g1")), ("rowPos", first.clone())]),
+        ("tags", vec![("place", json!("g1")), ("rowPos", second.clone())]),
+        ("pri", vec![("place", json!("section-2")), ("rowPos", first.clone())]),
+        ("num", vec![("rowPos", first.clone()), ("hide", json!("always"))]),
+        ("note", vec![("rowPos", second.clone()), ("hide", json!("empty"))]),
+        ("fx", vec![]),
+    ] {
+        be::eq!(placed(id)?, wanted(&want), "the place of `{id}`")?;
+    }
+    let sections: Vec<&str> = tasks.sections.iter().map(|entry| entry.id.as_str()).collect();
+    be::eq!(sections.as_slice(), ["g1", "section-2"], "the sections in order")?;
+    be::eq!(fields(&tasks.sections, "g1")?, wanted(&[("name", json!("Details"))]), "named in English")?;
+    be::eq!(fields(&tasks.sections, "section-2")?, wanted(&[("name", json!(""))]), "an unnamed one")?;
+    let page: BTreeMap<&'static str, Any> = tasks.page.iter().cloned().collect();
+    let switches = [
+        ("pin_names", json!(false)),
+        ("row_icons", json!(false)),
+        ("row_side", json!(true)),
+        ("row_wide", json!(true)),
+    ];
+    be::eq!(page, wanted(&switches), "the four switches")?;
+    Ok(())
+}
+
+/// A view's grouping, each setting under its own key beside its property and every hidden group a key of its own: a
+/// date with no unit said grouped *relative*, as offidia groups it, month written as none; a second level beside the
+/// first, never by its property; what each member keeps in their browser, a step of a range Titus does not offer and a
+/// second level's own *hide empty* counted.
+///
+/// Mutations this catches: the settings written as one value; offidia's names kept (`groupCfg`, `subGroup`); a date
+/// left as none, which Titus reads as month; `month` written; a hidden group dropped or written without its prefix; a
+/// step Titus does not offer written; a second level by the first's property; the parents opened and the groups folded
+/// not counted.
+#[test]
+fn a_views_grouping_is_written_each_setting_its_own() -> erris::Result<()> {
+    let demo = plan()?;
+    let tasks = database(&demo, "plan", &made(&demo))?;
+    let grouping = |id: &str| -> erris::Result<BTreeMap<String, Any>> {
+        let view = be::some!(tasks.views.iter().find(|view| view.id == id), "the view `{id}`")?;
+        let own = view
+            .fields
+            .iter()
+            .filter(|(key, _value)| key.contains("group"))
+            .map(|(k, v)| ((*k).to_string(), v.clone()));
+        Ok(own.chain(view.keyed.iter().cloned()).collect())
+    };
+    let named = |pairs: &[(&str, Json)]| -> BTreeMap<String, Any> {
+        pairs.iter().map(|(key, value)| ((*key).to_string(), any_of(value))).collect()
+    };
+    let two = [
+        ("group", json!("when")),
+        ("groupBy", json!("relative")),
+        ("subgroup", json!("st")),
+        ("subgroupBy", json!("group")),
+        ("subgroupSort", json!("desc")),
+        ("subgroupHide:g:done", json!(true)),
+    ];
+    be::eq!(grouping("v1")?, named(&two), "two levels")?;
+    let ranges = [
+        ("group", json!("num")),
+        ("groupStep", json!(10)),
+        ("groupSort", json!("asc")),
+        ("groupHide:", json!(true)),
+        ("groupHide:20", json!(true)),
+    ];
+    be::eq!(grouping("v2")?, named(&ranges), "ranges, two of them hidden")?;
+    be::eq!(grouping("v3")?, named(&[("group", json!("when"))]), "a month")?;
+    be::eq!(grouping("v4")?, named(&[("group", json!("num"))]), "a step Titus does not offer, a level twice")?;
+    be::eq!(grouping("v6")?, named(&[("group", json!("note")), ("groupBy", json!("alpha"))]), "first letters")?;
+    let left = database::left_out(page(&demo, "plan")?, &Book::read(&demo)?);
+    let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
+    let counted = [
+        ("automation", 3),
+        ("automation set", 3),
+        ("folded group", 2),
+        ("group setting", 2),
+        ("open parent", 2),
+        ("sparkle property", 1),
+    ];
+    be::eq!(left.as_slice(), counted, "what is left out is counted")?;
+    Ok(())
+}
+
+/// The plan's database as the seed writes it, read by the client's own readers too: offidia's page ids to the Titus ids
+/// it was written under, and its document as one Yjs update in base64.
+const PLAN_CASE: &str = include_str!("../../../../frontend/src/lib/database/seed-plan-case.json");
+
+/// What the case says of itself.
+const ABOUT: &str = "The plan's database as the seed writes it: its document as one Yjs update in base64, under the \
+                     Titus ids of offidia's pages. The seed's test holds it to what the seed writes; the client's \
+                     readers read it in seed-plan.test.ts.";
+
+/// The roots of a database's document the third wave writes, read whole as JSON.
+fn roots(update: &[u8]) -> erris::Result<Json> {
+    use yrs::types::ToJson;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, Transact};
+    let doc = Doc::new();
+    let names = ["props", "views", "automations", "sections", "page"];
+    let maps: Vec<yrs::MapRef> = names.iter().map(|name| doc.get_or_insert_map(*name)).collect();
+    let mut txn = doc.transact_mut();
+    let decoded = yrs::Update::decode_v1(update).wrap_report("the update decodes")?;
+    txn.apply_update(decoded).wrap_report("the update applies")?;
+    let read =
+        names.iter().zip(&maps).map(|(name, map)| Ok(((*name).to_string(), serde_json::to_value(map.to_json(&txn))?)));
+    let read: erris::Result<serde_json::Map<String, Json>> = read.collect();
+    Ok(Json::Object(read?))
+}
+
+/// The case the client's readers try (`seed-plan.test.ts`) is what the seed writes of the plan today: the same
+/// properties, views, automations, sections and switches, the page ids aside. When the seed changes on purpose, the
+/// refusal carries the case to put in its place.
+///
+/// Mutations this catches: any change to what the seed writes of a role, an automation, the layout or a view's
+/// grouping that the client's readers were not tried on.
+#[test]
+fn the_case_the_client_reads_is_what_the_seed_writes() -> erris::Result<()> {
+    use base64::Engine as _;
+    let demo = plan()?;
+    let ids = made(&demo);
+    let tasks = database(&demo, "plan", &ids)?;
+    let records = crate::doc::Records { database: Some(tasks), values: Vec::new() };
+    let update = crate::doc::page_update("plan", None, &[], &[], &records)?;
+    let case: Json = serde_json::from_str(PLAN_CASE).wrap_report("the case is JSON")?;
+    let held = case.get("update").and_then(Json::as_str).unwrap_or_default();
+    let held = base64::engine::general_purpose::STANDARD.decode(held).unwrap_or_default();
+    // the ids this run drew, in the case's place
+    let mut fresh = serde_json::to_string(&roots(&update)?)?;
+    for (page, id) in &ids {
+        let theirs = case.pointer(&format!("/pages/{page}")).and_then(Json::as_str).unwrap_or_default();
+        fresh = fresh.replace(&id.to_string(), theirs);
+    }
+    let fresh: Json = serde_json::from_str(&fresh)?;
+    let stands = roots(&held).is_ok_and(|held| held == fresh);
+    let pages: BTreeMap<&str, String> = ids.iter().map(|(page, id)| (page.as_str(), id.to_string())).collect();
+    let wanted = json!({
+        "about": ABOUT,
+        "pages": pages,
+        "update": base64::engine::general_purpose::STANDARD.encode(&update),
+    });
+    be::sure!(stands, "the case is not what the seed writes; put this in its place:\n{wanted:#}")?;
     Ok(())
 }

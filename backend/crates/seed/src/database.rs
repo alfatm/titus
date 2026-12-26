@@ -2,18 +2,26 @@
 //! document as the web client reads them, and a row's values, written into the row's.
 //!
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
-//! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
-//! database block goes to the database's document under that block's id as its place (D-056). A form's words and
-//! questions go to its view's `form` (D-067), a feed's hidden text to its `noBody` (D-068). A button's steps are
-//! written in Titus's words (D-071). What Titus has none for — an automation, sub-items, dependencies, a button's step
-//! it cannot carry — is left out and counted by [`left_out`].
+//! other backwards (D-055), so the second side's values are not written; where offidia's sub-items or dependencies name
+//! a pair, the side Titus keeps is the one saying a row's parent or what it waits for, and it carries the role (D-064,
+//! D-065). A view a page of offidia's keeps in its database block goes to the database's document under that block's
+//! id as its place (D-056). A form's words and questions go to its view's `form` (D-067), a feed's hidden text to its
+//! `noBody` (D-068). A button's steps, the automations and the layout of rows' pages are written in Titus's words
+//! (D-069, D-070, D-071), a view's grouping each setting under its own key (D-072). What Titus has no place for — a
+//! property type or a view kind it does not draw, an automation or a set it cannot carry, a button's step it cannot
+//! carry, sub-items or dependencies over relations that are not one pair of the database to itself, a step of a range
+//! of numbers it does not offer, and what each member keeps in their own browser (the parents opened, the groups
+//! folded) — is left out and counted by [`left_out`].
 
 use crate::dataset::{
     ASSET,
+    AutomationIn,
     ChartIn,
     DatabaseIn,
     Demo,
+    DepsIn,
     FormIn,
+    GroupIn,
     OffidiaPage,
     PropertyIn,
     TimelineIn,
@@ -46,8 +54,31 @@ const CHART_WORDS: [(&str, &[&str]); 5] = [
     ("height", &["small", "large"]),
 ];
 
+/// The words a level of grouping is made by beyond the default (D-072), offidia's alike: a date's unit or how far from
+/// today, a text's first letter, a status's group.
+const GROUP_BYS: [&str; 6] = ["relative", "day", "week", "year", "alpha", "group"];
+
+/// The sizes of a number's ranges a level of grouping offers (D-072).
+const GROUP_STEPS: [i64; 5] = [1, 10, 100, 1000, 10000];
+
+/// offidia's property types read as dates: what a level of grouping counts by its unit, *relative* when none is said.
+const DATE_KINDS: [&str; 3] = ["date", "created_time", "last_edited_time"];
+
+/// The property types an automation sets (D-069), offidia's alike.
+const SETTABLE: [&str; 10] =
+    ["select", "status", "multi_select", "checkbox", "date", "text", "number", "url", "email", "phone"];
+
+/// The most automations a database keeps, and the most properties one sets (D-069).
+const AUTOMATIONS_MAX: usize = 50;
+const SETS_MAX: usize = 20;
+
+/// The most properties pinned under a row's title, and the most sections of a row's page (D-070).
+const PINS_MAX: usize = 15;
+const SECTIONS_MAX: usize = 30;
+
 /// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
-/// the single maps inside it, each under its own id; a button's step holds its sets by property.
+/// the single maps inside it, each under its own id; a button's step and an automation hold their sets by property;
+/// `keyed` holds the fields whose key is made from what they say, a view's hidden group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: String,
@@ -55,13 +86,18 @@ pub struct Entry {
     pub under: Vec<(&'static str, Vec<Entry>)>,
     pub maps: Vec<Entry>,
     pub sets: Option<Vec<(String, Any)>>,
+    pub keyed: Vec<(String, Any)>,
 }
 
-/// A database's document beside its title and icon: the entries of its roots `props` and `views`.
+/// A database's document beside its title and icon: the entries of its roots `props`, `views`, `automations` and
+/// `sections`, and what its root map `page` holds of the layout of rows' pages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DatabaseOut {
     pub props: Vec<Entry>,
     pub views: Vec<Entry>,
+    pub automations: Vec<Entry>,
+    pub sections: Vec<Entry>,
+    pub page: Vec<(&'static str, Any)>,
 }
 
 /// What stands across the databases of one document, read once.
@@ -69,7 +105,8 @@ pub struct DatabaseOut {
 pub struct Book<'a> {
     /// Each database by its page's id.
     databases: HashMap<&'a str, &'a DatabaseIn>,
-    /// The other side of a pair to the side that holds the values: the one met first.
+    /// The other side of a pair to the side that holds the values: the one saying a row's parent or what it waits
+    /// for, else the one met first.
     mirrors: HashMap<&'a str, &'a str>,
     /// The views other pages' blocks keep of a database, each with its block's id, by the database's page.
     placed: HashMap<&'a str, Vec<(&'a str, Vec<ViewIn>)>>,
@@ -82,6 +119,12 @@ impl<'a> Book<'a> {
         for page in every_page(demo) {
             if let Some(database) = &page.db {
                 book.databases.insert(page.id.as_str(), database);
+                // The side that carries a role holds the values, wherever it stands in the pair (D-064, D-065).
+                let roled =
+                    [parent_pair(database, &page.id), blocked_by_pair(database, &page.id).map(|(pair, _)| pair)];
+                for (held, other) in roled.into_iter().flatten() {
+                    book.mirrors.insert(other.id.as_str(), held.id.as_str());
+                }
                 for property in database.props.iter().filter(|property| property.kind == "relation") {
                     let pair = property.pair.as_deref();
                     // A pair met before from its other side makes this one the side read backwards.
@@ -125,6 +168,42 @@ fn holds(database: &DatabaseIn, own: &str, other: &str) -> bool {
     }
 }
 
+/// Two relations of `database` (offidia's page `own`) to itself, each the other's side: `a` first.
+type Pair<'d> = (&'d PropertyIn, &'d PropertyIn);
+
+/// The relations `a` and `b` of `database` (offidia's page `own`) when they are one pair of it to itself, as offidia's
+/// sub-items and dependencies want them.
+fn self_pair<'d>(database: &'d DatabaseIn, own: &str, a: Option<&str>, b: Option<&str>) -> Option<Pair<'d>> {
+    let find = |id: Option<&str>| {
+        let id = id?;
+        database
+            .props
+            .iter()
+            .find(|property| property.id == id && property.kind == "relation" && property.db.as_deref() == Some(own))
+    };
+    let (a, b) = (find(a)?, find(b)?);
+    let paired = a.id != b.id && a.pair.as_deref() == Some(b.id.as_str()) && b.pair.as_deref() == Some(a.id.as_str());
+    paired.then_some((a, b))
+}
+
+/// The relation saying a row's parent and its other side, when offidia's sub-items stand over one pair of the database
+/// to itself (D-064).
+fn parent_pair<'d>(database: &'d DatabaseIn, own: &str) -> Option<Pair<'d>> {
+    let subitems = database.subitems.as_ref()?;
+    self_pair(database, own, subitems.parent.as_deref(), subitems.children.as_deref())
+}
+
+/// The relation saying what a row waits for, its other side and offidia's settings, when dependencies stand over one
+/// pair of the database to itself that is not the parent's: one relation never holds both roles (D-065).
+fn blocked_by_pair<'d>(database: &'d DatabaseIn, own: &str) -> Option<(Pair<'d>, &'d DepsIn)> {
+    let deps = database.deps.as_ref()?;
+    let pair = self_pair(database, own, deps.blocked_by.as_deref(), deps.blocking.as_deref())?;
+    let taken = parent_pair(database, own).is_some_and(|(parent, children)| {
+        [parent.id.as_str(), children.id.as_str()].iter().any(|id| *id == pair.0.id || *id == pair.1.id)
+    });
+    (!taken).then_some((pair, deps))
+}
+
 /// Every page of the document, the trash's after the standing ones.
 fn every_page(demo: &Demo) -> impl Iterator<Item = &OffidiaPage> {
     demo.pages.iter().chain(demo.trash.iter().flat_map(|entry| &entry.pages))
@@ -150,7 +229,10 @@ fn property_type(kind: &str) -> Option<&str> {
 }
 
 /// What of the database `page` Titus has none for, each by its name and how many: the property types and view kinds
-/// it does not draw, the views placed in other pages among them, automations, sub-items and dependencies.
+/// it does not draw, the views placed in other pages among them; a button's step, an automation or one of its sets it
+/// cannot carry; sub-items or dependencies over relations that are not one pair of the database to itself; a step of a
+/// range it does not offer, the second level's own *hide empty*; and what is each member's own in Titus, the parents a
+/// view keeps open and the groups it keeps folded.
 pub fn left_out(page: &OffidiaPage, book: &Book<'_>) -> BTreeMap<String, usize> {
     let mut left: BTreeMap<String, usize> = BTreeMap::new();
     let Some(database) = &page.db else {
@@ -170,15 +252,36 @@ pub fn left_out(page: &OffidiaPage, book: &Book<'_>) -> BTreeMap<String, usize> 
     for view in database.views.iter().chain(placed) {
         let known = VIEW_KINDS.contains(&view.kind.as_str());
         count(format!("{} view", view.kind), usize::from(!known));
+        if !known {
+            continue;
+        }
+        count("open parent".to_string(), view.sub_open.len());
+        let levels = [view.group_cfg.as_ref(), view.sub_group_cfg.as_ref()];
+        count("folded group".to_string(), levels.iter().flatten().map(|cfg| cfg.collapsed.len()).sum());
+        let steps = levels.iter().flatten().filter_map(|cfg| cfg.step.as_ref());
+        count("group setting".to_string(), steps.filter(|step| step_in(step).is_none()).count());
+        let first = view.group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
+        let second = view.sub_group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
+        count("group setting".to_string(), usize::from(subgroup_of(view, database).is_some() && first != second));
     }
     for property in database.props.iter().filter(|property| property.kind == "button") {
         let steps = steps_in(property);
         let kept = steps.iter().filter(|step| step_of(step, steps, database, &page.id, book, None).is_some()).count();
         count("button step".to_string(), steps.len().saturating_sub(kept));
     }
-    count("automation".to_string(), database.automations.len());
-    count("sub-items".to_string(), usize::from(database.subitems.is_some()));
-    count("dependencies".to_string(), usize::from(database.deps.is_some()));
+    for (at, automation) in database.automations.iter().enumerate() {
+        let read = (at < AUTOMATIONS_MAX).then(|| automation_of(automation, database, book)).flatten();
+        match read {
+            Some(read) => count("automation set".to_string(), read.left),
+            None => count("automation".to_string(), 1),
+        }
+    }
+    count(
+        "sub-items".to_string(),
+        usize::from(database.subitems.is_some() && parent_pair(database, &page.id).is_none()),
+    );
+    let deps = database.deps.is_some() && blocked_by_pair(database, &page.id).is_none();
+    count("dependencies".to_string(), usize::from(deps));
     left
 }
 
@@ -187,6 +290,7 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
     let Some(database) = &page.db else {
         return Ok(None);
     };
+    let mut layout = layout_of(database, reading)?;
     let mut props: Vec<Entry> = Vec::with_capacity(database.props.len());
     let mut keys = Keys::default();
     for property in &database.props {
@@ -199,6 +303,7 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
                 under: Vec::new(),
                 maps: Vec::new(),
                 sets: None,
+                keyed: Vec::new(),
             });
             continue;
         }
@@ -207,6 +312,8 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
         };
         let mut fields = vec![("name", Any::from(name)), ("type", Any::from(kind)), ("pos", Any::from(keys.next()?))];
         fields.extend(settings_of(property, database, book, reading)?);
+        fields.extend(role_of(property, database, &page.id));
+        fields.extend(layout.places.remove(property.id.as_str()).into_iter().flatten());
         let mut options: Vec<Entry> = Vec::with_capacity(property.options.len());
         let mut keys = Keys::default();
         for option in &property.options {
@@ -216,7 +323,14 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
             let color = option.color.as_deref().filter(|color| *color != "default");
             fields.extend(color.map(|color| ("color", Any::from(color))));
             fields.extend(option.group.as_deref().map(|group| ("group", Any::from(group))));
-            options.push(Entry { id: option.id.clone(), fields, under: Vec::new(), maps: Vec::new(), sets: None });
+            options.push(Entry {
+                id: option.id.clone(),
+                fields,
+                under: Vec::new(),
+                maps: Vec::new(),
+                sets: None,
+                keyed: Vec::new(),
+            });
         }
         let mut under = if options.is_empty() { Vec::new() } else { vec![("options", options)] };
         if property.kind == "button" {
@@ -225,7 +339,7 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
             // the map of steps stands from the start, as the web client makes it with the property
             under.push(("steps", steps));
         }
-        props.push(Entry { id: property.id.clone(), fields, under, maps: Vec::new(), sets: None });
+        props.push(Entry { id: property.id.clone(), fields, under, maps: Vec::new(), sets: None, keyed: Vec::new() });
     }
     let mut views: Vec<Entry> = Vec::new();
     let mut keys = Keys::default();
@@ -234,10 +348,228 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
     let placed = placed.flat_map(|(block, views)| views.iter().map(move |view| (Some(*block), view)));
     for (set, view) in own.chain(placed) {
         if VIEW_KINDS.contains(&view.kind.as_str()) {
-            views.push(view_of(view, set, keys.next()?, database, reading)?);
+            views.push(view_of(view, set, keys.next()?, database, &page.id, reading)?);
         }
     }
-    Ok(Some(DatabaseOut { props, views }))
+    let mut automations: Vec<Entry> = Vec::new();
+    let mut keys = Keys::default();
+    for automation in database.automations.iter().take(AUTOMATIONS_MAX) {
+        let Some(read) = automation_of(automation, database, book) else {
+            continue;
+        };
+        let name = translate(reading.english, &automation.id, &automation.name);
+        let mut fields = vec![("name", Any::from(name)), ("pos", Any::from(keys.next()?))];
+        fields.extend(read.fields);
+        let (id, sets) = (automation.id.clone(), Some(read.sets));
+        automations.push(Entry { id, fields, under: Vec::new(), maps: Vec::new(), sets, keyed: Vec::new() });
+    }
+    Ok(Some(DatabaseOut { props, views, automations, sections: layout.sections, page: layout.page }))
+}
+
+/// The role a relation carries, as the web client reads it: `parent` on the side saying a row's parent (D-064);
+/// `blocked_by` on the side saying what a row waits for, with offidia's settings beside it, `overlap` (the default)
+/// written as none, weekends only when skipped, the date that moves only when it is a date property (D-065).
+fn role_of(property: &PropertyIn, database: &DatabaseIn, own: &str) -> Fields {
+    let mut fields: Fields = Vec::new();
+    let parent = parent_pair(database, own).map(|(parent, _children)| parent.id.as_str());
+    if parent == Some(property.id.as_str()) {
+        fields.push(("role", Any::from("parent")));
+    }
+    let Some(((held, _blocking), deps)) = blocked_by_pair(database, own) else {
+        return fields;
+    };
+    if held.id != property.id {
+        return fields;
+    }
+    fields.push(("role", Any::from("blocked_by")));
+    let shift = deps.shift.as_deref().filter(|shift| matches!(*shift, "gap" | "none"));
+    fields.extend(shift.map(|shift| ("shift", Any::from(shift))));
+    fields.extend((deps.weekends == Some(true)).then(|| ("weekends", Any::from(true))));
+    let dates = deps.date.as_deref().filter(|date| database.props.iter().any(|p| p.id == *date && p.kind == "date"));
+    fields.extend(dates.map(|dates| ("dates", Any::from(dates))));
+    fields
+}
+
+/// An automation of offidia's in Titus's words (D-069): its *when* and *off*, its sets by property, and how many of
+/// offidia's sets it could not carry.
+struct AutomationOut {
+    fields: Fields,
+    sets: Vec<(String, Any)>,
+    left: usize,
+}
+
+/// `automation` as the database's document keeps it: a change of a property under `on`, `prop` and `to` (an option's
+/// id or a tick), a row added under none; `off` only when off; each set Titus can write, at most `SETS_MAX`. `None`
+/// when its *when* cannot be carried: an id in no shape, a property Titus does not write or that a member writes into
+/// other rows (the other side of a relation, D-055), worked out, or a value changed to on a type that names none or of
+/// an option that is not there.
+fn automation_of(automation: &AutomationIn, database: &DatabaseIn, book: &Book<'_>) -> Option<AutomationOut> {
+    if !model::values::is_id(&automation.id) {
+        return None;
+    }
+    let mut fields: Fields = Vec::new();
+    fields.extend((automation.off == Some(true)).then(|| ("off", Any::from(true))));
+    let trigger = &automation.trigger;
+    if trigger.kind == "edit" {
+        let prop = trigger.prop.as_deref()?;
+        let property = database.props.iter().find(|property| property.id == prop)?;
+        let computed = ["formula", "rollup", "unique_id", "created_time", "last_edited_time", "button"];
+        let written = property.kind == TITLE
+            || (property_type(&property.kind).is_some()
+                && !computed.contains(&property.kind.as_str())
+                && !book.mirrors.contains_key(prop));
+        if !written {
+            return None;
+        }
+        fields.extend([("on", Any::from("edit")), ("prop", Any::from(prop))]);
+        match (&trigger.to, property.kind.as_str()) {
+            (None, _any) => {}
+            (Some(Json::Bool(ticked)), "checkbox") => fields.push(("to", Any::from(*ticked))),
+            (Some(Json::String(option)), "select" | "status") if property.options.iter().any(|o| o.id == *option) => {
+                fields.push(("to", Any::from(option.as_str())));
+            }
+            _other => return None,
+        }
+    }
+    let mut sets: Vec<(String, Any)> = Vec::new();
+    for action in &automation.actions {
+        let prop = action.get("prop").and_then(Json::as_str).unwrap_or_default();
+        let into = database.props.iter().find(|property| property.id == prop);
+        let to = into.and_then(|into| automation_set(action, into));
+        let fresh = !sets.iter().any(|(held, _to)| held == prop);
+        if let (Some(to), true, true) = (to, fresh, sets.len() < SETS_MAX) {
+            sets.push((prop.to_string(), any_of(&to)));
+        }
+    }
+    let left = automation.actions.len().saturating_sub(sets.len());
+    Some(AutomationOut { fields, sets, left })
+}
+
+/// One action of offidia's as an automation's set (D-069): `{ clear }`, `{ today }` for a date's *now*, or `{ value }`
+/// as a row stores it; `None` for a type Titus does not set or a value its shape refuses, an option that is not there
+/// among them.
+fn automation_set(action: &Json, into: &PropertyIn) -> Option<Json> {
+    if !SETTABLE.contains(&into.kind.as_str()) {
+        return None;
+    }
+    let clear = json!({ "clear": true });
+    if action.get("clear") == Some(&Json::Bool(true)) {
+        return Some(clear);
+    }
+    if action.get("now") == Some(&Json::Bool(true)) {
+        return (into.kind == "date").then(|| json!({ "today": true }));
+    }
+    let raw = action.get("value")?;
+    let option = |id: &str| into.options.iter().any(|option| option.id == id);
+    let value = match (into.kind.as_str(), raw) {
+        ("select" | "status", Json::String(id)) if id.is_empty() => return Some(clear),
+        ("select" | "status", Json::String(id)) if option(id) => json!({ "options": [id] }),
+        ("multi_select", Json::Array(ids)) if ids.is_empty() => return Some(clear),
+        ("multi_select", Json::Array(ids)) if ids.iter().all(|id| id.as_str().is_some_and(option)) => {
+            json!({ "options": ids })
+        }
+        ("checkbox", Json::Bool(false)) => return Some(clear),
+        ("checkbox", Json::Bool(true)) => json!({ "check": true }),
+        ("number", Json::Number(number)) => json!({ "number": number }),
+        ("date" | "text" | "url" | "email" | "phone", Json::String(text)) if text.is_empty() => return Some(clear),
+        ("date", Json::String(day)) => json!({ "date": day }),
+        ("text" | "url" | "email" | "phone", Json::String(text)) => json!({ "text": text }),
+        _other => return None,
+    };
+    model::values::read(&into.id, &value).is_some().then(|| json!({ "value": value }))
+}
+
+/// The layout of rows' pages as Titus keeps it (D-070): each property's group, its order there and how it hides, by
+/// the property's id; the sections in order; the switches of the root map `page`.
+#[derive(Debug, Default)]
+struct LayoutOut {
+    places: HashMap<String, Fields>,
+    sections: Vec<Entry>,
+    page: Fields,
+}
+
+/// offidia's layout of rows' pages in Titus's words: the pinned (at most `PINS_MAX`), the sections' (at most
+/// `SECTIONS_MAX`) and then the first group's properties each placed and ordered as offidia lists them, a property
+/// named twice taking its first place, as offidia reads it; *hide when empty* and *always*; the switches each only
+/// when it is not the default. A property Titus does not write takes no place; a section's id in no shape of Titus's
+/// is drawn anew.
+fn layout_of(database: &DatabaseIn, reading: &Reading<'_>) -> erris::Result<LayoutOut> {
+    let mut out = LayoutOut::default();
+    let Some(layout) = &database.layout else {
+        return Ok(out);
+    };
+    let written = |id: &str| {
+        database
+            .props
+            .iter()
+            .any(|property| property.id == id && property.kind != TITLE && property_type(&property.kind).is_some())
+    };
+    let mut used: BTreeSet<&str> = BTreeSet::new();
+    let mut groups: Vec<(Option<String>, Vec<&str>)> =
+        vec![(Some("pin".to_string()), take(&layout.pin, PINS_MAX, &mut used, written))];
+    let mut sections_keys = Keys::default();
+    let mut ids: BTreeSet<String> = BTreeSet::new();
+    for (at, section) in layout.sections.iter().take(SECTIONS_MAX).enumerate() {
+        let drawn = format!("section-{}", at.saturating_add(1));
+        let id =
+            if model::values::is_id(&section.id) && !ids.contains(&section.id) { section.id.clone() } else { drawn };
+        ids.insert(id.clone());
+        let name = translate(reading.english, &section.id, &section.name);
+        let fields = vec![("name", Any::from(name)), ("pos", Any::from(sections_keys.next()?))];
+        out.sections.push(Entry {
+            id: id.clone(),
+            fields,
+            under: Vec::new(),
+            maps: Vec::new(),
+            sets: None,
+            keyed: Vec::new(),
+        });
+        groups.push((Some(id), take(&section.props, usize::MAX, &mut used, written)));
+    }
+    groups.push((None, take(&layout.main, usize::MAX, &mut used, written)));
+    for (place, members) in groups {
+        let mut keys = Keys::default();
+        for id in members {
+            let mut fields: Fields = Vec::new();
+            fields.extend(place.as_deref().map(|place| ("place", Any::from(place))));
+            fields.push(("rowPos", Any::from(keys.next()?)));
+            out.places.insert(id.to_string(), fields);
+        }
+    }
+    for (id, hide) in &layout.hide {
+        let hides = matches!(hide.as_str(), "empty" | "always") && written(id);
+        if hides {
+            out.places.entry(id.clone()).or_default().push(("hide", Any::from(hide.as_str())));
+        }
+    }
+    let switches = [
+        ("pin_names", layout.pin_labels == Some(false), false),
+        ("row_icons", layout.icons == Some(false), false),
+        ("row_side", layout.panel == Some(true), true),
+        ("row_wide", layout.full_width == Some(true), true),
+    ];
+    out.page.extend(
+        switches.into_iter().filter(|(_key, set, _stored)| *set).map(|(key, _set, stored)| (key, Any::from(stored))),
+    );
+    Ok(out)
+}
+
+/// Of `ids`, at most `max` that `written` admits and no group took before, in order; each taken is marked `used`.
+fn take<'l>(
+    ids: &'l [String],
+    max: usize,
+    used: &mut BTreeSet<&'l str>,
+    written: impl Fn(&str) -> bool,
+) -> Vec<&'l str> {
+    let mut kept: Vec<&str> = Vec::new();
+    for id in ids {
+        let free = kept.len() < max && written(id) && !used.contains(id.as_str());
+        if free {
+            used.insert(id.as_str());
+            kept.push(id.as_str());
+        }
+    }
+    kept
 }
 
 /// What a property carries beside its name, type and options, under Titus's names.
@@ -326,7 +658,14 @@ fn button_of(
         };
         let mut fields = vec![("pos", Any::from(keys.next()?))];
         fields.extend(read.fields);
-        entries.push(Entry { id: read.id, fields, under: Vec::new(), maps: Vec::new(), sets: read.sets });
+        entries.push(Entry {
+            id: read.id,
+            fields,
+            under: Vec::new(),
+            maps: Vec::new(),
+            sets: read.sets,
+            keyed: Vec::new(),
+        });
     }
     Ok((fields, entries))
 }
@@ -574,6 +913,7 @@ fn view_of(
     set: Option<&str>,
     pos: String,
     database: &DatabaseIn,
+    own: &str,
     reading: &Reading<'_>,
 ) -> erris::Result<Entry> {
     let name = translate(reading.english, &view.id, &view.name);
@@ -584,8 +924,24 @@ fn view_of(
     fields.extend(named.filter_map(|(key, value)| value.as_deref().map(|value| (key, Any::from(value)))));
     let hide_empty = view.group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
     fields.extend(hide_empty.then(|| ("hideEmpty", Any::from(true))));
+    let mut keyed: Vec<(String, Any)> = Vec::new();
+    let first = view.group.as_deref().map(|by| grouping_of(GROUP_KEYS, by, view.group_cfg.as_ref(), database));
+    let second = subgroup_of(view, database).map(|by| {
+        fields.push(("subgroup", Any::from(by)));
+        grouping_of(SUBGROUP_KEYS, by, view.sub_group_cfg.as_ref(), database)
+    });
+    for (settings, hidden) in first.into_iter().chain(second) {
+        fields.extend(settings);
+        keyed.extend(hidden);
+    }
+    // how a view shows sub-items, only while they stand (D-064)
+    let sub = view.sub.as_deref().filter(|sub| matches!(*sub, "parents" | "flat"));
+    fields.extend(sub.filter(|_sub| parent_pair(database, own).is_some()).map(|sub| ("sub", Any::from(sub))));
     let timeline = view.timeline.as_ref().filter(|_timeline| view.kind == "timeline");
     fields.extend(timeline.map(|timeline| timeline_of(view, timeline, database)).into_iter().flatten());
+    // a timeline's arrows hidden, only while dependencies stand (D-065)
+    let no_deps = timeline.is_some_and(|timeline| timeline.deps == Some(false));
+    fields.extend((no_deps && blocked_by_pair(database, own).is_some()).then(|| ("noDeps", Any::from(true))));
     let no_body = view.feed.as_ref().is_some_and(|feed| feed.body == Some(false));
     fields.extend(no_body.then(|| ("noBody", Any::from(true))));
     if !view.filters.is_empty() {
@@ -614,7 +970,14 @@ fn view_of(
         let side = property.kind != TITLE && timeline.is_some_and(|timeline| timeline.cols.contains(&property.id));
         fields.extend(side.then(|| ("side", Any::from(true))));
         if known && !fields.is_empty() {
-            cols.push(Entry { id: property.id.clone(), fields, under: Vec::new(), maps: Vec::new(), sets: None });
+            cols.push(Entry {
+                id: property.id.clone(),
+                fields,
+                under: Vec::new(),
+                maps: Vec::new(),
+                sets: None,
+                keyed: Vec::new(),
+            });
         }
     }
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
@@ -627,11 +990,65 @@ fn view_of(
             under: Vec::new(),
             maps: Vec::new(),
             sets: None,
+            keyed: Vec::new(),
         }
     });
     let form = view.form.as_ref().map(|form| form_of(form, &view.id, database, reading)).transpose()?;
     let maps = chart.into_iter().chain(form.flatten()).collect();
-    Ok(Entry { id: view.id.clone(), fields, under, maps, sets: None })
+    Ok(Entry { id: view.id.clone(), fields, under, maps, sets: None, keyed })
+}
+
+/// The keys a level of grouping's settings stand under on its view (D-072): how its groups are made, a range's step,
+/// their order, and the prefix of a hidden group's key.
+type LevelKeys = [&'static str; 4];
+const GROUP_KEYS: LevelKeys = ["groupBy", "groupStep", "groupSort", "groupHide:"];
+const SUBGROUP_KEYS: LevelKeys = ["subgroupBy", "subgroupStep", "subgroupSort", "subgroupHide:"];
+
+/// The property `view` groups its groups by again: offidia's second level, beside a first, a property Titus writes and
+/// not the first's.
+fn subgroup_of<'v>(view: &'v ViewIn, database: &DatabaseIn) -> Option<&'v str> {
+    let by = view.sub_group.as_deref()?;
+    let written = database.props.iter().any(|property| property.id == by && property_type(&property.kind).is_some());
+    (view.group.is_some() && view.group.as_deref() != Some(by) && written).then_some(by)
+}
+
+/// A level's step of a range Titus offers (D-072); `None` for any other.
+fn step_in(step: &Json) -> Option<i64> {
+    step.as_i64().filter(|step| GROUP_STEPS.contains(step))
+}
+
+/// A level of grouping by the property `by`, as its view stores it (D-072), each setting under its own key and only
+/// when it is not Titus's default: a date's unit, *relative* when offidia says none (offidia's default), month written
+/// as none; a text's first letter or a status's group; a range Titus offers; an order; and each group hidden, a key of
+/// its own.
+fn grouping_of(
+    keys: LevelKeys,
+    by: &str,
+    cfg: Option<&GroupIn>,
+    database: &DatabaseIn,
+) -> (Fields, Vec<(String, Any)>) {
+    let [by_key, step_key, sort_key, hide_key] = keys;
+    let mut fields: Fields = Vec::new();
+    let kind = database.props.iter().find(|property| property.id == by).map(|property| property.kind.as_str());
+    let said = cfg.and_then(|cfg| cfg.by.as_deref());
+    let word = if kind.is_some_and(|kind| DATE_KINDS.contains(&kind)) {
+        match said {
+            Some("month") => None,
+            Some(unit @ ("day" | "week" | "year" | "relative")) => Some(unit),
+            _offidias_default => Some("relative"),
+        }
+    } else {
+        said.filter(|word| matches!(*word, "alpha" | "group"))
+    };
+    fields.extend(word.filter(|word| GROUP_BYS.contains(word)).map(|word| (by_key, Any::from(word))));
+    let Some(cfg) = cfg else {
+        return (fields, Vec::new());
+    };
+    fields.extend(cfg.step.as_ref().and_then(step_in).map(|step| (step_key, Any::from(step))));
+    let sort = cfg.sort.as_deref().filter(|sort| matches!(*sort, "asc" | "desc"));
+    fields.extend(sort.map(|sort| (sort_key, Any::from(sort))));
+    let hidden = cfg.hidden.iter().map(|key| (format!("{hide_key}{key}"), Any::from(true))).collect();
+    (fields, hidden)
 }
 
 /// A form's words and questions as its view's `form` stores them (D-067): the words in English, each question under
@@ -662,13 +1079,20 @@ fn form_of(form: &FormIn, view: &str, database: &DatabaseIn, reading: &Reading<'
             }
         }
         fields.extend(question.required.then(|| ("required", Any::from(true))));
-        qs.push(Entry { id: question.prop.clone(), fields, under: Vec::new(), maps: Vec::new(), sets: None });
+        qs.push(Entry {
+            id: question.prop.clone(),
+            fields,
+            under: Vec::new(),
+            maps: Vec::new(),
+            sets: None,
+            keyed: Vec::new(),
+        });
     }
     if fields.is_empty() && qs.is_empty() {
         return Ok(None);
     }
     let under = if qs.is_empty() { Vec::new() } else { vec![("qs", qs)] };
-    Ok(Some(Entry { id: "form".to_string(), fields, under, maps: Vec::new(), sets: None }))
+    Ok(Some(Entry { id: "form".to_string(), fields, under, maps: Vec::new(), sets: None, keyed: Vec::new() }))
 }
 
 /// A chart's settings as the web client reads them (D-066), each written only when it is not the default: a word of the
@@ -882,6 +1306,9 @@ pub fn write_entries(txn: &mut TransactionMut<'_>, map: &MapRef, entries: &[Entr
             for (prop, to) in sets {
                 inner.insert(txn, prop.as_str(), to.clone());
             }
+        }
+        for (key, value) in &entry.keyed {
+            held.insert(txn, key.as_str(), value.clone());
         }
     }
 }

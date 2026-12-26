@@ -109,8 +109,8 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     let left: Vec<(&str, usize)> = outcome.left.iter().map(|(what, held)| (what.as_str(), *held)).collect();
     be::eq!(
         left.as_slice(),
-        [("automation", 2), ("dependencies", 1), ("sub-items", 1)],
-        "and what the databases hold that Titus has none for"
+        [("open parent", 2)],
+        "and what the databases hold that Titus has no place for: the parents a view keeps open, each member's own"
     )?;
     be::eq!(outcome.subpages, 0, "every sub-page block named a page that was written")?;
     be::eq!(outcome.icons, 1, "one page is marked with an `asset:` picture")?;
@@ -215,7 +215,9 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
 /// Mutations this catches: the template created as a row — ten rows, or a number skipped; the values' copy not passed
 /// with the append — a row answers without values; the mirrored side's values written too; a file's asset left as
 /// offidia's; the placed views left without their `set`, or out of the database's document; the button left out, or
-/// its step's set written in offidia's words.
+/// its step's set written in offidia's words; the roles of parent and `blocked_by` left out or on the sides read
+/// backwards, so no sub-item names its parent; the automations left out of the database's document, or their *when* or
+/// sets in offidia's words.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
@@ -257,6 +259,7 @@ async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
     let doc = doc_of(&be::ok!(journal.load(tasks.id).await, "the database's journal answers")?)?;
     let views = doc.get_or_insert_map("views");
     let props = doc.get_or_insert_map("props");
+    let automations = doc.get_or_insert_map("automations");
     let txn = doc.transact();
     let set_of = |view: &str| {
         match views.get(&txn, view) {
@@ -284,6 +287,29 @@ async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
     let set = be::some!(set, "setting the status, as one plain value")?;
     let wanted = crate::database::any_of(&serde_json::json!({ "value": { "options": ["o-dm-done"] } }));
     be::eq!(set, wanted, "to done, in Titus's words")?;
+    let text = |map: &yrs::MapRef, key: &str| map.get(&txn, key).map(|value| value.to_string(&txn));
+    let parent = be::some!(map(props.get(&txn, "c-dm-parent")), "the parent's relation stands")?;
+    be::eq!(text(&parent, "role").as_deref(), Some("parent"), "carrying the role of parent")?;
+    let blocked = be::some!(map(props.get(&txn, "c-dm-blockedby")), "what a row waits for stands")?;
+    be::eq!(text(&blocked, "role").as_deref(), Some("blocked_by"), "carrying the role `blocked_by`")?;
+    be::eq!((text(&blocked, "shift"), text(&blocked, "weekends")), (None, None), "moving on overlap, weekdays alike")?;
+    let done = be::some!(map(automations.get(&txn, "au-dm-done")), "the automation on done stands")?;
+    let when = (text(&done, "on"), text(&done, "prop"), text(&done, "to"));
+    let wanted = (Some("edit".to_string()), Some("c-dm-st".to_string()), Some("o-dm-done".to_string()));
+    be::eq!(when, wanted, "acting on the status changed to done")?;
+    let progress = match map(done.get(&txn, "sets")).and_then(|sets| sets.get(&txn, "c-dm-prog")) {
+        Some(Out::Any(set)) => Some(set),
+        _other => None,
+    };
+    let progress = be::some!(progress, "setting the progress, as one plain value")?;
+    be::eq!(progress, crate::database::any_of(&serde_json::json!({ "value": { "number": 100 } })), "to 100")?;
+    let added = be::some!(map(automations.get(&txn, "au-dm-add")), "the automation on a row added stands")?;
+    be::eq!(text(&added, "on"), None, "acting on a row added")?;
+    let second = be::some!(rows.get(1), "the second task")?;
+    let copy = be::some!(second.values.as_deref(), "it holds values")?;
+    let copy: serde_json::Value = serde_json::from_str(copy).wrap_report("the copy is JSON")?;
+    let under = serde_json::json!({ "rows": [first.id.to_string()] });
+    be::eq!(copy.get("c-dm-parent"), Some(&under), "a sub-item names its parent")?;
     let project = standing(&tree, "Demo: Website redesign")?;
     let doc = doc_of(&be::ok!(journal.load(project.id).await, "the page's journal answers")?)?;
     let blocks = doc.get_or_insert_map("blocks");
