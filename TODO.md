@@ -258,3 +258,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseTable.svelte (`watchDrag`): a range dragged past the scroller's edge does not scroll it (offidia's `autoScrollAt`); the wheel or Shift with the keys reaches the rest.
 - frontend/src/lib/database/ui/DatabaseView.svelte (`addRows`): rows a paste makes past the last are not kept in sight as a row made by *New* is: one whose pasted values miss the member's filter leaves the view as it is made.
 - frontend/src/lib/database/ui/paste.ts (`readHtmlTable`): a cell spanning columns or rows is read as one cell, so a merged spreadsheet range pastes shifted.
+- frontend/src/lib/database/ui/DatabaseView.svelte (`ticking`): a board and a calendar tick nothing; offidia ticks cards and events too (Ctrl or Shift with a press).
+- frontend/src/lib/database/rows.svelte.ts (`onCells`): each answer to a value set in many rows hands the rows out anew (its edit time changed), so the view is worked out again an answer at a time while ten thousand writes are answered.
+- frontend/src/lib/database/ui/DatabaseView.svelte (`trashTicked`): Delete over ticked rows does not trash them as offidia's does; Delete stays a cell's, and the bar's *Move to trash* is the way.
+- frontend/src/lib/database/ui/DatabaseTable.svelte (`handleDown`): a row dragged where rows are ticked (the gutter twice as wide) has no test; the table's harness mounts it without ticks.
+- frontend/src/lib/database/ui/RowsBar.svelte: offidia's rubber band over rows (`rubberSelectRows`) is not built; rows are ticked one by one, by a run or all shown.

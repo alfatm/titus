@@ -69,13 +69,23 @@ interface Sent {
 	seq: number;
 }
 
-/** A row's turn: its cells (those set up to `at`), or an act on the whole row. */
+/** How a row's part of an act on many rows is answered: null once done, else why it was refused. */
+type Told = (fault: Fault | null) => void;
+
+/** A row's turn: its cells (those set up to `at`), or an act on the whole row; one with `told` is a row's part of an act
+ * on many rows, its refusal told there and never through `refused`. */
 type Act =
 	| { kind: 'cells'; at: number }
-	| { kind: 'trash' }
-	| { kind: 'restore' }
+	| { kind: 'trash'; told?: Told }
+	| { kind: 'restore'; told?: Told }
 	| { kind: 'place'; after: string | null }
-	| { kind: 'copy'; done: (id: string | null) => void };
+	| { kind: 'copy'; done: (id: string | null) => void; told?: Told };
+
+/** A row an act on many rows was refused for, and why. */
+export interface RowRefused {
+	row: string;
+	fault: Fault;
+}
 
 /** Where a row stands as far as this tab knows. */
 type State = 'standing' | 'making' | 'gone' | 'trashed';
@@ -174,6 +184,9 @@ export class DatabaseRows {
 	/** Rows to draw again at the next flush. */
 	private readonly dirty = new Set<string>();
 	private orderDirty = false;
+	/** A row shown changed, or which show: the rows are handed out anew. An answer that changes nothing shown (a row in
+	 * the trash answered) hands out nothing, so ten thousand answers do not work the view out ten thousand times. */
+	private rowsDirty = false;
 	private order: Entry[] = [];
 	private readonly unstoredRows = new Map<string, ReadonlyMap<string, Unstored>>();
 	private unstoredDirty = false;
@@ -337,6 +350,31 @@ export class DatabaseRows {
 		return new Promise((done) => this.act(e, { kind: 'copy', done }));
 	}
 
+	/** Send `rows` to the trash in one go, hidden at once; answers, once every one is answered, those refused and why. A
+	 * refusal is told there alone, never to `refused`; what gets no answer is sent again and waited for, as for one row. */
+	trashMany(rows: readonly string[]): Promise<RowRefused[]> {
+		return this.many(rows, false, (e, told) => {
+			// Trashing a row gives up what was refused in it: it can no longer be taken.
+			for (const [p, cell] of [...e.cells]) {
+				if (cell.fault !== null && !waiting(cell.fault) && cell.sent === null) e.cells.delete(p);
+			}
+			return { kind: 'trash', told };
+		});
+	}
+
+	/** Bring `rows` back from the trash in one go, as `trashMany` sends them there. */
+	restoreMany(rows: readonly string[]): Promise<RowRefused[]> {
+		return this.many(rows, true, (_e, told) => ({ kind: 'restore', told }));
+	}
+
+	/** Copy `rows` in one go, each after what was typed in it is stored; answers, once every one is answered, the copies
+	 * by row and those refused and why. A copy is never sent again unasked. */
+	copyMany(rows: readonly string[]): Promise<{ copies: Map<string, string>; refused: RowRefused[] }> {
+		const copies = new Map<string, string>();
+		const make = (e: Entry, told: Told): Act => ({ kind: 'copy', told, done: (id) => void (id !== null && copies.set(e.id, id)) });
+		return this.many(rows, false, make).then((refused) => ({ copies, refused }));
+	}
+
 	/** Signed in again: everything `unsent` or `signed-out` goes now. */
 	resend(): void {
 		if (this.destroyed) return;
@@ -373,6 +411,35 @@ export class DatabaseRows {
 		for (const e of this.entries.values()) {
 			for (const a of e.acts) if (a.kind === 'copy') a.done(null);
 		}
+	}
+
+	/** One act a row over `rows`, queued together and drawn once; answers once every row is answered. A row this tab
+	 * does not hold is refused as gone, unless `unseen` takes it as one in the trash (a restore). */
+	private many(rows: readonly string[], unseen: boolean, make: (e: Entry, told: Told) => Act): Promise<RowRefused[]> {
+		const ids = [...new Set(rows)];
+		if (this.destroyed) return Promise.resolve(ids.map((row) => ({ row, fault: 'unsent' as const })));
+		return new Promise((done) => {
+			const refused: RowRefused[] = [];
+			let left = ids.length + 1;
+			const one = (row: string | null) => (fault: Fault | null) => {
+				if (row !== null && fault !== null) refused.push({ row, fault });
+				left--;
+				if (left === 0) done(refused);
+			};
+			for (const row of ids) {
+				const e = this.entries.get(row) ?? (unseen ? this.entry(row, null, 'trashed') : undefined);
+				if (e === undefined) {
+					one(row)('gone');
+					continue;
+				}
+				e.acts.push(make(e, one(row)));
+				this.ready.add(e.id);
+				this.mark(e);
+			}
+			this.flush();
+			this.pump();
+			one(null)(null);
+		});
 	}
 
 	// --- reads ---
@@ -678,6 +745,7 @@ export class DatabaseRows {
 		this.end(e, touches);
 		e.acts.splice(e.acts.indexOf(act), 1);
 		apply();
+		if ('told' in act) act.told?.(null);
 		if (e.state === 'trashed') {
 			// What was refused in a trashed row is given up with it.
 			for (const [p, cell] of [...e.cells]) {
@@ -705,7 +773,8 @@ export class DatabaseRows {
 		e.acts.splice(e.acts.indexOf(act), 1);
 		if (act.kind === 'place' && !e.acts.some((a) => a.kind === 'place')) e.place = null;
 		this.settle(e);
-		this.deps.refused(act.kind as 'trash' | 'restore' | 'place' | 'copy', fault, again);
+		if ('told' in act && act.told !== undefined) act.told(fault);
+		else this.deps.refused(act.kind as 'trash' | 'restore' | 'place' | 'copy', fault, again);
 	}
 
 	// --- creations ---
@@ -1011,11 +1080,15 @@ export class DatabaseRows {
 		this.dirty.clear();
 		if (this.orderDirty) {
 			this.orderDirty = false;
+			this.rowsDirty = true;
 			this.order = [...this.entries.values()]
 				.filter((e) => e.visible)
 				.sort((a, b) => (a.pos === b.pos ? (a.id < b.id ? -1 : 1) : a.pos < b.pos ? -1 : 1));
 		}
-		this.#rows = this.order.map((e) => e.shown as Row);
+		if (this.rowsDirty) {
+			this.rowsDirty = false;
+			this.#rows = this.order.map((e) => e.shown as Row);
+		}
 		if (this.unstoredDirty) {
 			this.unstoredDirty = false;
 			this.#unstored = new Map(this.unstoredRows);
@@ -1042,6 +1115,7 @@ export class DatabaseRows {
 		}
 		const pos = shown?.position ?? '';
 		if (visible !== e.visible || (visible && pos !== e.pos)) this.orderDirty = true;
+		if (visible && shown !== e.shown) this.rowsDirty = true;
 		e.visible = visible;
 		e.pos = pos;
 		e.shown = shown;

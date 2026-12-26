@@ -17,9 +17,14 @@
 	database, marked here while it stands there, or as a page from its menu; in a new tab with Ctrl or a middle press. A
 	database shown in the panel itself opens its row beside it in place of the page behind. In the trash (`readonly`) nothing
 	is written: rows open as pages and the view exports as a CSV, and that is all.
+
+	Rows ticked in a table or a list are this tab's, kept here by id until another view is shown or Escape clears them:
+	`RowsBar` stands over the view and acts on the ticked rows shown alone, one the filter hides counted apart. A value
+	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
 -->
 <script lang="ts" module>
 	import { DatabaseRows } from '../rows.svelte';
+	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
 	import type { Fault, RowsCalls } from '../rows-api';
 	import { toast } from '#lib/ui/toast.svelte';
@@ -68,6 +73,15 @@
 		}
 	}
 
+	/** What a refused act on many rows says: how many, and each reason, with how many it stopped when there are more. */
+	export function refusedManyText(what: 'trash' | 'restore' | 'copy', refused: readonly RowRefused[]): string {
+		const by = new Map<Fault, number>();
+		for (const one of refused) by.set(one.fault, (by.get(one.fault) ?? 0) + 1);
+		const reasons = [...by].map(([fault, n]) => (by.size === 1 ? faultText(fault) : msg.db_refused_reason({ fault: faultText(fault), n }))).join('; ');
+		const said = { n: refused.length, reasons };
+		return what === 'trash' ? msg.db_refused_trash_many(said) : what === 'restore' ? msg.db_refused_restore_many(said) : msg.db_refused_copy_many(said);
+	}
+
 	/** Rows whose creation was refused: what was typed into them lives only in `again`. */
 	export interface Refusal {
 		id: number;
@@ -79,7 +93,9 @@
 	 * The rows of one database's page, for as long as the page stands: the store, and the creations it was refused. A
 	 * refused creation takes its rows away, and what was typed into them lives only in its `again`: a toast says it, and
 	 * a line of the view with *Try again* and *Give up* stands until it is answered, the page holding it as unsaved
-	 * meanwhile. Any other refused act is a toast with *Try again*: the row is back as it was.
+	 * meanwhile. Any other refused act is a toast with *Try again*: the row is back as it was. An act on many rows is
+	 * answered once all of them are, its refusals one toast with their count and reasons, *Try again* for those alone;
+	 * the page holds as unsaved until then.
 	 */
 	export class PageRows {
 		readonly store: DatabaseRows;
@@ -108,6 +124,30 @@
 			one.again();
 		}
 
+		/** Send `ids` to the trash: one toast with their number and *Undo*, which brings all of them back. */
+		trashMany(ids: readonly string[]): void {
+			if (ids.length === 0) return;
+			const all = [...ids];
+			toast(msg.db_rows_trashed({ n: all.length }), { action: { label: msg.toast_undo(), run: () => this.restoreMany(all) } });
+			void this.store.trashMany(all).then((refused) => this.refuseMany('trash', refused, (again) => this.trashMany(again)));
+		}
+
+		/** Bring `ids` back from the trash. */
+		restoreMany(ids: readonly string[]): void {
+			if (ids.length === 0) return;
+			void this.store.restoreMany(ids).then((refused) => this.refuseMany('restore', refused, (again) => this.restoreMany(again)));
+		}
+
+		/** Duplicate `ids`, each copy after its original; the copies are read once made, and their number said. */
+		copyMany(ids: readonly string[]): void {
+			if (ids.length === 0) return;
+			void this.store.copyMany(ids).then(({ copies, refused }) => {
+				if (copies.size > 0) this.store.ask([...copies.values()]);
+				if (refused.length === 0) toast(msg.db_rows_duplicated({ n: copies.size }));
+				this.refuseMany('copy', refused, (again) => this.copyMany(again));
+			});
+		}
+
 		/** Give up the refused rows `id`, and what was typed into them. */
 		giveUp(id: number): void {
 			this.#refusals = this.#refusals.filter((r) => r.id !== id);
@@ -115,6 +155,13 @@
 
 		destroy(): void {
 			this.store.destroy();
+		}
+
+		/** One toast for what an act on many rows was refused, *Try again* doing it anew for those alone. */
+		private refuseMany(what: 'trash' | 'restore' | 'copy', refused: readonly RowRefused[], again: (ids: string[]) => void): void {
+			if (refused.length === 0) return;
+			const ids = refused.map((one) => one.row);
+			toast(refusedManyText(what, refused), { action: { label: msg.db_cell_retry(), run: () => again(ids) } });
 		}
 
 		private refuse(what: Act, fault: Fault, again: () => void): void {
@@ -164,8 +211,11 @@
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { fieldOf, TITLE } from '../types';
-	import type { Database, Row, Sort, Value } from '../types';
+	import { COMPUTED_TYPES, fieldOf, TITLE } from '../types';
+	import type { Database, Field, Row, Sort, Value } from '../types';
+	import { rowValue, sameValue } from '../values';
+	import type { CellAsk } from './cell-ask';
+	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
@@ -176,6 +226,7 @@
 	import { Deletions } from './deleted';
 	import { filterBy } from './filter-edit';
 	import { fieldName, kindLabel, wordsOf } from './labels';
+	import RowsBar from './RowsBar.svelte';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
@@ -243,6 +294,7 @@
 		const written = settle();
 		if (!written) return;
 		opening = null;
+		if (viewId !== view.id) clearTicks();
 		chosen = viewId;
 		keepSeenView(memberId, id, viewId);
 		if (panel) return;
@@ -609,6 +661,11 @@
 	}
 
 	function onKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Escape' && ticked.size > 0 && !event.isComposing && !event.defaultPrevented && !typing(event.target)) {
+			event.preventDefault();
+			clearTicks();
+			return;
+		}
 		if (undo === null || event.isComposing || event.defaultPrevented || typing(event.target)) return;
 		if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
 		const key = event.key.toLowerCase();
@@ -618,6 +675,141 @@
 		if (key === 'y' || event.shiftKey) undo.redo();
 		else undo.undo();
 	}
+
+	// ---- Rows ticked ---------------------------------------------------------------------------------------------------
+
+	/** The rows ticked in this tab, by id: one the filter hides stays ticked, counted apart, and no act touches it. Another
+	 * view shown clears them; a board and a calendar tick nothing. */
+	let ticked = $state.raw<ReadonlySet<string>>(new Set());
+	/** The row the last tick without Shift was on: a tick with Shift runs from it. */
+	let tickFrom: string | null = null;
+	const ticking = $derived(view.kind === 'table' || view.kind === 'list');
+	/** The ticked rows shown, in their order: what every act touches. */
+	const tickedShown = $derived(ticked.size === 0 ? [] : list.filter((row) => ticked.has(row.id)).map((row) => row.id));
+	/** The ticked rows the filter or the search hides, those gone left out. */
+	const tickedHidden = $derived.by(() => {
+		if (ticked.size === 0) return 0;
+		const ids = new Set(all.map((row) => row.id));
+		let n = 0;
+		for (const id of ticked) if (ids.has(id)) n++;
+		return n - tickedShown.length;
+	});
+	const allTicked = $derived(list.length > 0 && tickedShown.length === list.length);
+
+	/** Tick or untick `row`; `run`: tick every row drawn from the last one ticked without Shift to it. */
+	function tickRow(row: string, run: boolean): void {
+		const next = new Set(ticked);
+		const order = drawnOrder;
+		const from = run && tickFrom !== null ? order.indexOf(tickFrom) : -1;
+		const to = order.indexOf(row);
+		if (from >= 0 && to >= 0) {
+			for (let i = Math.min(from, to); i <= Math.max(from, to); i++) next.add(order[i]);
+		} else {
+			if (next.has(row)) next.delete(row);
+			else next.add(row);
+			tickFrom = row;
+		}
+		ticked = next;
+	}
+
+	/** The header's tick: every row shown ticked, or, when all of them are, none of them; `only`: never untick. */
+	function tickAll(only = false): void {
+		const next = new Set(ticked);
+		const untick = !only && allTicked;
+		for (const row of list) {
+			if (untick) next.delete(row.id);
+			else next.add(row.id);
+		}
+		ticked = next;
+		tickFrom = null;
+	}
+
+	function clearTicks(): void {
+		if (ticked.size > 0) ticked = new Set();
+		tickFrom = null;
+		bulk = null;
+	}
+
+	/** The properties a value may be set in for many rows at once: neither the title nor a computed one. */
+	const writable = $derived(database.properties.filter((p) => !COMPUTED_TYPES.has(p.type)));
+
+	/** *Move to trash* in the bar: the ticked rows shown leave the ticks, those hidden stay. */
+	function trashTicked(): void {
+		const gone = tickedShown;
+		const next = new Set(ticked);
+		for (const id of gone) next.delete(id);
+		ticked = next;
+		rows.trashMany(gone);
+	}
+
+	function copyLinks(): void {
+		const ids = tickedShown;
+		void copyText(ids.map((row) => `${location.origin}/p/${row}`).join('\n'), m.db_rows_links_copied({ n: ids.length }));
+	}
+
+	/** A checkbox ticked or not in every ticked row shown: one step of undo. */
+	function setCheck(field: Field, on: boolean): void {
+		set(tickedShown.map((row) => ({ row, field, value: on ? { check: true } : null })));
+	}
+
+	/** The editor of a property opened from the bar: what it hands goes to every ticked row shown, one step of undo. */
+	let bulk = $state<{ field: Field; anchor: HTMLElement; seq: number } | null>(null);
+	let bulkSeq = 0;
+	/** The value every ticked row shown holds in the property edited; none when they differ. */
+	const bulkValue = $derived.by((): Value | undefined => {
+		const b = bulk;
+		if (b === null) return undefined;
+		const field = fieldOf(database, b.field.id) ?? b.field;
+		const ids = new Set(tickedShown);
+		let first: Value | undefined;
+		let seen = false;
+		for (const row of list) {
+			if (!ids.has(row.id)) continue;
+			const value = rowValue(field, row);
+			if (!seen) {
+				first = value;
+				seen = true;
+			} else if (!sameValue(first, value)) return undefined;
+		}
+		return first;
+	});
+	const bulkAsk = $derived(bulk === null ? null : askMany(bulk.field, bulk.anchor));
+
+	function askMany(first: Field, anchor: HTMLElement): CellAsk {
+		let field = first;
+		return {
+			get field() {
+				field = fieldOf(database, first.id) ?? field;
+				return field;
+			},
+			get value() {
+				return bulkValue;
+			},
+			get words() {
+				return words;
+			},
+			get members() {
+				return members;
+			},
+			get edit() {
+				return edit;
+			},
+			set: (value) => {
+				const now = fieldOf(database, first.id) ?? field;
+				set(tickedShown.map((row) => ({ row, field: now, value })));
+			},
+			close: () => {
+				bulk = null;
+				void tick().then(() => anchor.focus());
+			}
+		};
+	}
+
+	// A property deleted while its editor stands, or no ticked row left shown: the editor closes.
+	$effect(() => {
+		const b = bulk;
+		if (b !== null && (fieldOf(database, b.field.id) === undefined || tickedShown.length === 0)) untrack(() => (bulk = null));
+	});
 
 	// ---- What the page asks ---------------------------------------------------------------------------------------------
 
@@ -809,6 +1001,23 @@
 		</p>
 	{/if}
 
+	{#if store.loaded && ticking && tickedShown.length + tickedHidden > 0}
+		<RowsBar
+			count={tickedShown.length}
+			hidden={tickedHidden}
+			allShown={allTicked}
+			{readonly}
+			fields={writable}
+			onall={() => tickAll(true)}
+			onfield={(field, anchor) => (bulk = { field, anchor, seq: ++bulkSeq })}
+			oncheck={setCheck}
+			onduplicate={() => rows.copyMany(tickedShown)}
+			onlinks={copyLinks}
+			ontrash={trashTicked}
+			onclear={clearTicks}
+		/>
+	{/if}
+
 	{#if !store.loaded}
 		{#if store.readFault === null}
 			<div class="db-quiet" aria-busy="true" data-rows-reading>
@@ -883,6 +1092,8 @@
 			onretry={retryCell}
 			ongiveup={(row, prop) => store.giveUp(row, prop)}
 			onhold={hold}
+			{ticked}
+			ontick={tickRow}
 		/>
 	{:else}
 		<DatabaseTable
@@ -913,7 +1124,16 @@
 			onfilter={filterOn}
 			ondeleted={deleted}
 			onhold={hold}
+			{ticked}
+			ontick={tickRow}
+			ontickall={() => tickAll()}
+			onrange={clearTicks}
 		/>
+	{/if}
+	{#if bulk !== null && bulkAsk !== null}
+		{#key bulk.seq}
+			<CellEditor ask={bulkAsk} anchor={bulk.anchor} ondeleted={deleted} />
+		{/key}
 	{/if}
 </div>
 

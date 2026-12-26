@@ -2,8 +2,9 @@
 	A row of a database's list (offidia's `listView` line, db-view-list.css): its icon and title, the untitled word faint,
 	then at the right each property `fields` names that holds something, in the view's order, cut rather than wrapped,
 	each named to a screen reader and in a title. A value's link opens on its own press. The ⋯, shown on hover, opens the
-	row's menu; a row with a cell not stored wears `RowFault`'s mark. What a press, a key or a drag does is the list's:
-	the line only hands them on.
+	row's menu; a row with a cell not stored wears `RowFault`'s mark. Where rows are ticked, a checkbox stands before the
+	title, shown on hover, on the focused line and while any row is ticked, no cell of the grid: the row itself is said
+	selected. What a press, a key or a drag does is the list's: the line only hands them on.
 -->
 <script lang="ts">
 	import { Ellipsis } from '@lucide/svelte';
@@ -29,7 +30,9 @@
 		onclick,
 		onmenu,
 		onretry,
-		ongiveup
+		ongiveup,
+		ticked = null,
+		ontick
 	}: {
 		line: Line & { kind: 'row' };
 		/** The line's place in the grid, for a screen reader (`aria-rowindex`). */
@@ -45,13 +48,17 @@
 		onmenu: (anchor: HTMLElement) => void;
 		onretry: (prop: string) => void;
 		ongiveup: (prop: string) => void;
+		/** Whether the row is ticked; null: rows are not ticked here. */
+		ticked?: boolean | null;
+		/** Its checkbox pressed; `run`: with Shift. */
+		ontick?: (run: boolean) => void;
 	} = $props();
 
 	const row = $derived(line.row);
 	const shown = $derived(fields.filter((f) => holds(f, row)));
 </script>
 
-<div role="row" class="lr" aria-rowindex={index}>
+<div role="row" class="lr" class:ticked={ticked === true} aria-rowindex={index} aria-selected={ticked === null ? undefined : ticked ? 'true' : 'false'}>
 	<!-- svelte-ignore a11y_click_events_have_key_events: the list hears the keys of every line, Enter opening it -->
 	<div
 		role="gridcell"
@@ -63,6 +70,19 @@
 		{onpointerdown}
 		{onclick}
 	>
+		{#if ticked !== null}
+			<input
+				type="checkbox"
+				class="ck"
+				tabindex="-1"
+				aria-hidden="true"
+				title={m.db_ticks_row()}
+				checked={ticked}
+				data-tick
+				onmousedown={(event) => event.preventDefault()}
+				onclick={(event) => ontick?.(event.shiftKey)}
+			/>
+		{/if}
 		<span class="lt"><CellValue field={titleField} {row} {words} /></span>
 		{#if shown.length > 0}
 			<span class="lp">
@@ -106,6 +126,28 @@
 	.li:focus-visible,
 	.li:focus {
 		box-shadow: inset 0 0 0 2px var(--accent);
+	}
+
+	/* A row's tick: on hover, on the focused line, while any row is ticked, and checked. */
+	.ck {
+		flex: none;
+		width: 14px;
+		height: 14px;
+		margin: 0 0 0 2px;
+		accent-color: var(--accent);
+		cursor: pointer;
+		opacity: 0;
+	}
+
+	.li:hover .ck,
+	.li:focus .ck,
+	.ck:checked,
+	:global([data-ticking]) .ck {
+		opacity: 1;
+	}
+
+	.lr.ticked .li {
+		background: var(--sel);
 	}
 
 	.lt {
