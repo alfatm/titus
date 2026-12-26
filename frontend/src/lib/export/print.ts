@@ -5,13 +5,16 @@
 
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { anchorIds } from '#lib/editor/model/export-links';
-import { blocksToHtml, coverHtml, escHtml, EXPORT_STYLE, linkedBlocks, lookAttrs, tagsHtml } from '#lib/editor/model/html';
+import type { PageExtra } from '#lib/editor/model/html';
+import { blocksToHtml, coverHtml, escHtml, EXPORT_STYLE, iconHtml, linkedBlocks, lookAttrs, tagsHtml } from '#lib/editor/model/html';
 import type { PageTitleOf } from '#lib/editor/model/markdown';
 import type { MentionPage } from '#lib/editor/page-ops';
 import type { ReadPage } from './read-page.svelte';
 
 /** The pages as one document to print (D-037): `<title>` the first page's, then each page an `<article id="x-<id>">`
- * wearing its font and small text (D-039), holding its cover, its `<h1>`, its tags (D-047) and its blocks, its breadcrumb at the path `pathOf` gives it, `EXPORT_STYLE`. A link to a page
+ * wearing its font and small text (D-039), holding its cover, its `<h1>`, its tags (D-047) and its blocks, its breadcrumb at the path `pathOf` gives it, `EXPORT_STYLE`;
+ * what `extraOf` gives a page beside its blocks (a database's icon and table, a row's properties), written with the
+ * links of the set. A link to a page
  * of the set leads to that page's `#x-<id>`; to a block of one, however it names it, to the block's
  * `#x-<page>-<block>`, which only blocks some link leads to carry (`linkedBlocks`, a table of contents' headings among
  * them), else to its page's; any other leads where `links` says. */
@@ -21,7 +24,8 @@ export function printDocument(
 	titleOf: PageTitleOf,
 	pathOf: (page: ReadPage) => readonly MentionPage[],
 	lang: string,
-	links: ExportLinks
+	links: ExportLinks,
+	extraOf: (page: ReadPage, links: ExportLinks) => PageExtra = () => ({})
 ): string {
 	const ids = new Set(pages.map((page) => page.id));
 	// The page's id in each: one document holds every page, and a block id is unique within its page only.
@@ -39,12 +43,15 @@ export function printDocument(
 		anchors: anchors.get(page.id) ?? new Map()
 	});
 	const shown = (title: string): string => escHtml(title === '' ? untitled : title);
-	const articles = pages.map(
-		(page) =>
+	const articles = pages.map((page) => {
+		const set = inSet(page);
+		const extra = extraOf(page, set);
+		return (
 			`<article id="x-${escHtml(page.id)}"${lookAttrs(page.look ?? {})}>${coverHtml(page.look ?? {}, links)}` +
-			`<h1>${shown(page.title)}</h1>${tagsHtml(page.tags ?? [])}` +
-			`${blocksToHtml(page.blocks, untitled, titleOf, inSet(page), pathOf(page))}</article>`
-	);
+			`${iconHtml(extra.icon)}<h1>${shown(page.title)}</h1>${tagsHtml(page.tags ?? [])}${extra.lead ?? ''}` +
+			`${blocksToHtml(page.blocks, untitled, titleOf, set, pathOf(page))}</article>`
+		);
+	});
 	return (
 		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8">` +
 		`<title>${shown(pages[0]?.title ?? '')}</title><style>${EXPORT_STYLE}</style></head>` +

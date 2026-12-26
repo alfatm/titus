@@ -246,6 +246,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte:893: a database trashed by another member while a cell is on its way keeps the cell marked `trashed` in the store; no page-level test covers it, nor the tab closing (`beforeunload`) with a cell editor open.
 - frontend/src/lib/database/ui/ViewTabs.svelte:50: the tabs' arrows, Home and End have no browser test.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:236: a cell's field holding what is no value (a number that is none) is taken down unsaid when another member deletes its row or property, changes the view's kind or trashes the database.
+- frontend/src/lib/export/archive.svelte.ts:552: a sub-page or mention block names its page from the first 200 pages under the root; past them (a page with more than 200 sub-pages, exported without them) such a block is written untitled.
 - frontend/src/lib/collab/LivePageView.svelte:1142: the history's old versions of a row show its text and title only, not its properties: the preview reads no database's document.
 - frontend/src/lib/collab/LivePageView.svelte:1080: the trash's version of a row, read-only with its database's properties or nothing when the database does not answer, has no browser test.
 - frontend/src/lib/collab/LivePageView.svelte:303: a lock that waits for an open editor of a value holding what is no value, and the sign-in that reconnects the database's room beside a row, have no browser test on a row's page.

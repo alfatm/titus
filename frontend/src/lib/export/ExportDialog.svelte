@@ -2,14 +2,15 @@
 	// *Export…* (D-037): a page, with its sub-pages and files if asked, as it stands at the press, written as Markdown
 	// or HTML, one file or one archive; or, with its sub-pages if asked, handed to the browser's print dialog as one
 	// document for *Save as PDF*. The run is `runExport`'s; the dialog shows how far it is and what it ended in.
-	// The run is aborted when the dialog closes, and the dialog closes when the page leaves the tree, as the row menu
-	// does. Every end of a run, a throw included, leaves the dialog no longer running.
+	// The run is aborted when the dialog closes, and the dialog closes when the page no longer stands, as the row menu
+	// does: a row of a database and a template's page, which the tree leaves out, stand where `places` says. Every
+	// end of a run, a throw included, leaves the dialog no longer running.
 	import { createQuery } from '@tanstack/svelte-query';
 	import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/svelte/dialog';
 	import { onDestroy, untrack } from 'svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
-	import { subtreeIds } from '#lib/shell/page-tree';
+	import { whereIs } from '#lib/shell/places.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import type { ExportOutcome, ExportStep } from './archive.svelte';
 	import { runExport } from './archive.svelte';
@@ -20,6 +21,13 @@
 	type Ended = Exclude<ExportOutcome, { kind: 'done' } | { kind: 'printed' }> | { kind: 'error' };
 
 	const tree = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: exportDialog.open }));
+	const templates = createQuery(() => ({ ...api.pagesservice.templates.queryOptions(), enabled: exportDialog.open }));
+	/** The pages under the page, a database's rows and what is under them included, read afresh at each opening. */
+	const under = createQuery(() => ({
+		...api.pagesservice.under.queryOptions({ id: exportDialog.pageId ?? '' }),
+		enabled: exportDialog.open && exportDialog.pageId !== null,
+		staleTime: 0
+	}));
 
 	let format = $state<ExportFormat>('md');
 	let subpages = $state(false);
@@ -31,20 +39,19 @@
 	/** What the last run ended in; null while none ended short of a download. */
 	let ended = $state<Ended | null>(null);
 
-	/** The pages under this one in the tree as it stands. */
-	const below = $derived.by(() => {
-		const id = exportDialog.pageId;
-		const pages = tree.data;
-		if (id === null || pages === undefined) return 0;
-		const shaped = pages.map((one) => ({ id: one.id, parentId: one.parent_id ?? null, title: one.title }));
-		return subtreeIds(shaped, id).size - 1;
-	});
+	/** Where the page stands now: in the tree, among the templates, or where `places` answers. */
+	const place = $derived(exportDialog.pageId === null ? undefined : whereIs(exportDialog.pageId, tree.data, templates.data));
+	/** The read of the pages under this one, once it answers for this page. */
+	const read = $derived(under.data?.page.id === exportDialog.pageId ? under.data : undefined);
+	/** How many pages stand under this one. */
+	const below = $derived(read?.total ?? 0);
+	/** Whether the page is a database: the pages under it are its rows and the pages under them. */
+	const database = $derived(read?.page.database === true);
 
-	/** The page's title as the tree holds it now, the placeholder when blank or unknown. */
+	/** The page's title as it stands now, the placeholder when blank or unknown. */
 	const title = $derived.by(() => {
-		const id = exportDialog.pageId;
-		const here = (tree.data ?? []).find((one) => one.id === id);
-		return here === undefined || here.title === '' ? m.editor_ph_title() : here.title;
+		const known = place?.page.title ?? read?.page.title ?? '';
+		return known === '' ? m.editor_ph_title() : known;
 	});
 
 	// Each opening starts afresh with the remembered format; each closing aborts the run under way.
@@ -69,12 +76,11 @@
 		closeExport();
 	});
 
-	// The dialog must not outlive its page: when the page leaves the tree, the export goes with it.
+	// The dialog must not outlive its page: when the page no longer stands, the export goes with it.
 	$effect(() => {
-		const id = exportDialog.pageId;
-		const pages = tree.data;
-		if (!exportDialog.open || id === null || pages === undefined) return;
-		if (!pages.some((one) => one.id === id)) untrack(closeExport);
+		const here = place;
+		if (!exportDialog.open || here === undefined) return;
+		if (here === null || !here.standing) untrack(closeExport);
 	});
 
 	/** *Export* (or *Try again*): the whole run, from the tree read afresh; done, the dialog closes with a toast, and
@@ -150,7 +156,7 @@
 		<div class="boxes">
 			{#if below > 0}
 				<label><input type="checkbox" name="export-subpages" bind:checked={subpages} disabled={running !== null} />
-					{m.export_subpages({ n: below })}</label>
+					{database ? m.export_subpages_rows({ n: below }) : m.export_subpages({ n: below })}</label>
 			{/if}
 			<!-- A print loads its pictures in place: there is no file to include. -->
 			{#if format !== 'pdf'}
@@ -175,7 +181,7 @@
 						<p>{m.export_uploading({ names: ended.uploading.map((one) => `${one.name} (${one.page})`).join(', ') })}</p>
 					{/if}
 				{:else if ended.kind === 'too-many'}
-					<p>{m.export_too_many()}</p>
+					<p>{database ? m.export_too_many_rows({ n: ended.total }) : m.export_too_many({ n: ended.total })}</p>
 				{:else if ended.kind === 'too-large'}
 					<p>{m.export_too_large()}</p>
 				{:else if ended.kind === 'gone'}

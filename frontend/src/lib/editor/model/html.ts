@@ -424,9 +424,9 @@ export function tagsHtml(tags: readonly string[]): string {
 }
 
 /** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, a
- * picture no wider than the text, the monospace of the code, the table's rules, the colours of `COLOR_STYLE`; printed,
- * the full sheet, each page after the first on a new one, and long lines broken, since what passes a sheet's edge is
- * not in the PDF at all. */
+ * picture no wider than the text, the monospace of the code, the table's rules, an option's pill, the colours of
+ * `COLOR_STYLE`; printed, the full sheet, each page after the first on a new one, and long lines broken, since what
+ * passes a sheet's edge is not in the PDF at all. */
 export const EXPORT_STYLE =
 	`body{max-width:780px;margin:0 auto;padding:48px 24px;color:#1a1a1a;` +
 	`font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}` +
@@ -442,14 +442,30 @@ export const EXPORT_STYLE =
 	`-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
 	`.cover img{display:block;width:100%;height:100%;max-width:none;object-fit:cover}` +
 	`.tags{margin:-.4em 0 1.2em;font-size:14px}.tags span{border-radius:3px;padding:0 6px}` +
+	`.pill{border-radius:3px;padding:0 6px;background:#e3e2e0;white-space:nowrap;print-color-adjust:exact}` +
+	`.page-header-icon{font-size:48px;line-height:1}` +
 	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
 	`.column-list{display:flex;gap:24px}` +
 	`article+article{break-before:page}.cover{height:180px;margin-bottom:12px}}`;
 
+/** What a page holds outside its blocks that its export writes (D-037): a database's icon, drawn above its title as
+ * Notion's export draws one, which an import reads back (D-051); and HTML between the title and the blocks, a
+ * database's table or a row's properties. */
+export interface PageExtra {
+	icon?: string;
+	lead?: string;
+}
+
+/** A page's icon above its title, as Notion's export writes it; nothing for none. */
+export function iconHtml(icon: string | undefined): string {
+	if (icon === undefined || icon === '') return '';
+	return `<div class="page-header-icon"><span class="icon">${escHtml(icon)}</span></div>`;
+}
+
 /** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in
  * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks; the page's font and small text on `<body>`, its cover
- * above the `<h1>`, its tags under it. */
+ * above the `<h1>`, its tags under it; `extra`'s icon above the `<h1>` and its lead before the blocks. */
 export function pageToHtml(
 	title: string,
 	blocks: readonly BlockView[],
@@ -459,12 +475,15 @@ export function pageToHtml(
 	links?: ExportLinks,
 	trail: readonly MentionPage[] = [],
 	look: PageLook = {},
-	tags: readonly string[] = []
+	tags: readonly string[] = [],
+	extra: PageExtra = {}
 ): string {
 	const head = escHtml(title === '' ? untitled : title);
+	const above = coverHtml(look, links) + iconHtml(extra.icon);
+	const lead = extra.lead ?? '';
 	return (
 		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8"><title>${head}</title>` +
 		`<style>${EXPORT_STYLE}</style>` +
-		`</head><body${lookAttrs(look)}>${coverHtml(look, links)}<h1>${head}</h1>${tagsHtml(tags)}${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
+		`</head><body${lookAttrs(look)}>${above}<h1>${head}</h1>${tagsHtml(tags)}${lead}${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
 	);
 }

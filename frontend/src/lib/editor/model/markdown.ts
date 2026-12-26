@@ -22,7 +22,7 @@ import type { BlockView, TableView } from './schema';
 export type PageTitleOf = (id: string) => string | null;
 
 /** offidia's `mdEsc`: every character that could start a Markdown run takes a backslash. */
-function mdEsc(t: string): string {
+export function mdEsc(t: string): string {
 	return t.replace(/[\\`*_~[\]<]/g, '\\$&');
 }
 
@@ -318,17 +318,21 @@ export function blocksToMarkdown(
 	return out.join('\n');
 }
 
-/** The page as Markdown (offidia's `pageToMarkdown`): `# title`, a blank line, the blocks, a final newline. */
+/** The page as Markdown (offidia's `pageToMarkdown`): `# title`, a blank line, the blocks, a final newline. `lead` is
+ * Markdown the page holds outside its blocks, written between the title and them after a blank line of its own: a
+ * database's table, a row's properties (D-037). */
 export function pageToMarkdown(
 	title: string,
 	blocks: readonly BlockView[],
 	untitled: string,
 	titleOf: PageTitleOf,
 	links?: ExportLinks,
-	trail: readonly MentionPage[] = []
+	trail: readonly MentionPage[] = [],
+	lead = ''
 ): string {
 	const body = blocksToMarkdown(blocks, untitled, titleOf, links, trail);
-	return '# ' + mdEsc(title === '' ? untitled : title) + '\n\n' + body + '\n';
+	const parts = [lead, body].filter((part) => part !== '').join('\n\n');
+	return '# ' + mdEsc(title === '' ? untitled : title) + '\n\n' + parts + '\n';
 }
 
 /** A Windows device name, alone or before an extension: no file on Windows may be called so. */

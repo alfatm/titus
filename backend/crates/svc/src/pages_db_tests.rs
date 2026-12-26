@@ -1601,3 +1601,59 @@ async fn a_database_and_the_places_of_its_rows_walk_the_wire() -> erris::Result<
     be::eq!(code_of(&envelope)?.as_str(), "limit_out_of_range", "101 ids are refused by name")?;
     Ok(())
 }
+
+/// `under` on the wire: a database's page with its row and the page under that row, the page above it, the total; a
+/// page never made is `not_found` by name.
+///
+/// Mutation this catches: the operation unmounted or at another path; `pages`, `above` or `total` misnamed, or its
+/// pages not run through `to_wire`; a page that never was answered `internal_error` instead of `not_found`.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_pages_under_a_database_walk_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-under").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (top_text, _) = made_page(&state, sign_in).await?;
+    let (_, made) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"parent_id": top_text})).await,
+        "a database under it"
+    )?;
+    let base_text = be::ok!(id_of(&be::ok!(data_of(&made), "its data")?), "its id")?;
+    let base = be::ok!(uuid::Uuid::parse_str(&base_text), "and the id is a uuid")?;
+    sqlx::query("UPDATE pages SET database = true WHERE id = $1").bind(base).execute(pool).await?;
+    let (_, made) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"parent_id": base_text})).await,
+        "a row in it"
+    )?;
+    let row_text = be::ok!(id_of(&be::ok!(data_of(&made), "its data")?), "its id")?;
+    let (_, made) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"parent_id": row_text})).await,
+        "a page under the row"
+    )?;
+    let inner_text = be::ok!(id_of(&be::ok!(data_of(&made), "its data")?), "its id")?;
+
+    let (status, read) =
+        be::ok!(call(&state, "/v1/api/pages/under", sign_in, json!({"id": base_text})).await, "the read answers")?;
+    be::eq!(status, StatusCode::OK, "a read of the pages under answers 200")?;
+    let read = be::ok!(data_of(&read), "its data")?;
+    let page = be::some!(read.get("page"), "the page asked: {read}")?;
+    be::eq!(text(page, "id"), base_text.clone(), "the database")?;
+    be::eq!(page.get("database"), Some(&json!(true)), "marked as one")?;
+    let ids_in = |key: &str| -> erris::Result<Vec<String>> {
+        let listed = be::some!(read.get(key).and_then(Value::as_array), "a list of {key}: {read}")?;
+        Ok(listed.iter().map(|page| text(page, "id")).collect())
+    };
+    be::eq!(ids_in("above")?, vec![top_text], "the page above it")?;
+    be::eq!(ids_in("pages")?, vec![row_text, inner_text], "its row, then the page under the row")?;
+    be::eq!(read.get("total"), Some(&json!(2)), "both counted")?;
+
+    let never = uuid::Uuid::new_v4().to_string();
+    let (_, envelope) =
+        be::ok!(call(&state, "/v1/api/pages/under", sign_in, json!({"id": never})).await, "the read answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "a page never made is not found by name")?;
+    Ok(())
+}

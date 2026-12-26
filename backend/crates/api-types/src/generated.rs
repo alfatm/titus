@@ -1106,6 +1106,13 @@ pub struct PageTemplateFillInput {
     pub template_id: uuid::Uuid,
 }
 
+/// The page whose pages under it to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageUnderInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+}
+
 /// One version: a run of consecutive edits of the page.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct PageVersion {
@@ -1197,6 +1204,19 @@ pub struct PageVersions {
     /// The `before` that reads the next, older versions; absent when these reach the page's first edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<i32>,
+}
+
+/// A page with the pages that stand under it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PagesUnder {
+    /// The page itself.
+    pub page: Page,
+    /// The pages above it, from the top down to its parent; none for a page at the top.
+    pub above: Vec<Page>,
+    /// The first 200 pages under it, at any depth, level by level: each level in its parents' order, siblings in theirs.
+    pub pages: Vec<Page>,
+    /// How many pages stand under it, those past the first 200 counted.
+    pub total: i32,
 }
 
 /// An option of a new property.
@@ -1903,6 +1923,14 @@ pub enum ViewKind {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.under` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceUnderCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `RecentService.list` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -2313,6 +2341,13 @@ pub mod operations {
             id: "pagesservice_tree",
             method: "POST",
             path: "/v1/api/pages/tree",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_under",
+            method: "POST",
+            path: "/v1/api/pages/under",
             kind: Kind::Query,
             auth: Auth::Session,
         },
