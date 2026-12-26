@@ -2,7 +2,8 @@
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
 	gallery, beside them, what its cards preview and their size; for a timeline, its date, its end, its scale and its table at the
-	left, each property there or not beside it), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	left, each property there or not beside it; for a feed, whether its cards show their pages' text; a form, which draws no rows,
+	neither groups nor shows properties), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
 	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
 	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Its
@@ -287,6 +288,12 @@
 							</select>
 						</label>
 					{/if}
+					{#if view.kind === 'feed'}
+						<label class="row">
+							<input type="checkbox" checked={view.noBody !== true} onchange={(event) => edit?.setNoBody(given.id, !event.currentTarget.checked)} data-feed-body />
+							<span class="lb">{m.db_view_feed_body()}</span>
+						</label>
+					{/if}
 					{#if view.kind === 'timeline'}
 						<label class="row">
 							<span class="lb">{m.db_view_timeline_by()}</span>
@@ -335,7 +342,8 @@
 								{/each}
 							</select>
 						</label>
-					{:else}
+					{:else if view.kind !== 'form'}
+						<!-- a form draws no rows: no grouping and no columns (D-067) -->
 						<label class="row">
 							<span class="lb">{m.db_view_group()}</span>
 							<select class="sel" value={view.group ?? ''} onchange={(event) => edit?.setGroup(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)}>
@@ -352,7 +360,7 @@
 							</label>
 						{/if}
 					{/if}
-					{#if view.kind !== 'chart'}
+					{#if view.kind !== 'chart' && view.kind !== 'form'}
 					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
 					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
 						{#each view.columns as column, i (column.prop)}

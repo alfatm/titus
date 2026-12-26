@@ -55,7 +55,11 @@ fn workspace() -> erris::Result<Demo> {
                          "sort": "default", "palette": "auto", "height": "medium", "legend": true } },
             { "id": "v8", "name": "", "type": "chart",
               "chart": { "kind": "pie", "x": "btn", "y": "gone", "group": "tags" } },
-            { "id": "v9", "name": "", "type": "form" }
+            { "id": "v9", "name": "", "type": "form",
+              "form": { "title": "요청", "desc": "",
+                        "fields": [{ "prop": "title", "required": true, "label": "무엇?" },
+                                   { "prop": "btn" }, { "prop": "when", "desc": "언제" }] } },
+            { "id": "v10", "name": "", "type": "feed", "feed": { "body": false } }
         ],
         "automations": [{}],
         "subitems": { "parent": "up" }
@@ -99,6 +103,9 @@ fn english() -> English {
         ("완료", "Done"),
         ("예산", "Budget"),
         ("표", "Table"),
+        ("v9::요청", "Request"),
+        ("무엇?", "What?"),
+        ("언제", "When"),
         ("하늘.svg", "haneul.svg"),
         ("prop(\"예산\") * 2", "prop(\"Budget\") * 2"),
     ];
@@ -209,7 +216,8 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let views: Vec<&str> = tasks.views.iter().map(|view| view.id.as_str()).collect();
-    be::eq!(views.as_slice(), ["v1", "v2", "v4", "v5", "v6", "v7", "v8", "v3"], "the timelines and charts, the board")?;
+    let kept = ["v1", "v2", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v3"];
+    be::eq!(views.as_slice(), kept, "the timelines and charts, the form, the feed, the block's board")?;
     let filter = json!({ "op": "and", "items": [
         { "prop": "st", "is": "is_not", "value": "o1" },
         { "op": "or", "items": [{ "prop": "tags", "is": "has", "value": "t1" }] }
@@ -252,7 +260,7 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
 
     let left = database::left_out(page(&demo, "tasks")?, &Book::read(&demo)?);
     let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
-    let counted = [("automation", 1), ("button property", 1), ("form view", 1), ("sub-items", 1)];
+    let counted = [("automation", 1), ("button property", 1), ("sub-items", 1)];
     be::eq!(left.as_slice(), counted, "what is left out is counted")?;
     Ok(())
 }
@@ -273,9 +281,9 @@ fn a_chart_is_written_with_its_settings() -> erris::Result<()> {
         let view = be::some!(tasks.views.iter().find(|view| view.id == id), "the chart `{id}` stands")?;
         be::eq!(view.under.len(), 0, "no columns")?;
         be::eq!(view.maps.len(), 1, "one map of settings")?;
-        let (key, fields) = be::some!(view.maps.first(), "the settings")?;
-        be::eq!(*key, "chart", "under `chart`")?;
-        Ok(fields.iter().map(|(key, value)| (*key, value.clone())).collect())
+        let settings = be::some!(view.maps.first(), "the settings")?;
+        be::eq!(settings.id.as_str(), "chart", "under `chart`")?;
+        Ok(settings.fields.iter().map(|(key, value)| (*key, value.clone())).collect())
     };
     be::eq!(fields(&tasks.views, "v5")?, wanted(&[("name", json!("")), ("kind", json!("chart"))]), "a chart")?;
     be::eq!(chart("v5")?, wanted(&[]), "with an empty map")?;
@@ -295,6 +303,40 @@ fn a_chart_is_written_with_its_settings() -> erris::Result<()> {
     be::eq!(chart("v6")?, wanted(&donut), "a donut's settings, split by nothing")?;
     be::eq!(chart("v7")?, wanted(&[("x", json!("when")), ("unit", json!("week"))]), "defaults left out")?;
     be::eq!(chart("v8")?, wanted(&[("series", json!("tags"))]), "a kind, a button and a property gone left out")?;
+    Ok(())
+}
+
+/// A form's words in English and its questions in offidia's order, each its own map under the property it asks, the
+/// button's question left out; a feed's hidden text as `noBody`.
+///
+/// Mutations this catches: the form left out (it would ask its defaults); the questions out of order or kept in one
+/// blob; a label or note left in Korean; `required` lost; a question of a property Titus does not write kept; an empty
+/// description written; the feed's `body: false` dropped, which shows the pages' text.
+#[test]
+fn a_form_and_a_feed_are_written_as_the_client_reads_them() -> erris::Result<()> {
+    let demo = workspace()?;
+    let tasks = database(&demo, "tasks", &made(&demo))?;
+    let form = be::some!(tasks.views.iter().find(|view| view.id == "v9"), "the form is written")?;
+    be::eq!(fields(&tasks.views, "v9")?, wanted(&[("name", json!("")), ("kind", json!("form"))]), "a form")?;
+    let stored = be::some!(form.maps.first(), "with its `form`")?;
+    be::eq!(stored.id.as_str(), "form", "under `form`")?;
+    be::eq!(
+        fields(&form.maps, "form")?,
+        wanted(&[("title", json!("Request"))]),
+        "its title in English, no empty desc"
+    )?;
+    let (key, qs) = be::some!(stored.under.first(), "with its questions")?;
+    be::eq!(*key, "qs", "under `qs`")?;
+    let order: Vec<&str> = qs.iter().map(|question| question.id.as_str()).collect();
+    be::eq!(order.as_slice(), ["title", "when"], "in offidia's order, the button's gone")?;
+    let first = be::some!(qs.first().and_then(|q| q.fields.first()), "an order key")?;
+    let second = be::some!(qs.get(1).and_then(|q| q.fields.first()), "an order key")?;
+    let ordered = matches!((&first.1, &second.1), (Any::String(a), Any::String(b)) if a < b);
+    be::eq!(ordered, true, "the keys in that order")?;
+    be::eq!(fields(qs, "title")?, wanted(&[("label", json!("What?")), ("required", json!(true))]), "the title's")?;
+    be::eq!(fields(qs, "when")?, wanted(&[("desc", json!("When"))]), "a note")?;
+    let feed = [("name", json!("")), ("kind", json!("feed")), ("noBody", json!(true))];
+    be::eq!(fields(&tasks.views, "v10")?, wanted(&feed), "a feed with its text hidden")?;
     Ok(())
 }
 

@@ -11,7 +11,8 @@ or linked from the slash menu, and as a gallery of cards that preview each row's
 database's templates, and a rollup shows what a row's related rows come to. The third wave is being built, at the
 owner's word of 2026-12-26: a database shows as a timeline (D-063) and as a chart of its rows' figures (D-066), rows
 stand as a tree of sub-items (D-064) and wait for one another (D-065), and automations set a row's properties when it is
-added or changed (D-069).
+added or changed (D-069). A form asks a database's questions and makes a row of each set of answers (D-067); a feed
+shows the rows as posts, each with its page's text (D-068).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -85,7 +86,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 | | First | Second | Third |
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
-| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form, feed |
+| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form (built, D-067), feed (built, D-068) |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
@@ -103,8 +104,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar*, *Gallery*, *Timeline* and *Chart* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
-| A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board or a chart with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar*, *Gallery*, *Timeline*, *Chart*, *Form* and *Feed* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| A new database's first shape | the same from the sidebar and the slash menu: a table, a list, a gallery or a feed with three empty rows, a board or a chart with a *Status* and no row, a form with no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -190,6 +191,13 @@ Where the database's page differs from offidia, as a member meets it:
 | An automation over a property deleted, retyped or worked out, or an option deleted | kept, its fault said in words in the list, acting again once mended; offidia drops it, or the part that no longer fits, as the document is read | a property's deletion is taken back by *Undo* (D-052); an automation dropped with it would not come back |
 | What an automation sets and is set off by | it also sets people (a member, or *Whoever acted*) and is set off by the title; offidia sets neither | a task given to whoever moved it is the most asked-for automation |
 | Who runs an automation | the browser of the member who acted, in the same step; a row changed by another member's browser without automations, or by a restored version, is not followed; offidia has one browser | D-069: no server runs them |
+| A form's mode | *Edit form* or *Fill in*, each member's own in a tab, *Fill in* first once the form was saved with its questions; offidia opens every form on *Build* | a form already made is mostly filled in, and one member building should not change another's screen |
+| A form's questions | kept one by one under the property each asks (D-067); offidia keeps them as one list | two members wording two questions at once both stand |
+| A form submitted | the answers stay until the server took the row, refused they stand as typed with *Try again*; offidia adds the row at once | the server can refuse the row; offidia, with one document, cannot be refused |
+| Files asked by a form | held by the page and uploaded into the row once it stands; offidia keeps them in its file | an upload names its row (D-059) |
+| A feed's page text | read for the cards near the window, at most three at once, the old one shown while a row edited since is read again; offidia draws every card's blocks from its one document | each row's page is a document of its own (D-052) |
+| A link inside a feed's text | followed on a press, the only thing inside that takes the focus; offidia's text is inert | a post's link is what it is read for |
+| A feed's cards moved | by their grip, or ↑ and ↓ on it, within their group, where no sort stands; offidia moves them by dragging the card | a press on a card opens it, and its text is selected by nobody |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -777,3 +785,92 @@ of that act.
 - A server that runs automations after each stored edit: every edit of every row read again on the server, a second
   writer of the row's document beside its member, a write named after nobody, and an undo that cannot take it back.
 - Automations kept as one value: two members changing two parts of one automation at once would lose one's.
+
+## D-067. A form asks a database's questions and makes a row of each set of answers (2026-12-26)
+
+**Problem:** a team gathers requests, bug reports or sign-ups into a database, and the one filling them in should not
+need to know its columns: a few questions in order, some required, and a row made of the answers. Notion and offidia
+both keep a form as a view of the database.
+
+**Decision:** a view of kind *Form* asks questions, each a property of the database, and each submission makes a row.
+What it asks is stored in the view; the answers are the member's own until submitted.
+
+| What | The contract |
+|---|---|
+| The kind | *Form*, among a view's layouts, the slash menu's *Database* rows and a new database's shapes, which starts with no row |
+| What is stored | the form's title and description, and its questions in order, each kept on its own under the property it asks: its own words (empty: the property's name), a note, *Required* |
+| No question stored | every property a member may fill, in the properties' order, the title required; the first change writes them all |
+| What may be asked | the title and every property a member writes; never a formula, a rollup, a time, a maker, the ID or the other side of a relation |
+| A property gone, retyped to one nobody fills, or worked out | not asked; its question stays stored and is asked again once the property is back |
+| The modes | *Edit form* and *Fill in*, each member's own in a tab; *Fill in* first once the form was saved with its questions; a locked database, or a member who may not edit it, *Fill in* alone |
+| *Edit form* | the title, the description, the questions dragged or moved by ↑ and ↓ on the grip, *Required*, taken off (the property stays); *+ Add question*: a property not asked, or a new one with its menu opened; a press on a property's name opens its menu; each change one step of Ctrl+Z |
+| *Fill in* | a field a property's kind: lines, a text, options as buttons, a checkbox, the pickers of a cell for people, dates and related rows, files dropped or picked |
+| Checked at *Submit* | a required answer missing, a required checkbox unticked, a number or a text that does not read: said at its question, the first focused, nothing sent |
+| *Submit* | one row with the answers, through the same path as *New*; the default template fills what is left unanswered; a filter's values are not written; the automations of a row added run, and what they set stands over an answer (D-069) |
+| Submitted | *Fill in again* and *Open the row*; the answers stay on the screen until the server took the row; refused, they stand as typed with the reason and *Try again*, which sends that same row, never a second |
+| The draft | each member's own, kept by the browser for the form until submitted or cleared; files are not in it, and a reload that dropped some says how many |
+| Files | held by the page until the row stands, then uploaded into its cell as a drop is (D-059) |
+| Full screen | a dialog over the page; Escape closes it, the draft kept |
+| The bar | *N responses*, the database's rows; no filter, sort, search, columns, groups or ticks |
+| *Required* | asks only this form; a row made another way is not checked by it |
+| A public form | not built: a form is filled in by members, in the workspace |
+
+**Why:**
+- A form is a view (D-053): its questions travel with the database, a copy and an export, and need no table of their own.
+- Each question on its own, as a view's columns are: two members wording two questions at once both stand. The cost:
+  two members making the first change of a form's default questions at the same time conflict, as two first column
+  widths do, and one change is lost.
+- The answers a draft until submitted, never a half-made row: an abandoned form leaves nothing in the database, and a
+  row is counted as a response only once it stands.
+- The row made through the path of *New*: a refusal, a retry and the default template behave as everywhere else, and a
+  retry sends the same row id, so a row the server made after all is never made twice.
+- The cost: a draft lives in one browser only; a file must be picked again after a reload.
+
+**Rejected:**
+- Questions kept as one list in the view: a member moving a question and another wording one would overwrite each other.
+- A row made at the first answer and filled as the member types: the database would collect half-filled rows, and every
+  view would show them.
+- A public form for people outside the workspace: it needs a door without an account, its own limits and its own abuse
+  defences; members only until a team asks for it.
+
+## D-068. A feed shows the rows as posts, each with its page's text read only (2026-12-26)
+
+**Problem:** a team's news, a changelog, meeting notes or a blog live as rows whose pages hold the text. A table or a
+gallery shows their titles and a few lines; the team wants to read them one after another without opening each.
+offidia keeps a feed view that draws each row's blocks under its title.
+
+**Decision:** a view of kind *Feed* lays its rows one under another as cards: the title with its icon, the properties
+shown that hold something, then the page's text drawn read only, read for the cards near the window.
+
+| What | The contract |
+|---|---|
+| The kind | *Feed*, among a view's layouts, the slash menu's *Database* rows and a new database's shapes, which starts as a list: three empty rows |
+| A card | the icon and title, each shown property holding something with its name, then the page's text, cut at 420px with a fade when it holds more |
+| *Show page content* | in the view's settings, on by default; off, the cards show no text and no page is read |
+| The text | the page's newest stored edit, as the history and the trash read a page, drawn by the same read-only editor without its cover, icon, title or tags: no socket, no room |
+| What is drawn of it | the first 60 blocks; a database, an embed or a video inside stands as a line with its name; a page with no text draws nothing |
+| When it is read | while its card is within 600px of the window, at most three pages at once; kept by the row's last edit, read again once that moves, the old text shown meanwhile |
+| A text not read yet | its place keeps the height it last took, or a short one; the cards above the reader do not move what is being read |
+| A text that cannot be read | said on the card, with *Try again* |
+| Inside the text | only links take the focus, and a press follows them; the blocks' ids are not the page's, so the page around a feed shown in a block finds none of them in its search, its comments or its selection |
+| A press elsewhere on a card, Enter | opens its row; the ⋯, the menu key or Shift+F10 opens its menu |
+| Grouped, folded, filters, sorts, search, *+ New*, ticks | as a gallery's |
+| Moved | by the grip, or ↑ and ↓ on it, within its group, where no sort stands |
+| Printed | the texts drawn whole, not cut |
+| A locked database, one in the trash | as the other views |
+
+**Why:**
+- Each row's page is a document of its own (D-052): reading only the cards near the window costs a few reads a scroll,
+  never a whole database's pages.
+- The text drawn by the editor that draws a version: a post looks as its page does, and no second renderer of blocks
+  has to follow every block type.
+- The newest stored edit, not the live room: a feed of fifty posts opens no socket, and a text being typed shows once it
+  is stored.
+- The cost: each card read replays its page's history, as a version's preview does; a text edited shows only once its
+  row's last edit moves; a long feed keeps every text read while the view stands.
+
+**Rejected:**
+- Each card joining its page's room: a socket and a whole history a card, for text nobody edits there.
+- The text kept beside the row's values for the feed: a second truth beside the document (D-052), written at every edit
+  of every page for the few databases shown as feeds.
+- Every card's text read at once: a feed of a thousand rows would read a thousand pages to show five.

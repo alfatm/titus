@@ -63,12 +63,13 @@ describe('the calculations of a column', () => {
 describe('adding a view', () => {
 	it('adds a view of the kind picked, named by its kind, and tells its id; nothing on a locked database', () => {
 		// Mutation caught: the view named by the English word (shown so to a member reading Russian) instead of left to the
-		// kind's word, the id not told (the owner cannot switch to it), or rows offered on a locked database.
+		// kind's word, the id not told (the owner cannot switch to it), rows offered on a locked database, or a kind left
+		// out of the menu.
 		const doc = new Y.Doc();
 		const edit = new DatabaseEdit(doc);
 		const made: string[] = [];
 		const entries = newViewEntries(edit, (id) => made.push(id));
-		expect(entries.map((e) => ('section' in e ? `# ${e.section}` : (e as MenuItemData).label))).toEqual(['# Add a view', 'Table', 'Board', 'List', 'Calendar', 'Gallery', 'Timeline', 'Chart']);
+		expect(entries.map((e) => ('section' in e ? `# ${e.section}` : (e as MenuItemData).label))).toEqual(['# Add a view', 'Table', 'Board', 'List', 'Calendar', 'Gallery', 'Timeline', 'Chart', 'Form', 'Feed']);
 		(entries[2] as MenuItemData).action?.();
 		const views = readDatabase(doc).views;
 		const board = views.find((v) => v.id === made[0]);

@@ -3,11 +3,22 @@
 //!
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
-//! database block goes to the database's document under that block's id as its place (D-056). What Titus has none
-//! for — a button property, a form, a feed, an automation, sub-items, dependencies — is left out and counted by
-//! [`left_out`].
+//! database block goes to the database's document under that block's id as its place (D-056). A form's words and
+//! questions go to its view's `form` (D-067), a feed's hidden text to its `noBody` (D-068). What Titus has none for —
+//! a button property, an automation, sub-items, dependencies — is left out and counted by [`left_out`].
 
-use crate::dataset::{ASSET, ChartIn, DatabaseIn, Demo, OffidiaPage, PropertyIn, TimelineIn, ViewIn, translate};
+use crate::dataset::{
+    ASSET,
+    ChartIn,
+    DatabaseIn,
+    Demo,
+    FormIn,
+    OffidiaPage,
+    PropertyIn,
+    TimelineIn,
+    ViewIn,
+    translate,
+};
 use crate::doc::Reading;
 use erris::prelude::*;
 use model::values::FileRef;
@@ -19,7 +30,7 @@ use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
 const TITLE: &str = model::values::TITLE_ID;
 
 /// The kinds of view Titus draws, offidia's names and its own alike.
-const VIEW_KINDS: [&str; 7] = ["table", "board", "list", "calendar", "gallery", "timeline", "chart"];
+const VIEW_KINDS: [&str; 9] = ["table", "board", "list", "calendar", "gallery", "timeline", "chart", "form", "feed"];
 
 /// A timeline's scales Titus stores; month, the one drawn when none is stored, is written as none (D-063).
 const TIMELINE_SCALES: [&str; 4] = ["day", "week", "quarter", "year"];
@@ -35,13 +46,13 @@ const CHART_WORDS: [(&str, &[&str]); 5] = [
 ];
 
 /// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
-/// the maps of plain fields inside it.
+/// the single maps inside it, each under its own id.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: String,
     pub fields: Vec<(&'static str, Any)>,
     pub under: Vec<(&'static str, Vec<Entry>)>,
-    pub maps: Vec<(&'static str, Vec<(&'static str, Any)>)>,
+    pub maps: Vec<Entry>,
 }
 
 /// A database's document beside its title and icon: the entries of its roots `props` and `views`.
@@ -209,7 +220,7 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
     let placed = placed.flat_map(|(block, views)| views.iter().map(move |view| (Some(*block), view)));
     for (set, view) in own.chain(placed) {
         if VIEW_KINDS.contains(&view.kind.as_str()) {
-            views.push(view_of(view, set, keys.next()?, database, reading));
+            views.push(view_of(view, set, keys.next()?, database, reading)?);
         }
     }
     Ok(Some(DatabaseOut { props, views }))
@@ -267,7 +278,13 @@ fn expr_of(property: &PropertyIn, expr: &str, database: &DatabaseIn, reading: &R
 }
 
 /// One view as the database's document stores it, at `pos`, belonging to the place `set` (none: the database's own).
-fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn, reading: &Reading<'_>) -> Entry {
+fn view_of(
+    view: &ViewIn,
+    set: Option<&str>,
+    pos: String,
+    database: &DatabaseIn,
+    reading: &Reading<'_>,
+) -> erris::Result<Entry> {
     let name = translate(reading.english, &view.id, &view.name);
     let mut fields = vec![("name", Any::from(name)), ("kind", Any::from(view.kind.as_str())), ("pos", Any::from(pos))];
     fields.extend(set.map(|set| ("set", Any::from(set))));
@@ -278,6 +295,8 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
     fields.extend(hide_empty.then(|| ("hideEmpty", Any::from(true))));
     let timeline = view.timeline.as_ref().filter(|_timeline| view.kind == "timeline");
     fields.extend(timeline.map(|timeline| timeline_of(view, timeline, database)).into_iter().flatten());
+    let no_body = view.feed.as_ref().is_some_and(|feed| feed.body == Some(false));
+    fields.extend(no_body.then(|| ("noBody", Any::from(true))));
     if !view.filters.is_empty() {
         let items: Vec<Json> = view.filters.iter().map(filter_of).collect();
         fields.push(("filter", any_of(&json!({ "op": "and", "items": items }))));
@@ -310,8 +329,51 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
     // a chart's map stands from the start, as the web client makes it with the view, so that two members' first
     // settings land in one map
-    let chart = (view.kind == "chart").then(|| ("chart", chart_of(view.chart.as_ref(), database)));
-    Entry { id: view.id.clone(), fields, under, maps: chart.into_iter().collect() }
+    let chart = (view.kind == "chart").then(|| {
+        Entry {
+            id: "chart".to_string(),
+            fields: chart_of(view.chart.as_ref(), database),
+            under: Vec::new(),
+            maps: Vec::new(),
+        }
+    });
+    let form = view.form.as_ref().map(|form| form_of(form, &view.id, database, reading)).transpose()?;
+    let maps = chart.into_iter().chain(form.flatten()).collect();
+    Ok(Entry { id: view.id.clone(), fields, under, maps })
+}
+
+/// A form's words and questions as its view's `form` stores them (D-067): the words in English, each question under
+/// the property it asks with its order key, a question of a property Titus does not write left out; none when the form
+/// carries nothing.
+fn form_of(form: &FormIn, view: &str, database: &DatabaseIn, reading: &Reading<'_>) -> erris::Result<Option<Entry>> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    for (key, text) in [("title", &form.title), ("desc", &form.desc)] {
+        if !text.is_empty() {
+            fields.push((key, Any::from(translate(reading.english, view, text))));
+        }
+    }
+    let mut qs: Vec<Entry> = Vec::new();
+    let mut keys = Keys::default();
+    for question in form.fields.iter().flatten() {
+        let property = database.props.iter().find(|property| property.id == question.prop);
+        let known = property.is_some_and(|property| property.kind == TITLE || property_type(&property.kind).is_some());
+        if !known {
+            continue;
+        }
+        let mut fields = vec![("pos", Any::from(keys.next()?))];
+        for (key, text) in [("label", &question.label), ("desc", &question.desc)] {
+            if !text.is_empty() {
+                fields.push((key, Any::from(translate(reading.english, view, text))));
+            }
+        }
+        fields.extend(question.required.then(|| ("required", Any::from(true))));
+        qs.push(Entry { id: question.prop.clone(), fields, under: Vec::new(), maps: Vec::new() });
+    }
+    if fields.is_empty() && qs.is_empty() {
+        return Ok(None);
+    }
+    let under = if qs.is_empty() { Vec::new() } else { vec![("qs", qs)] };
+    Ok(Some(Entry { id: "form".to_string(), fields, under, maps: Vec::new() }))
 }
 
 /// A chart's settings as the web client reads them (D-066), each written only when it is not the default: a word of the
@@ -516,12 +578,7 @@ pub fn write_entries(txn: &mut TransactionMut<'_>, map: &MapRef, entries: &[Entr
             let inner = held.insert(txn, *key, MapPrelim::default());
             write_entries(txn, &inner, under);
         }
-        for (key, fields) in &entry.maps {
-            let inner = held.insert(txn, *key, MapPrelim::default());
-            for (name, value) in fields {
-                inner.insert(txn, *name, value.clone());
-            }
-        }
+        write_entries(txn, &held, &entry.maps);
     }
 }
 

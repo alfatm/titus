@@ -12,6 +12,7 @@ import {
 	ChartGantt,
 	CircleChevronDown,
 	CircleDotDashed,
+	ClipboardList,
 	Clock,
 	FingerprintPattern,
 	ClockArrowUp,
@@ -19,6 +20,7 @@ import {
 	LayoutGrid,
 	Link,
 	List,
+	Newspaper,
 	Paperclip,
 	Phone,
 	Search,
@@ -113,7 +115,9 @@ const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	calendar: m.db_kind_calendar,
 	gallery: m.db_kind_gallery,
 	timeline: m.db_kind_timeline,
-	chart: m.db_kind_chart
+	chart: m.db_kind_chart,
+	form: m.db_kind_form,
+	feed: m.db_kind_feed
 };
 
 /** offidia's icons of the views (`VIEW_TYPES`). */
@@ -124,7 +128,9 @@ const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = {
 	calendar: CalendarDays,
 	gallery: LayoutGrid,
 	timeline: ChartGantt,
-	chart: ChartColumn
+	chart: ChartColumn,
+	form: ClipboardList,
+	feed: Newspaper
 };
 
 /** The name of a kind of view: what a view with no name of its own shows. */
