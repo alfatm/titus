@@ -16,6 +16,7 @@ import * as Y from 'yjs';
 
 import { byPos } from '#lib/editor/model/order';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
+import { readButton } from './buttons';
 import { calcsFor } from './calc';
 import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
@@ -126,6 +127,8 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			if (role !== undefined) property.role = role;
 			if (role === 'blocked_by') readDepSettings(map, property);
 		}
+		// a button's label, colour and steps (D-071)
+		if (t === 'button') property.button = readButton(map);
 		out.push(property);
 		if (out.length >= PROPERTIES_MAX) break;
 	}

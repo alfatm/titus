@@ -617,6 +617,7 @@
 		{database}
 		view={null}
 		{words}
+		{members}
 		sample={row}
 		field={propMenu.field}
 		{edit}
@@ -633,7 +634,7 @@
 		{relations}
 		anchor={newProp}
 		onmade={(id, type) => {
-			if (type === 'formula' || type === 'rollup') openPropMenu(id);
+			if (type === 'formula' || type === 'rollup' || type === 'button') openPropMenu(id);
 			else made = id;
 		}}
 		onclose={() => (newProp = null)}

@@ -12,7 +12,8 @@ database's templates, and a rollup shows what a row's related rows come to. The 
 owner's word of 2026-12-26: a database shows as a timeline (D-063) and as a chart of its rows' figures (D-066), rows
 stand as a tree of sub-items (D-064) and wait for one another (D-065), and automations set a row's properties when it is
 added or changed (D-069). A form asks a database's questions and makes a row of each set of answers (D-067); a feed
-shows the rows as posts, each with its page's text (D-068), and a database lays out its rows' pages (D-070).
+shows the rows as posts, each with its page's text (D-068), and a database lays out its rows' pages (D-070). A
+button runs a routine over a row at one press (D-071).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -86,7 +87,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 
 | | First | Second | Third |
 |---|---|---|---|
-| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
+| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071) |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form (built, D-067), feed (built, D-068) |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
@@ -205,6 +206,11 @@ Where the database's page differs from offidia, as a member meets it:
 | *Layout* | a dialog, the properties dragged by their grip or moved by ↑ and ↓ across the pinned, the first group and the sections; one Ctrl+Z a change; a section deleted with *Undo*; offidia moves them by a select of the section and buttons up and down, and deletes a section at once | a move from the keyboard is one key, and a section's deletion is taken back like a property's |
 | Folded sections, and the side folded away | each member's own, kept in this browser per database; offidia keeps folded sections for the session alone | a member opening a section should not open it under the team, nor lose it on the next visit |
 | *Hide* in a property's menu on a row's page | hides it on every row's page; offidia's menu there offers no such entry | hiding a property is wanted where it is seen |
+| A button with a step at fault, or a database it needs not read | the press does nothing at all and says which step and why; offidia skips the steps that find nothing and runs the rest | a press half done leaves rows no one meant (D-071) |
+| A press over many rows | past 50 it asks with the number, past 500 it is refused; offidia runs it whatever the count | one press must not rewrite a database unawares |
+| Rows a press added | said with *Undo*, which sends them to the trash; offidia says how many | a row is a page made on the server, which no Ctrl+Z takes back |
+| A press that changes values, and who may press | anyone who may edit the rows, a locked database too; offidia only in its edit mode, a locked page refused | the lock holds the properties, not the rows (D-039) |
+| A button's press on a card or a row | presses, never opens the row; Enter and Space on its cell in a table press it | a press that also opened the row would hide what it did |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -919,6 +925,47 @@ arranging at once cannot lose each other's: a property's place on the property i
 - A layout kept as one value, as offidia keeps it: two members arranging at once would lose one's.
 - A layout a row: each row arranged apart is what a page's own blocks are for, and a database's rows are read alike.
 
+## D-071. A button is pressed in the browser of the member who presses it, read whole before anything is written (2026-12-26)
+
+**Problem:** a team wants one press to do a routine: close a task and stamp the day, log a call in another database
+linked back to the contact, ask *Sure?* before archiving a project's rows, open a form's link. offidia's button property
+runs its steps in its one browser over its one document. In Titus rows are documents of their own, other databases are
+read only when something names them, and the server reads no row's values to act on them (D-052, D-069).
+
+**Decision:** a button is a property that holds no value. Its steps are kept on the property and run by the browser of
+the member who presses it, which reads everything the steps need first and refuses the press whole when it cannot.
+
+| What | The contract |
+|---|---|
+| Stored | on the property in the database's document: a label (blank: the property's name), a colour, and a map of steps, ordered and deleted as views are, each step's sets a map by property, so two members editing two sets keep both. At most 20 steps, 20 sets each |
+| Steps | *Edit properties*, *Add a row* (here or in another database), *Open a page or link* (the pressed row, a row made, a page, an `http(s)` or `mailto` address with `{{Property}}` filled in, in a new tab), *Ask first* (a question, its two answers), *Set the icon* |
+| Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter |
+| What a step sets | what an automation sets (D-069), and: a list added to, taken from or turned over; a number moved by +n or −n; a checkbox flipped; *Now*; the pressed row or a made row in a relation; a copy of another property of the same kind; a formula's result over the pressed row; a text with `{{Property}}` filled in, stored by id; the title too. Never files, a worked-out property or an other side |
+| A press | refused whole, with the step and why in words, when a step is at fault or a database it needs cannot be read; past 50 rows changed it asks with the number, past 500 it is refused |
+| Writes | the values between two questions are one step of Ctrl+Z; at most six calls at once, a refusal said once with *Try again*; rows added said with *Undo*, which trashes them; *Ask first* refused leaves the rest undone; automations and dependencies follow in the pressed row's database only |
+| While it runs | the button is off and says so |
+| Never | sorted, filtered, grouped, calculated, exported to CSV, pasted into, read by a formula or a rollup; its type is not changed, nor another changed to it |
+| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps |
+| A locked database | pressed as ever; its steps not changed |
+| A copy of the database | its steps name the copy's own properties, options and this database |
+
+**Why:**
+- The presser's browser already holds the row, the database and what it relates to; reading the other databases the
+  steps name before writing anything makes a press all or nothing, as a member expects of one press.
+- Faults are kept and said rather than steps skipped: a property deleted and brought back by *Undo* brings its button
+  back whole (D-052), and a button that quietly does half its work is worse than one that says it does nothing.
+- One Ctrl+Z per part between questions: each question is a point the member may stop at, so what came before it stands
+  on its own.
+- The cost: a press acts only where a browser of this version presses. An icon set is not taken back by Ctrl+Z (a row's
+  icon is its page's header, written by its own call). Rows of another database read by a filter are seen without
+  their formulas' results.
+
+**Rejected:**
+- Steps run by the server: every row a press touches read again on the server, a second writer of rows beside their
+  member, and an undo that cannot take its writes back.
+- A press half done (offidia's: skip what finds nothing, run the rest): the member cannot tell from the outcome which
+  steps acted.
+
 ## D-073. A version of a row reads its values with the database as it stands; a database shown in a page exports its view (2026-12-27)
 
 **Problem:** a change of a row's cells is a version of its page (D-052), but the history panel drew only the page's
@@ -948,7 +995,7 @@ A database shown in a page, in an export:
 | At most | 1,000 rows, then a line *N more rows* leading to the database |
 | Kinds of view | each as a table; a form: the link alone; a place with no view standing: its table of every property, as the block shows it |
 | Where | Markdown, HTML, the archive, the PDF; a database the export holds already is read once |
-| Read | with the member's rights, four reads at a time as the export's other reads; one that cannot be read is named among what the export could not read, and nothing downloads (D-037) |
+| Read | with the member's rights, four reads at a time as the export's other reads; one that cannot be read is named among what the export could not read, and nothing downloads (D-037); one deleted for good leaves its link alone |
 | Worked-out values | as the database's own table in an export writes them |
 | Its CSV | beside it only when the database itself is in the export, as before |
 | Read back by the import | the link as a link to the page, the table as a plain table: never a second database |
@@ -968,8 +1015,7 @@ A database shown in a page, in an export:
   own export, when it is in the archive, still holds every row and its CSV.
 - A database that cannot be read fails the export as a page would (D-037): a link where a table stood looks complete.
 - The cost: each database shown in a page and not in the export is two reads more (its document, its rows); a view's
-  sub-items mode and a member's own filter are not applied; a page showing a database it may no longer read cannot
-  be exported until the block goes.
+  sub-items mode and a member's own filter are not applied.
 
 **Rejected:**
 - The database as it was then, read from its own version of that moment: two histories to line up for each step
@@ -979,4 +1025,3 @@ A database shown in a page, in an export:
 - Every row of the database under the block: a view's filter is what the page's author chose to show.
 - The link left where the database cannot be read, with a note in the dialog: the file would pass for whole once
   saved.
-

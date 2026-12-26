@@ -627,7 +627,9 @@ export async function runExport(
 			else schemaOf.set(ask.id, (await run.readPage(ask.id, signal)).database ?? NO_DATABASE);
 		} catch (error) {
 			if (!signal.aborted) console.warn('could not read a database to export', ask.id, error);
-			unread.add(ask.id);
+			// a database deleted for good and only shown in a page leaves its link, which leads nowhere in the page too
+			const gone = error instanceof RpcError && error.is('not_found') && !tables.includes(ask.id) && !apart.includes(ask.id);
+			if (!gone) unread.add(ask.id);
 		}
 		done += 1;
 		opts.progress(done, total, 'read');

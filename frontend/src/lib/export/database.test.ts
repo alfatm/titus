@@ -23,6 +23,14 @@ describe('a database written out', () => {
 		expect(exportFields(DATABASE).map((field) => field.id)).toEqual(['title', 'st', 'tags', 'amount', 'site', 'mail', 'by', 'note']);
 	});
 
+	it('leaves a button out, which holds nothing', () => {
+		// Catches: a button's column written, empty in every row (D-071).
+		const properties = DATABASE.properties.map((p) => (p.id === 'note' ? { ...p, type: 'button' as const } : p));
+		expect(exportFields({ ...DATABASE, properties }).map((field) => field.id)).not.toContain('note');
+		const table = shownTable({ ...DATABASE, properties }, ROWS, undefined, WORDS);
+		expect(table?.fields.map((field) => field.id)).not.toContain('note');
+	});
+
 	it('as a Markdown table: every row in its order, a cell as the app shows it, a link a link', () => {
 		// Catches: the view's filter or sort applied (the first row left out, the rows reversed); a deleted option
 		// shown, or the value a number cannot read shown as text; a title not linking to its row; a `|` or a line

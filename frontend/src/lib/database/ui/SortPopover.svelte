@@ -26,7 +26,8 @@
 	} = $props();
 
 	const fields = $derived(fieldMap(database));
-	const fieldList = $derived([...fields.values()]);
+	// a button holds nothing to compare (D-071)
+	const fieldList = $derived([...fields.values()].filter((f) => f.type !== 'button'));
 	const canAdd = $derived(sorts.length < SORTS_MAX && fieldList.some((f) => !sorts.some((s) => s.prop === f.id)));
 	let box = $state<HTMLDivElement | undefined>(undefined);
 

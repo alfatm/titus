@@ -75,7 +75,8 @@ export function relatedFields(database: Database, words: Words): {
 	const formulas = formulasOf(database);
 	// a formula's type and fault are known from its text alone, with no row
 	const columns = withFormulas([], fieldsOf(database), formulas, words).columns;
-	const relational = new Set(database.properties.flatMap((p) => (p.type === 'relation' || p.type === 'rollup' ? [p.id] : [])));
+	// a button holds nothing to roll up (D-071): left out as what cannot be read is
+	const relational = new Set(database.properties.flatMap((p) => (p.type === 'relation' || p.type === 'rollup' || p.type === 'button' ? [p.id] : [])));
 	const leans = new Map<string, string[]>();
 	for (const formula of formulas) {
 		const read = parse(formula.expr);

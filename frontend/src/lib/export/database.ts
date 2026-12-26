@@ -14,7 +14,7 @@ import { groupRows } from '#lib/database/group';
 import { viewsOf } from '#lib/database/read';
 import { applySorts } from '#lib/database/sort';
 import { fieldName } from '#lib/database/ui/labels';
-import { TITLE, fieldOf } from '#lib/database/types';
+import { TITLE, fieldOf, holdsNothing } from '#lib/database/types';
 import type { Database, Field, Row, View, Words } from '#lib/database/types';
 import { shown, valueFor } from '#lib/database/values';
 import type { ExportLinks } from '#lib/editor/model/export-links';
@@ -26,12 +26,18 @@ import { iconText } from '#lib/ui/page-icon';
 /** A database with no document to read: the title alone. */
 export const NO_DATABASE: Database = { titleName: '', properties: [], views: [] };
 
+/** The property `id` as an export's column: none for one that is gone, or a button, which holds nothing (D-071). */
+function writtenField(database: Database, id: string): Field[] {
+	const field = fieldOf(database, id);
+	return field === undefined || holdsNothing(field) ? [] : [field];
+}
+
 /** The columns of a database's export: the title first, then every property in the columns' order of its own first view
  * (never a view of a block's, D-056), the ones it hides after the ones it shows. */
 export function exportFields(database: Database): Field[] {
 	const columns = (viewsOf(database).views[0]?.columns ?? []).filter((column) => column.prop !== TITLE);
 	const ordered = [...columns.filter((column) => !column.hidden), ...columns.filter((column) => column.hidden)];
-	const fields = ordered.map((column) => fieldOf(database, column.prop)).filter((field) => field !== undefined);
+	const fields = ordered.flatMap((column) => writtenField(database, column.prop));
 	const title: Field = { id: TITLE, name: database.titleName, type: 'title', options: [] };
 	return [title, ...fields];
 }
@@ -147,7 +153,7 @@ export interface ShownTable {
 export function shownTable(database: Database, rows: readonly Row[], set: string | undefined, words: Words): ShownTable | null {
 	const view = viewsOf(database, set).views[0];
 	if (view === undefined || view.kind === 'form') return null;
-	const fields = view.columns.filter((column) => !column.hidden).flatMap((column) => fieldOf(database, column.prop) ?? []);
+	const fields = view.columns.filter((column) => !column.hidden).flatMap((column) => writtenField(database, column.prop));
 	const passed = applyFilter(rows, view.filter, database, words);
 	const sorted = applySorts(passed, view.sorts, database, words);
 	// as the view groups them: a calendar and a chart lay rows by their own settings, and group nothing here

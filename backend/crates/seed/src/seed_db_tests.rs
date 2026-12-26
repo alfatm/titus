@@ -109,7 +109,7 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     let left: Vec<(&str, usize)> = outcome.left.iter().map(|(what, held)| (what.as_str(), *held)).collect();
     be::eq!(
         left.as_slice(),
-        [("automation", 2), ("button property", 1), ("dependencies", 1), ("sub-items", 1)],
+        [("automation", 2), ("dependencies", 1), ("sub-items", 1)],
         "and what the databases hold that Titus has none for"
     )?;
     be::eq!(outcome.subpages, 0, "every sub-page block named a page that was written")?;
@@ -210,11 +210,12 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
 /// through the copy PostgreSQL holds — its options, its date and end, the related row a person of the other
 /// database, its file an upload that stands — the row template beside the rows and not among them, and the page of
 /// offidia's that shows the database with views of its own: its block naming the database and its place, the views
-/// in the database's document.
+/// in the database's document; its button with its step, the status it sets in Titus's words.
 ///
 /// Mutations this catches: the template created as a row — ten rows, or a number skipped; the values' copy not passed
 /// with the append — a row answers without values; the mirrored side's values written too; a file's asset left as
-/// offidia's; the placed views left without their `set`, or out of the database's document.
+/// offidia's; the placed views left without their `set`, or out of the database's document; the button left out, or
+/// its step's set written in offidia's words.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
@@ -255,6 +256,7 @@ async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
 
     let doc = doc_of(&be::ok!(journal.load(tasks.id).await, "the database's journal answers")?)?;
     let views = doc.get_or_insert_map("views");
+    let props = doc.get_or_insert_map("props");
     let txn = doc.transact();
     let set_of = |view: &str| {
         match views.get(&txn, view) {
@@ -264,6 +266,24 @@ async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
     };
     be::eq!(set_of("v-dm-lk-board").as_deref(), Some("b-dm-p13"), "a view kept by a page's block belongs to it")?;
     be::eq!(set_of("v-dm-board"), None, "and the database's own to no place")?;
+    let map = |out: Option<Out>| {
+        match out {
+            Some(Out::YMap(map)) => Some(map),
+            _other => None,
+        }
+    };
+    let button = be::some!(map(props.get(&txn, "c-dm-btn")), "the button stands")?;
+    be::eq!(button.get(&txn, "type").map(|kind| kind.to_string(&txn)).as_deref(), Some("button"), "as a button")?;
+    let step = map(map(button.get(&txn, "steps")).and_then(|steps| steps.get(&txn, "s1")));
+    let step = be::some!(step, "with its step")?;
+    be::eq!(step.get(&txn, "kind").map(|kind| kind.to_string(&txn)).as_deref(), Some("edit"), "an edit")?;
+    let set = match map(step.get(&txn, "sets")).and_then(|sets| sets.get(&txn, "c-dm-st")) {
+        Some(Out::Any(set)) => Some(set),
+        _other => None,
+    };
+    let set = be::some!(set, "setting the status, as one plain value")?;
+    let wanted = crate::database::any_of(&serde_json::json!({ "value": { "options": ["o-dm-done"] } }));
+    be::eq!(set, wanted, "to done, in Titus's words")?;
     let project = standing(&tree, "Demo: Website redesign")?;
     let doc = doc_of(&be::ok!(journal.load(project.id).await, "the page's journal answers")?)?;
     let blocks = doc.get_or_insert_map("blocks");

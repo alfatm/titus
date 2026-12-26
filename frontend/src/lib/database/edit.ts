@@ -22,6 +22,7 @@ import type { Keyed } from '#lib/editor/model/order';
 import { LOCAL } from '#lib/editor/model/page';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { AUTOMATIONS, AUTOMATIONS_MAX, SETS_MAX, storedSet } from './automations';
+import { ButtonEdit, STEPS, copySteps } from './buttons';
 import type { SetTo, Trigger } from './automations';
 import { calcsFor } from './calc';
 import { chartValueFits } from './chart';
@@ -129,6 +130,11 @@ export class DatabaseEdit {
 		this.views = doc.getMap('views');
 	}
 
+	/** The changes of this database's buttons' labels, colours and steps (D-071). */
+	buttons(): ButtonEdit {
+		return new ButtonEdit(this.doc);
+	}
+
 	/** Run `fn` as one local transaction; its answer is the method's. */
 	private write<T>(fn: () => T): T {
 		let out: T | undefined;
@@ -196,6 +202,8 @@ export class DatabaseEdit {
 		return this.write(() => {
 			const { id, prop } = this.insertProperty(entries, input.after, input.type, input.name);
 			if (input.type === 'status' && input.statusNames !== undefined) this.writeOptions(prop, input.statusNames);
+			// a button's map of steps stands from the start, so two members' first steps land in one map (D-071)
+			if (input.type === 'button') prop.set(STEPS, new Y.Map<unknown>());
 			return id;
 		});
 	}
@@ -260,11 +268,13 @@ export class DatabaseEdit {
 	/** Change property `id`'s type. No row is written (D-052): values the new type cannot read show empty and are
 	 * kept, and so are its options and format, so changing back brings all back. A status with no option left gets
 	 * three named by `statusNames`. Refused to or from a relation: one needs the database it points at, and is made by
-	 * `addRelation`. */
+	 * `addRelation`; and to or from a button, whose steps no other type reads (D-071). */
 	setType(id: string, type: PropertyType, statusNames?: StatusNames): boolean {
 		const prop = this.property(id);
 		if (prop === undefined || prop.get('type') === type) return false;
 		if (type === 'relation' || prop.get('type') === 'relation') return false;
+		// a button's steps mean nothing to another type, and a value nothing to a button (D-071)
+		if (type === 'button' || prop.get('type') === 'button') return false;
 		return this.write(() => {
 			prop.set('type', type);
 			if (type === 'status' && statusNames !== undefined && liveEntries(prop.get('options')).length === 0) this.writeOptions(prop, statusNames);
@@ -348,10 +358,12 @@ export class DatabaseEdit {
 		if (source === undefined || entries === null) return null;
 		return this.write(() => {
 			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
-			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr', 'relation', 'of', 'calc', PLACE_KEY, HIDE_KEY]) {
+			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr', 'relation', 'of', 'calc', 'label', 'color', PLACE_KEY, HIDE_KEY]) {
 				const v = source.get(key);
 				if (v !== undefined) copy.set(key, v);
 			}
+			// a button's steps, copied whole (D-071)
+			if (source.get('type') === 'button') copy.set(STEPS, copySteps(source.get(STEPS)));
 			this.keyAfterSource(id, added);
 			const live = liveEntries(source.get('options'));
 			if (live.length === 0) return added;

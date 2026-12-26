@@ -30,9 +30,10 @@ export function rowFields(database: Database, view: View, leave?: string): Field
 	return out;
 }
 
-/** Whether `row` holds something in `field`, as a card or a line shows it. */
+/** Whether `row` holds something in `field`, as a card or a line shows it; a button, holding nothing, always shows
+ * (D-071). */
 export function holds(field: Field, row: Row): boolean {
-	return rowValue(field, row) !== undefined || momentOf(field, row) !== undefined;
+	return field.type === 'button' || rowValue(field, row) !== undefined || momentOf(field, row) !== undefined;
 }
 
 /** A cell of a row not stored: its property, the property's name and the fault in words. */

@@ -870,5 +870,17 @@ describe('a database shown in a page (D-073)', () => {
 		warn.mockRestore();
 		expect(run.downloads).toEqual([]);
 	});
+
+	it('one deleted for good leaves its link, and the page still downloads', async () => {
+		// Catches: a page no longer exportable once a database it shows is deleted for good.
+		const gone = new RpcError(404, [{ code: 'not_found' }]);
+		const run = deps(tree, pages, assets({}).fetch, { ...db, rows: { D: gone } });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('P', false, false), run)).toEqual({ kind: 'done', name: 'Plan.md' });
+		warn.mockRestore();
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain(`[Tasks](${ORIGIN}/p/D)`);
+		expect(text).not.toContain('| Title |');
+	});
 });
 

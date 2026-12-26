@@ -32,7 +32,20 @@ fn workspace() -> erris::Result<Demo> {
             { "id": "who", "name": "who", "type": "relation", "db": "people", "pair": "does" },
             { "id": "up", "name": "up", "type": "relation", "db": "tasks", "pair": "down" },
             { "id": "down", "name": "down", "type": "relation", "db": "tasks", "pair": "up" },
-            { "id": "btn", "name": "btn", "type": "button" },
+            { "id": "btn", "name": "btn", "type": "button", "label": "끝", "color": "blue", "action": { "steps": [
+                { "id": "s1", "type": "edit", "target": "this", "sets": [
+                    { "prop": "st", "value": "o1" }, { "prop": "ok", "value": "toggle" },
+                    { "prop": "cost", "value": "+5" }, { "prop": "when", "src": "now" },
+                    { "prop": "link", "value": "https://x.test/{{작업}}" },
+                    { "prop": "tags", "mode": "add", "value": ["t1"] }] },
+                { "id": "s2", "type": "add", "db": "people", "sets": [{ "prop": "title", "value": "for {{작업}}" }] },
+                { "id": "s3", "type": "confirm", "text": "정말?", "ok": "네", "cancel": "" },
+                { "id": "s4", "type": "open", "target": "made", "from": "s2", "how": "full" },
+                { "id": "s5", "type": "icon", "target": "rel", "rel": "up", "icon": "✅" },
+                { "id": "s6", "type": "edit", "target": "db", "db": "tasks",
+                  "where": [{ "prop": "ok", "op": "checked", "value": "" }], "sets": [] },
+                { "id": "s7", "type": "edit", "target": "this", "sets": [{ "prop": "gone", "value": "x" }] },
+                { "id": "s8", "type": "edit", "target": "this", "sets": [{ "prop": "fx", "value": "1" }] }] } },
             { "id": "no", "name": "no", "type": "unique_id", "prefix": "WEB" }
         ],
         "views": [
@@ -148,8 +161,7 @@ fn wanted(fields: &[(&'static str, Json)]) -> BTreeMap<&'static str, Any> {
 /// two, a rollup's `count` the related rows counted; a type Titus has none for not written.
 ///
 /// Mutations this catches: the title's entry given a type; `won` kept; a formula left naming `Budget`, which a rename
-/// breaks; both sides of a pair written as relations, or the first as the mirror; `count` kept, which reads as *show*;
-/// the button written.
+/// breaks; both sides of a pair written as relations, or the first as the mirror; `count` kept, which reads as *show*.
 #[test]
 fn every_property_is_written_under_titus_names() -> erris::Result<()> {
     let demo = workspace()?;
@@ -176,7 +188,6 @@ fn every_property_is_written_under_titus_names() -> erris::Result<()> {
     ] {
         be::eq!(fields(&tasks.props, id)?, wanted(&want), "the property `{id}`")?;
     }
-    be::sure!(!tasks.props.iter().any(|entry| entry.id == "btn"), "a button is no property of Titus's")?;
     let status = be::some!(tasks.props.iter().find(|entry| entry.id == "st"), "the status stands")?;
     let (key, options) = be::some!(status.under.first(), "with its options")?;
     be::eq!(*key, "options", "under `options`")?;
@@ -235,7 +246,7 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let (key, cols) = be::some!(first.under.first(), "with its columns")?;
     be::eq!(*key, "cols", "under `cols`")?;
     let set: Vec<&str> = cols.iter().map(|col| col.id.as_str()).collect();
-    be::eq!(set.as_slice(), ["title", "cost", "link"], "those with a setting, the button's gone")?;
+    be::eq!(set.as_slice(), ["title", "cost", "link", "btn"], "those with a setting")?;
     be::eq!(fields(cols, "title")?, wanted(&[("width", json!(240))]), "a width")?;
     be::eq!(fields(cols, "cost")?, wanted(&[("calc", json!("sum"))]), "a calculation")?;
     be::eq!(fields(cols, "link")?, wanted(&[("hidden", json!(true))]), "a hidden one")?;
@@ -253,14 +264,14 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let second = be::some!(tasks.views.iter().find(|view| view.id == "v2"), "the timeline stands")?;
     let (_key, cols) = be::some!(second.under.first(), "with its columns")?;
     let side: Vec<&str> = cols.iter().map(|col| col.id.as_str()).collect();
-    be::eq!(side.as_slice(), ["cost"], "the table at the left beside the title, the button's gone")?;
+    be::eq!(side.as_slice(), ["cost", "btn"], "the table at the left beside the title")?;
     be::eq!(fields(cols, "cost")?, wanted(&[("side", json!(true))]), "a column there")?;
     let plain = [("name", json!("")), ("kind", json!("timeline")), ("date", json!("when"))];
     be::eq!(fields(&tasks.views, "v4")?, wanted(&plain), "a month, an end that is its date: none written")?;
 
     let left = database::left_out(page(&demo, "tasks")?, &Book::read(&demo)?);
     let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
-    let counted = [("automation", 1), ("button property", 1), ("sub-items", 1)];
+    let counted = [("automation", 1), ("button step", 3), ("sub-items", 1)];
     be::eq!(left.as_slice(), counted, "what is left out is counted")?;
     Ok(())
 }
@@ -390,5 +401,63 @@ fn a_rows_values_are_written_each_of_its_kind() -> erris::Result<()> {
     ids.remove("p1");
     let unknown = be::err!(values(&ids, "t1", &files).into_std(), "a related page not made is refused")?;
     be::sure!(unknown.to_string().contains("did not make"), "and said: {unknown}")?;
+    Ok(())
+}
+
+/// A button's label and colour, and its steps in Titus's words, each in its order with its sets in a map by property:
+/// an option, a checkbox flipped, a number moved, *Now*, a text naming the pressed row's title by id, a list added to;
+/// a row added in another database, written by its Titus page; a question; the row a step made opened as a page; an
+/// icon set on related rows. A step chosen by offidia's conditions, naming a property gone, or setting a formula is
+/// left out (and counted, as `a_view_is_written_as_the_client_reads_it` shows).
+///
+/// Mutations this catches: no map of steps (the client could add none); a step's sets written as one value (two
+/// members' sets would not merge) or under offidia's words (`value`, `toggle`, `+5`, `src`); `{{작업}}` kept by name,
+/// which a rename breaks; another database written by offidia's id; `confirm` kept; `full` not written as a page; a
+/// step Titus cannot carry written.
+#[test]
+fn a_button_is_written_with_its_steps() -> erris::Result<()> {
+    let demo = workspace()?;
+    let ids = made(&demo);
+    let people = ids.get("people").map(ToString::to_string).unwrap_or_default();
+    let tasks = database(&demo, "tasks", &ids)?;
+    let button = [("name", json!("btn")), ("type", json!("button")), ("label", json!("끝")), ("color", json!("blue"))];
+    be::eq!(fields(&tasks.props, "btn")?, wanted(&button), "the button")?;
+    let entry = be::some!(tasks.props.iter().find(|entry| entry.id == "btn"), "the button stands")?;
+    let (key, steps) = be::some!(entry.under.first(), "with its steps")?;
+    be::eq!(*key, "steps", "under `steps`")?;
+    let order: Vec<&str> = steps.iter().map(|step| step.id.as_str()).collect();
+    be::eq!(order.as_slice(), ["s1", "s2", "s3", "s4", "s5"], "the steps Titus carries, in their order")?;
+    let sets = |id: &str| -> erris::Result<BTreeMap<String, Any>> {
+        let step = be::some!(steps.iter().find(|step| step.id == id), "the step `{id}`")?;
+        let sets = be::some!(step.sets.as_ref(), "with its sets")?;
+        Ok(sets.iter().map(|(prop, to)| (prop.clone(), to.clone())).collect())
+    };
+    let wanted_sets = |sets: &[(&str, Json)]| -> BTreeMap<String, Any> {
+        sets.iter().map(|(prop, to)| ((*prop).to_string(), any_of(to))).collect()
+    };
+    be::eq!(fields(steps, "s1")?, wanted(&[("kind", json!("edit")), ("target", json!("this"))]), "an edit")?;
+    let first = [
+        ("st", json!({ "value": { "options": ["o1"] } })),
+        ("ok", json!({ "flip": true })),
+        ("cost", json!({ "plus": 5.0 })),
+        ("when", json!({ "now": true })),
+        ("link", json!({ "value": { "text": "https://x.test/{{#title}}" } })),
+        ("tags", json!({ "value": { "options": ["t1"] }, "mode": "add" })),
+    ];
+    be::eq!(sets("s1")?, wanted_sets(&first), "its sets")?;
+    be::eq!(fields(steps, "s2")?, wanted(&[("kind", json!("add")), ("db", json!(people))]), "a row added there")?;
+    be::eq!(sets("s2")?, wanted_sets(&[("title", json!({ "value": { "text": "for {{#title}}" } }))]), "its title")?;
+    let ask = [("kind", json!("ask")), ("text", json!("정말?")), ("ok", json!("네"))];
+    be::eq!(fields(steps, "s3")?, wanted(&ask), "a question")?;
+    let open = [("kind", json!("open")), ("target", json!("made")), ("from", json!("s2")), ("how", json!("page"))];
+    be::eq!(fields(steps, "s4")?, wanted(&open), "the row made, opened as a page")?;
+    let icon = [("kind", json!("icon")), ("target", json!("rel")), ("rel", json!("up")), ("icon", json!("✅"))];
+    be::eq!(fields(steps, "s5")?, wanted(&icon), "an icon on related rows")?;
+    let plain: Vec<bool> = steps
+        .iter()
+        .filter(|step| ["s3", "s4", "s5"].contains(&step.id.as_str()))
+        .map(|step| step.sets.is_none())
+        .collect();
+    be::eq!(plain.as_slice(), [true, true, true], "no sets beside a question, an open or an icon")?;
     Ok(())
 }
