@@ -270,3 +270,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseView.svelte `giveUpCell`: *Give up* on a cell of the other side gives up the whole relation cell of each holder behind it, so another row's change typed into the same holder and not stored goes with it.
 - frontend/src/lib/database/related.svelte.ts: a write into a related database refused, and the property that shows it deleted: the refusal is shown nowhere, the page only asks on leaving; undoing the deletion shows it again.
 - frontend/src/lib/database/related.svelte.ts: a related database's rows read by `PageRows` hold a refused creation as unsaved with a toast's *Try again* and no line to give it up, as the database's own page has.
+- frontend/src/lib/editor/model/markdown.ts:295: a database shown in a page is exported (Markdown, HTML, the archive) as a link to the database's page under its title, not as its rows.
+- frontend/src/lib/database/ui/DatabaseBlock.svelte:165: in the history, the trash, a template's preview and print, a database shown in a page is a line with its link, not its title and table: those views have no rooms of their own to read the database through.
+- frontend/src/lib/editor/media/drop.ts (`onDrop`): a file dropped over a database shown in the page lands as a block of the page beside it; no view takes a file.
+- frontend/src/lib/collab/page-databases.svelte.ts: a database left lingers 5 s before its room is closed, longer while it holds unsaved edits; a page with many databases scrolled past keeps each open meanwhile.

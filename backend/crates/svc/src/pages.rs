@@ -612,6 +612,14 @@ const BLOCK_TYPES: [&str; 25] = [
 /// under the page as a sub-page does, so a block naming none would show nothing.
 const DATABASE_BLOCK: &str = "database";
 
+/// The longest place a database block names among its database's views (D-056): a view's own id's shape (`types.ts`).
+const VIEW_SET_MAX: usize = 64;
+
+/// Whether `set` names a database block's place as the editor's `viewSetOf` reads it: 1 to 64 of `A-Za-z0-9_-`.
+fn view_set_named(set: &str) -> bool {
+    (1..=VIEW_SET_MAX).contains(&set.len()) && set.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
 /// The lowest and highest height in px a PDF or an embed is shown at: the editor's `BLOCK_MIN_HEIGHT` and
 /// `BLOCK_MAX_HEIGHT` (`schema.ts`).
 const BLOCK_MIN_HEIGHT: f64 = 120.0;
@@ -695,7 +703,7 @@ pub(crate) fn editor_trim(raw: &str) -> &str {
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
 /// 0 to 8, its colour if it holds one, the view a diagram is shown in, its column and share (D-049), the grid a table
-/// carries, the database a database block opens, the place it stood
+/// carries, the database a database block opens and its place among the database's views, the place it stood
 /// before a move (never one another block names) — naming the block's place in the refusal. The first refusal stops
 /// the walk: nothing is written when one block is one the editor could not show. The fields the block holds ride in
 /// the order of the input type; the author is never one of them.
@@ -733,6 +741,14 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
         if opens_nothing {
             return Err(format!("block {position}: a database block names no database in `page`"));
         }
+        if let Some(set) = block.set.as_deref() {
+            if block.r#type != DATABASE_BLOCK {
+                return Err(format!("block {position}: only a database block names a place among a database's views"));
+            }
+            if !view_set_named(set) {
+                return Err(format!("block {position}: `{set}` names no place, 1 to 64 of A-Z, a-z, 0-9, `_` and `-`"));
+            }
+        }
         if let Some(shown) = block.mview.as_deref().filter(|shown| !DIAGRAM_VIEWS.contains(shown)) {
             return Err(format!("block {position}: the editor shows no diagram as `{shown}`"));
         }
@@ -762,6 +778,7 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             ("name", block.name.as_deref()),
             ("align", block.align.as_deref()),
             ("mview", block.mview.as_deref()),
+            ("set", block.set.as_deref()),
             ("col", block.col.as_deref()),
             ("desc", block.desc.as_deref()),
             ("thumb", block.thumb.as_deref()),

@@ -27,11 +27,11 @@ export function labelOf(text: string): string {
 	return chars.length > LABEL_MAX ? chars.slice(0, LABEL_MAX).join('') + '…' : folded;
 }
 
-/** offidia's `blockLabel`: a page block's page title (`m.editor_ph_title()` while untitled, `pages` the tree's
+/** offidia's `blockLabel`: a page block's page title (a database block's database's) (`m.editor_ph_title()` while untitled, `pages` the tree's
  * answer), else the block's plain text (a code block's or an equation block's own text); whitespace runs folded to one
  * space, trimmed; past 60 characters its first 60 and `…`; empty → `m.block_mention_fallback()`. */
 export function blockLabel(view: BlockView, pages: MentionPage[] | undefined): string {
-	if (view.type === 'page') {
+	if (view.type === 'page' || view.type === 'database') {
 		const page = pages?.find((one) => one.id === view.page);
 		if (page !== undefined) return labelOf(page.title === '' ? m.editor_ph_title() : page.title);
 	}

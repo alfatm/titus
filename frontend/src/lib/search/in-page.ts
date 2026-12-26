@@ -18,7 +18,7 @@ const BEFORE = 24;
 const AFTER = 90;
 
 /** The types whose kept text is out of sight: nothing to search. */
-const NO_TEXT: ReadonlySet<string> = new Set(['divider', 'page', 'toc', 'breadcrumb']);
+const NO_TEXT: ReadonlySet<string> = new Set(['divider', 'page', 'database', 'toc', 'breadcrumb']);
 
 /** The fields a card shows before its caption, in the order a reader meets them: a file and the media a file is
  * read their name, a bookmark its title, description and address, an embed its address. */

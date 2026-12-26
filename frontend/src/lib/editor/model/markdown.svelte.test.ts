@@ -145,6 +145,12 @@ describe('the page as Markdown', () => {
 		expect(blocksToMarkdown(crumb, 'Untitled', () => null, undefined, lone)).toBe('\\# Me');
 	});
 
+	it('a database shown in the page is written as a link to its page, for now', () => {
+		// Catches: a database block written as the empty line a block of no known type gives, so the export loses it.
+		const blocks: BlockView[] = [{ id: 'd', type: 'database', pos: 'a', indent: 0, page: 'db-1' }];
+		expect(blocksToMarkdown(blocks, 'Untitled', (id) => (id === 'db-1' ? 'Tasks' : null))).toBe('[Tasks](/p/db-1)');
+	});
+
 	it("turns inline HTML by offidia's rules", () => {
 		// Catches: text no longer escaped (`2*3` reaches the file raw); the code's text escaped too;
 		// `u` kept as a tag; the hard break without its two spaces; the link written the other way round.

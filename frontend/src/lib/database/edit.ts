@@ -4,8 +4,10 @@
 // the views keep pointing at it, so an undo brings all of it back. Order is a fractional key with a random tail, as
 // blocks have it, so two members placing at one spot at once keep both; keys that are invalid or twins are re-keyed
 // first, the same on every client. A database showing no view of its own writes its table the first time a member
-// changes it, under the id it is read under (`defaultViewId`). A relation is made by `addRelation` alone, since it
-// needs the database it points at; no type is changed to or from it.
+// changes it, under the id it is read under (`defaultViewId`). An edit speaks of one place's views (D-056): the database's
+// own, or those of the block whose `set` it was made with; at most `VIEWS_MAX` a place, `VIEWS_ALL_MAX` in all, and the
+// last view of a place is never deleted. A relation is made by `addRelation` alone, since it needs the database it
+// points at; no type is changed to or from it.
 
 import * as Y from 'yjs';
 
@@ -16,7 +18,7 @@ import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
 import { GROUPED_TYPES } from './group';
-import { defaultViewId, liveEntries, readDatabase } from './read';
+import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
 import { validPageId } from './values';
 import {
 	NAME_MAX,
@@ -25,6 +27,7 @@ import {
 	PROPERTIES_MAX,
 	STATUS_GROUPS,
 	TITLE,
+	VIEWS_ALL_MAX,
 	VIEWS_MAX,
 	WIDTH_MAX,
 	WIDTH_MIN,
@@ -94,9 +97,12 @@ export class DatabaseEdit {
 	private readonly doc: Y.Doc;
 	private readonly props: Y.Map<unknown>;
 	private readonly views: Y.Map<unknown>;
+	/** The place whose views this edit changes: a block's `set`, undefined for the database's own. */
+	private readonly set: string | undefined;
 
-	constructor(doc: Y.Doc) {
+	constructor(doc: Y.Doc, set?: string) {
 		this.doc = doc;
+		this.set = set;
 		this.props = doc.getMap('props');
 		this.views = doc.getMap('views');
 	}
@@ -125,9 +131,10 @@ export class DatabaseEdit {
 		return prop === undefined ? undefined : this.live(prop.get('options'), optionId);
 	}
 
-	/** Place entry `id` of `root` after `after` (null: first); false when it stands there already or `after` is none. */
-	private move(root: unknown, id: string, after: string | null): boolean {
-		const entries = liveEntries(root).filter((e) => !(root === this.props && e.id === TITLE));
+	/** Place entry `id` of `root` after `after` (null: first) among `among` (absent: every live entry of `root`); false when
+	 * it stands there already or `after` is none. */
+	private move(root: unknown, id: string, after: string | null, among?: ReturnType<typeof liveEntries>): boolean {
+		const entries = (among ?? liveEntries(root)).filter((e) => !(root === this.props && e.id === TITLE));
 		const entry = entries.find((e) => e.id === id);
 		if (entry === undefined || after === id) return false;
 		if (standsAfter(entries.map((e) => e.id), id, after)) return false;
@@ -346,36 +353,49 @@ export class DatabaseEdit {
 
 	// ---- views ----
 
-	/** View `viewId`'s entry, written first when it is the table read while no view stands. Call inside `write`. */
+	/** This place's live views, in order. */
+	private placed(): ReturnType<typeof liveEntries> {
+		return placeEntries(this.views, this.set);
+	}
+
+	/** View `viewId`'s entry, one of this place's, written first when it is the table read while the place has no view
+	 * standing. Call inside `write`. */
 	private viewEntry(viewId: string): YEntry | undefined {
-		const own = this.live(this.views, viewId);
-		if (own !== undefined) return own;
-		if (liveEntries(this.views).length > 0 || viewId !== defaultViewId(this.views)) return undefined;
+		const placed = this.placed();
+		const own = placed.find((e) => e.id === viewId);
+		if (own !== undefined) return own.map;
+		if (placed.length > 0 || viewId !== defaultViewId(this.views, this.set)) return undefined;
 		const made = new Y.Map<unknown>();
 		this.views.set(viewId, made);
 		made.set('kind', 'table');
 		made.set('name', '');
 		made.set('pos', drawKeys(null, null, 1)[0]);
+		if (this.set !== undefined) made.set('set', this.set);
 		return made;
 	}
 
-	/** The database as read now, and view `viewId` of it. */
+	/** Whether one more view fits: this place's and the database's limits. */
+	private roomForView(database: Database): boolean {
+		return database.views.length < VIEWS_MAX && liveEntries(this.views).length < VIEWS_ALL_MAX;
+	}
+
+	/** The database as this place shows it now, and view `viewId` of it. */
 	private shown(viewId: string): { database: Database; view: View } | undefined {
-		const database = readDatabase(this.doc);
+		const database = viewsOf(readDatabase(this.doc), this.set);
 		const view = database.views.find((v) => v.id === viewId);
 		return view === undefined ? undefined : { database, view };
 	}
 
-	/** A new view of `kind` named `name` after the view `after` (absent: last). The table shown while no view stands is
-	 * written first, so it stays. Its id; null past `VIEWS_MAX` or when `after` is none. */
+	/** A new view of this place, of `kind` named `name`, after the view `after` (absent: last). The table shown while no
+	 * view stands is written first, so it stays. Its id; null past the limits or when `after` is none. */
 	addView(kind: ViewKind, name: string, after?: string): string | null {
-		const database = readDatabase(this.doc);
-		if (database.views.length >= VIEWS_MAX) return null;
+		const database = viewsOf(readDatabase(this.doc), this.set);
+		if (!this.roomForView(database)) return null;
 		if (after !== undefined && !database.views.some((v) => v.id === after)) return null;
 		return this.write(() => {
 			const first = database.views[0];
-			if (liveEntries(this.views).length === 0) this.viewEntry(first.id);
-			const entries = liveEntries(this.views);
+			if (this.placed().length === 0) this.viewEntry(first.id);
+			const entries = this.placed();
 			const key = keyAfter(entries, after, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
 			const id = newId();
 			const view = new Y.Map<unknown>();
@@ -383,6 +403,7 @@ export class DatabaseEdit {
 			view.set('kind', kind);
 			view.set('name', cut(name));
 			view.set('pos', key);
+			if (this.set !== undefined) view.set('set', this.set);
 			return id;
 		});
 	}
@@ -405,15 +426,15 @@ export class DatabaseEdit {
 		});
 	}
 
-	/** A copy of view `viewId` named `name` right after it, every setting with it. Its id; null when there is none or
-	 * past `VIEWS_MAX`. */
+	/** A copy of view `viewId` named `name` right after it, in its place, every setting with it. Its id; null when there
+	 * is none or past the limits. */
 	duplicateView(viewId: string, name: string): string | null {
 		const shown = this.shown(viewId);
-		if (shown === undefined || shown.database.views.length >= VIEWS_MAX) return null;
+		if (shown === undefined || !this.roomForView(shown.database)) return null;
 		return this.write(() => {
 			const source = this.viewEntry(viewId);
 			if (source === undefined) return null;
-			const entries = liveEntries(this.views);
+			const entries = this.placed();
 			const key = keyAfter(entries, viewId, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
 			const id = newId();
 			const view = new Y.Map<unknown>();
@@ -439,14 +460,16 @@ export class DatabaseEdit {
 	}
 
 	moveView(viewId: string, after: string | null): boolean {
-		return this.move(this.views, viewId, after);
+		return this.move(this.views, viewId, after, this.placed());
 	}
 
-	/** Delete a view: marked. With none left standing, the database shows its table again. */
+	/** Delete a view of this place: marked; the last one standing is kept. Two deleted at once by two members leave the
+	 * place none, and it shows its table again. */
 	deleteView(viewId: string): boolean {
-		const view = this.live(this.views, viewId);
-		if (view === undefined) return false;
-		return this.write(() => put(view, 'deleted', true));
+		const placed = this.placed();
+		const view = placed.find((e) => e.id === viewId);
+		if (view === undefined || placed.length <= 1) return false;
+		return this.write(() => put(view.map, 'deleted', true));
 	}
 
 	// ---- columns ----
