@@ -64,6 +64,7 @@
 	import { flushSync, onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import type { Snippet } from 'svelte';
+	import { keyOwner } from '#lib/shell/row-panel.svelte';
 
 	import Block from './Block.svelte';
 	import Columns from './Columns.svelte';
@@ -947,6 +948,10 @@
 		const openDialog = document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
 		if (openDialog !== null) return;
 		const target = event.target;
+		// Two editors stand in the window while a row is open beside its database: a key is the one view's it was pressed
+		// in, and one pressed on nothing in particular the panel's, never both.
+		const mine = root?.closest('[data-row-panel]') == null ? 'page' : 'panel';
+		if (keyOwner(target) !== mine) return;
 		if (target instanceof Element) {
 			const name = target.tagName;
 			const textInput = target instanceof HTMLInputElement && !NOT_TEXT_INPUTS.has(target.type);

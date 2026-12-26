@@ -1305,5 +1305,13 @@
 	"db_value_empty": "Empty",
 	"db_row_value_refused": "{name} was not saved: a row holds at most {max} values, each within its limits",
 	"db_row_props_reading": "Reading the properties…",
-	"db_row_props_failed": "The properties cannot be shown now"
+	"db_row_props_failed": "The properties cannot be shown now",
+	"row_panel_label": "Row beside its database",
+	"row_panel_width": "Width of the side panel",
+	"row_panel_close": "Close (Esc)",
+	"row_panel_open_page": "Open as page",
+	"row_panel_previous": "Previous row ({key})",
+	"row_panel_next": "Next row ({key})",
+	"row_panel_position": "Row {at} of {count}",
+	"shortcuts_row_panel": "Previous / next row in the side panel"
 }

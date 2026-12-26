@@ -2639,3 +2639,27 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/row-page.browser.test.ts › refused, it says the properties cannot be shown, and the row's text stays writable: the text held up by the database's room, the wait's line missing, or a refused room silent.
 - frontend/src/lib/collab/row-page.browser.test.ts › a page that is no row opens no second socket: the second room joined for any page outside the tree.
 - frontend/src/lib/collab/row-page.browser.test.ts › closes with the page: the database's room left open after the page is gone.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › is the `row` of a page's address, of an id's shape, never the page itself: read `row` on any path, accept any id, or answer the page's own id.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › opened from a closed panel is a new step; from one row to another it replaces the step: always replace, or never.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › a row of a database shown in the panel opens beside that database, the page's view left behind: keep the page's path or its `?v=`.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › with no room for the panel the row opens as its page: drop the width check or compare with the wrong bound.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › closed, the address loses its row in place of the step that opened it: close as a new step, or keep `row`.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › is 560 at first, what was kept after, and the default for anything unreadable: a wrong default, the kept width not read, or a width under 360 taken.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › a storage that refuses is harmless: drop the try around the storage.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › stands between 360 and the room less 200: drop either bound of the clamp.
+- frontend/src/lib/shell/row-panel.browser.test.ts › a press on a row opens it in the panel, the address says so, the row is marked and the focus goes in: open as a page, skip `aria-current`, or leave the focus on the table.
+- frontend/src/lib/shell/row-panel.browser.test.ts › an address naming a row opens the panel with it, and the row's menu opens it as a page: Shell not reading `row`, or *Open as page* missing from the menu.
+- frontend/src/lib/shell/row-panel.browser.test.ts › previous and next walk the rows as the view shows them, its search left out, and the keys do too: walk the stored order, ignore the search, or not bind Ctrl+Shift+K/J.
+- frontend/src/lib/shell/row-panel.browser.test.ts › the window's title, the ⋯ and the search's document stay the database's while a row stands beside it: the panel's view claiming `<title>`, the ⋯ offers, openTitle or openDocument.
+- frontend/src/lib/shell/row-panel.browser.test.ts › Ctrl+Z in the panel takes back the row's text and nothing of the database; on the page's body one step only: the key taken by both editors, or by the wrong one.
+- frontend/src/lib/shell/row-panel.browser.test.ts › Ctrl+Z in the page's title takes back its text and nothing of the row in the panel: the panel's editor taking a key pressed in the page.
+- frontend/src/lib/shell/row-panel.browser.test.ts › Ctrl+Z on a cell of the table takes back the cell and nothing of the row's text in the panel: the panel's editor taking a key pressed in the table.
+- frontend/src/lib/shell/row-panel.browser.test.ts › next with an edit not stored waits for it, then goes, asking nothing: ask at once instead of waiting for `saved()`.
+- frontend/src/lib/shell/row-panel.browser.test.ts › next with a dead socket asks once, after the wait, and a second press meanwhile does nothing: drop the busy flag, the wait, or the answer carried to the navigation's guard.
+- frontend/src/lib/shell/row-panel.browser.test.ts › Back with both views holding something asks one question: drop the one-answer memo per navigation.
+- frontend/src/lib/shell/row-panel.browser.test.ts › Escape in an open value editor closes the editor, not the panel; on the panel's box it closes the panel: close on any Escape, ignoring a taken one.
+- frontend/src/lib/shell/row-panel.browser.test.ts › a card just made on a board opens in the panel with its title focused: open the new card without its title, or as a page.
+- frontend/src/lib/shell/row-panel.browser.test.ts › in a window with no room for it, a row opens as its page: drop the width check in openInPanel.
+- frontend/src/lib/collab/title-select.test.ts › the side panel's request lands where the address names the row beside its database: compare only the path, ignoring `row`.
+- frontend/src/lib/shell/Shell.svelte.test.ts › an address naming a row shows the panel beside the page, and closes it when the row leaves the address: panelShown not kept, or the panel drawn without a row.
+- frontend/src/lib/shell/Shell.svelte.test.ts › an address naming a row met in a window with no room for the panel goes to the row's page, in its place: go as a new step, or keep the panel.
