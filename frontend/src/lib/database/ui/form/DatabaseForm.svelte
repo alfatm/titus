@@ -12,7 +12,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../../edit';
 	import { formOf } from '../../form';
-	import type { Checked } from '../../form';
+	import type { Checked } from '../../form-answers';
 	import type { FormFill } from '../../form-fill.svelte';
 	import type { Database, ReadWords, View } from '../../types';
 	import type { Relations } from '../cell-ask';

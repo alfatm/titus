@@ -281,8 +281,8 @@
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
 	import { FormFill as Filling } from '../form-fill.svelte';
-	import { draftKey } from '../form';
-	import type { Checked } from '../form';
+	import { draftKey } from '../form-answers';
+	import type { Checked } from '../form-answers';
 	import DatabaseForm from './form/DatabaseForm.svelte';
 	import { FeedBodies } from '../feed-bodies.svelte';
 	import DatabaseFeed from './feed/DatabaseFeed.svelte';
