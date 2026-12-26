@@ -257,7 +257,8 @@ fn set_rich(txn: &mut TransactionMut, text: &TextRef, want: &str) -> erris::Resu
 /// target holds is written as its value (set, diffed into a text, or matched recursively), a field the
 /// target lacks is removed if plain, a nested map is marked deleted, and a text is emptied, neither removed
 /// (D-031). A target of `None` reads as an empty map; a value of a kind the editor never writes is left alone.
-/// `within` says where `map` stands, which decides whether a nested map the target lacks may be marked.
+/// `within` says where `map` stands, which decides whether a nested map the target lacks may be marked. It recurses
+/// once a level, which the room bounds: no stored page nests shared types deeper than [`crate::depth::SHARED_MAX`].
 fn match_map<T: ReadTxn>(
     txn: &mut TransactionMut,
     map: &MapRef,
