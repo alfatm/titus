@@ -12,12 +12,13 @@ import type { QueryClient } from '@tanstack/svelte-query';
 import { mount, tick, unmount } from 'svelte';
 import type { Component } from 'svelte';
 import * as Y from 'yjs';
-import { userEvent } from 'vitest/browser';
+import { page as browserPage, userEvent } from 'vitest/browser';
 
 import '../../app.css';
 import { api } from '#lib/api';
 import type { DatabaseRow, Page, PagePlace } from '#lib/api/generated';
 import { goto } from '$app/navigation';
+import { panelShown } from '#lib/shell/row-panel.svelte';
 import { DatabaseEdit } from '#lib/database/edit';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
@@ -483,6 +484,17 @@ describe("a row's page with sub-items", () => {
 		expect(sent.after_id).toBe(SECOND);
 		expect(sent.rows[0].values).toEqual([{ property_id: parent, rows: [v.id] }]);
 		await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe(`/p/${sent.rows[0].id}`);
+
+		// beside its database, the next one opens in the panel in this row's place
+		await browserPage.viewport(1280, 800);
+		Object.assign(panelShown, { database: DB, row: v.id });
+		try {
+			(v.container.querySelector('[data-sub-add-page]') as HTMLElement).click();
+			await expect.poll(() => create.mock.calls.length).toBe(2);
+			await expect.poll(() => String(vi.mocked(goto).mock.calls.at(-1)?.[0])).toContain(`row=${create.mock.calls[1][0].rows[0].id}`);
+		} finally {
+			Object.assign(panelShown, { database: null, row: null });
+		}
 	});
 });
 

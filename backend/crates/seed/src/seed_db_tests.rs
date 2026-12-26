@@ -109,14 +109,7 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     let left: Vec<(&str, usize)> = outcome.left.iter().map(|(what, held)| (what.as_str(), *held)).collect();
     be::eq!(
         left.as_slice(),
-        [
-            ("automation", 2),
-            ("button property", 1),
-            ("dependencies", 1),
-            ("feed view", 1),
-            ("form view", 1),
-            ("sub-items", 1)
-        ],
+        [("automation", 2), ("button property", 1), ("dependencies", 1), ("sub-items", 1)],
         "and what the databases hold that Titus has none for"
     )?;
     be::eq!(outcome.subpages, 0, "every sub-page block named a page that was written")?;

@@ -163,6 +163,25 @@ afterEach(async () => {
 });
 
 describe('automations', () => {
+	it('go back from one to the list, the focus on it, and open again with its name', async () => {
+		// Mutation: the name field read once it is gone, which stops the menu at the first step back.
+		const t = tasks();
+		t.edit.addAutomation('First', t.done, { value: { check: true } });
+		const { calls } = fakeCalls([stored('r1', 'One')]);
+		const v = mountView(t.doc, calls);
+		await expect.poll(() => shownRows(v)).toEqual(['r1']);
+		(v.container.querySelector('[data-automations-open]') as HTMLButtonElement).click();
+		await expect.poll(menu).not.toBeNull();
+		(menu()?.querySelector('[data-auto-new]') as HTMLButtonElement).click();
+		await expect.poll(() => menu()?.querySelector('[data-auto-name]')).not.toBeNull();
+		(menu()?.querySelector('[data-auto-back]') as HTMLButtonElement).click();
+		await expect.poll(() => menu()?.querySelectorAll('[data-automation]').length).toBe(2);
+		await expect.poll(() => document.activeElement?.closest('[data-automation]')).not.toBeNull();
+		const first = [...(menu()?.querySelectorAll<HTMLElement>('[data-automation]') ?? [])].find((el) => el.textContent?.includes('First'));
+		first?.querySelector<HTMLButtonElement>('button')?.click();
+		await expect.poll(() => menu()?.querySelector<HTMLInputElement>('[data-auto-name]')?.value).toBe('First');
+	});
+
 	it('are made from the bar, act on a cell in the same step of Ctrl+Z, and not on that undo', async () => {
 		// Mutation: the bar's button missing or not counting those that act, the editor's choices not written, the
 		// automation's write sent apart from the cell (its own undo step), or an undo setting the automations off again.

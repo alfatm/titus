@@ -1628,6 +1628,12 @@ pub enum ViewKind {
     /// The rows counted or added up by one property, as bars, a line or a ring (D-066); its settings live in the database's document alone.
     #[serde(rename = "chart")]
     Chart,
+    /// Questions asked each time, each set of answers a new row (D-067).
+    #[serde(rename = "form")]
+    Form,
+    /// The rows one after another, each with its page's text, as posts (D-068).
+    #[serde(rename = "feed")]
+    Feed,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits

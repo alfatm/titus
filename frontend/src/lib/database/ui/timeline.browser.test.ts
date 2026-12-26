@@ -9,14 +9,17 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import '../../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import { DatabaseEdit } from '../edit';
 import { groupRows } from '../group';
 import type { Group } from '../group';
 import type { Place, Scale } from '../timeline';
+import { subLines, treeOf } from '../sub-items';
 import type { Database, Property, Row, Value, View } from '../types';
 import DatabaseTimeline from './DatabaseTimeline.svelte';
 import { closeMenu, menuState } from '#lib/ui/menu-state.svelte';
 import { wordsOf } from './labels';
+import type { SubView } from './sub-rows';
 
 /** Today is Friday, 25 December 2026. */
 const words = wordsOf([], new Date(2026, 11, 25, 12), 'en');
@@ -33,6 +36,11 @@ const KIND: Property = {
 const DUE: Property = { id: 'due', name: 'Due', type: 'date', options: [] };
 const CALC: Property = { id: 'calc', name: 'Calc', type: 'date', options: [], computed: true };
 const DB: Database = { titleName: 'Name', properties: [KIND, DUE, CALC], views: [] };
+/** The rows a row waits for. */
+const BLK: Property = { id: 'blk', name: 'Blocked by', type: 'relation', options: [], target: 'self', role: 'blocked_by' };
+/** The row a row stands under (D-064). */
+const PAR: Property = { id: 'par', name: 'Parent item', type: 'relation', options: [], target: 'self', role: 'parent' };
+const DB_DEPS: Database = { ...DB, properties: [...DB.properties, BLK, PAR] };
 
 function timelineView(over: Partial<View> = {}): View {
 	return {
@@ -69,6 +77,9 @@ interface Calls {
 	open: string[];
 	add: Array<{ group: string | null; day: string }>;
 	scale: Scale[];
+	link: Array<[string, string]>;
+	addsub: Array<{ parent: string; day: string }>;
+	unlink: Array<[string, string]>;
 }
 
 const cleanups: Array<() => void> = [];
@@ -84,6 +95,12 @@ interface Options {
 	readonly?: boolean;
 	edit?: DatabaseEdit | null;
 	place?: Place;
+	/** Dependencies drawn over the relation `blk` of `DB_DEPS`, each link and unlink recorded. */
+	deps?: boolean;
+	/** Nested over the relation `par` of `DB_DEPS` (D-064): the rows opened; each *+ New sub-item* recorded. */
+	nest?: { open?: string[] };
+	/** The ids the filter passes; absent: all. */
+	shown?: string[];
 }
 
 const DEFAULT_ROWS = (): Row[] => [row('r', { due: { date: '2026-12-20', end: '2026-12-22' } }), row('t', { due: { date: '2026-12-09T15:00' } }), row('n')];
@@ -99,22 +116,31 @@ function makeTimeline(options: Options = {}) {
 	const view = (): View => state.get('view') as View;
 	const folded = new SvelteSet<string>();
 	const place: Place = options.place ?? {};
-	const calls: Calls = { set: [], open: [], add: [], scale: [] };
+	const calls: Calls = { set: [], open: [], add: [], scale: [], link: [], unlink: [], addsub: [] };
+	const database = options.deps === true || options.nest !== undefined ? DB_DEPS : DB;
+	const shown = (): Row[] => (options.shown === undefined ? rows() : rows().filter((r) => options.shown?.includes(r.id)));
+	const open = new SvelteSet<string>(options.nest?.open ?? []);
+	const sub = (): SubView | null => {
+		if (options.nest === undefined) return null;
+		const tree = treeOf(rows(), PAR.id);
+		const lines = subLines({ shown: shown(), rows: new Map(rows().map((r) => [r.id, r])), tree, open, dim: true, add: options.readonly !== true });
+		return { lines: new Map([[null, lines]]), tree, field: PAR, toggle: (r, on) => void (on ? open.add(r) : open.delete(r)), add: () => null };
+	};
 	const target = document.createElement('div');
 	target.style.cssText = 'width:1000px;padding:20px';
 	document.body.append(target);
 	const props = {
 		get database() {
-			return DB;
+			return database;
 		},
 		get view() {
 			return view();
 		},
 		get rows() {
-			return rows();
+			return shown();
 		},
 		get groups() {
-			return view().group === undefined ? [] : groupRows(rows(), view(), DB, words);
+			return view().group === undefined ? [] : groupRows(shown(), view(), database, words);
 		},
 		get total() {
 			return rows().length;
@@ -154,7 +180,12 @@ function makeTimeline(options: Options = {}) {
 			calls.scale.push(next);
 			state.set('scale', next);
 		},
-		place
+		place,
+		deps: options.deps === true ? { field: BLK, link: (from: string, to: string) => void calls.link.push([from, to]), unlink: (from: string, to: string) => void calls.unlink.push([from, to]) } : null,
+		get sub() {
+			return sub();
+		},
+		onaddsub: (parent: string, _group: Group | null, day: string) => void calls.addsub.push({ parent, day })
 	};
 	let app = mount(DatabaseTimeline, { target, props });
 	const drop = (): void => {
@@ -172,6 +203,7 @@ function makeTimeline(options: Options = {}) {
 		place,
 		folded,
 		state,
+		open,
 		/** Draw it again from nothing, as a view shown anew does, over the same place. */
 		redraw: () => {
 			drop();
@@ -439,5 +471,202 @@ describe('the timeline', () => {
 		expect(app().focusRow('r')).toBe(true);
 		key('ArrowRight', { altKey: true });
 		expect(calls.set).toEqual([]);
+	});
+});
+
+describe('dependencies on the timeline', () => {
+	/** `r` on 20–22 December; `w` waits for it from the 21st (late), `x` from the 24th; `n` has no date. */
+	const linked = (): Row[] => [
+		row('r', { due: { date: '2026-12-20', end: '2026-12-22' } }),
+		row('w', { due: { date: '2026-12-21', end: '2026-12-23' }, blk: { rows: ['r'] } }),
+		row('x', { due: { date: '2026-12-24' }, blk: { rows: ['r'] } }),
+		row('n')
+	];
+	const arrow = (root: HTMLElement, from: string, to: string): SVGGElement | null => root.querySelector(`[data-dep-arrows] [data-dep-from="${from}"][data-dep-to="${to}"]`);
+	/** Where an arrow starts and ends on the screen: its path starts at its first point and ends on a run across. */
+	function ends(root: HTMLElement, from: string, to: string): { x1: number; x2: number } {
+		const svg = (root.querySelector('[data-dep-arrows]') as SVGSVGElement).getBoundingClientRect();
+		const d = (arrow(root, from, to)?.querySelector('.dep-ln') as SVGPathElement).getAttribute('d') ?? '';
+		const nums = (d.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+		return { x1: svg.left + nums[0], x2: svg.left + nums[nums.length - 1] };
+	}
+
+	// Mutation: an arrow drawn from the start of the bar waited for or to the end of the one waiting, a late follower not
+	// marked (or one in time marked), the arrow not saying what it links, or arrows drawn where dependencies are off.
+	it("draws an arrow from a bar's end to the start of what waits for it, red and said when late", () => {
+		const { root } = makeTimeline({ rows: linked(), deps: true });
+		const late = arrow(root, 'r', 'w');
+		expect(late?.hasAttribute('data-late')).toBe(true);
+		expect(arrow(root, 'r', 'x')?.hasAttribute('data-late')).toBe(false);
+		expect(late?.querySelector('title')?.textContent).toBe('R → W\nThis row starts before what it waits for ends\nPress to remove the dependency');
+		const { x1, x2 } = ends(root, 'r', 'x');
+		expect(Math.abs(x1 - bar(root, 'r').getBoundingClientRect().right)).toBeLessThan(1.5);
+		expect(Math.abs(x2 - bar(root, 'x').getBoundingClientRect().left)).toBeLessThan(1.5);
+		const off = makeTimeline({ rows: linked() });
+		expect(off.root.querySelector('[data-dep-arrows]')).toBeNull();
+		expect(off.root.querySelector('[data-dep-dot]')).toBeNull();
+	});
+
+	// Mutation: the arrow left where the bar was while it is dragged, or the follower moved with it before it is let go.
+	it('follows a bar while it is dragged, its followers staying put', () => {
+		const { root } = makeTimeline({ rows: linked(), deps: true });
+		const before = ends(root, 'r', 'x');
+		const xLeft = bar(root, 'x').getBoundingClientRect().left;
+		const [x, y] = middle(bar(root, 'r'));
+		pointer('pointerdown', x, y, bar(root, 'r'));
+		pointer('pointermove', x + 10, y);
+		pointer('pointermove', x + 2 * DAY, y);
+		flushSync();
+		expect(ends(root, 'r', 'x').x1 - before.x1).toBeCloseTo(2 * DAY, 0);
+		expect(bar(root, 'x').getBoundingClientRect().left).toBeCloseTo(xLeft, 0);
+		pointer('pointerup', x + 2 * DAY, y);
+		flushSync();
+	});
+
+	// Mutation: the dot linking the wrong way round, the line under it not marked, a drop on its own line linking it to
+	// itself, or Escape still linking.
+	it("links a row by the dot dragged onto its line, marks that line, and links nothing on Escape", () => {
+		const { root, calls } = makeTimeline({ rows: linked(), deps: true });
+		const dot = root.querySelector('[data-dep-dot="x"]') as HTMLElement;
+		const [x, y] = middle(dot);
+		// the frame is narrower than the timeline: let go over the part of the track it shows
+		const side = (root.querySelector('[data-database-timeline] .side') as HTMLElement).getBoundingClientRect().right;
+		const nx = (side + window.innerWidth) / 2;
+		const ny = middle(track(root, 'n'))[1];
+		pointer('pointerdown', x, y, dot);
+		pointer('pointermove', nx, ny);
+		flushSync();
+		expect(root.querySelector('[data-timeline-row][data-row="n"]')?.classList.contains('dep-on')).toBe(true);
+		expect(root.querySelector('[data-dep-new]')).not.toBeNull();
+		pointer('pointerup', nx, ny);
+		flushSync();
+		expect(calls.link).toEqual([['x', 'n']]);
+		expect(root.querySelector('[data-dep-new]')).toBeNull();
+		expect(root.querySelector('.dep-on')).toBeNull();
+
+		const again = root.querySelector('[data-dep-dot="x"]') as HTMLElement;
+		pointer('pointerdown', x, y, again);
+		pointer('pointermove', x - 5, y);
+		pointer('pointerup', x - 5, y);
+		pointer('pointerdown', x, y, again);
+		pointer('pointermove', nx, ny);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		pointer('pointerup', nx, ny);
+		flushSync();
+		expect(calls.link).toEqual([['x', 'n']]);
+		expect(root.querySelector('[data-dep-new]')).toBeNull();
+	});
+
+	// Mutation: a press on an arrow taking apart another link or none, or one in the trash taking it apart or offering the dot.
+	it('takes a link apart on a press on its arrow, and only reads in the trash', () => {
+		const { root, calls } = makeTimeline({ rows: linked(), deps: true });
+		arrow(root, 'r', 'x')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(calls.unlink).toEqual([['r', 'x']]);
+		const trash = makeTimeline({ rows: linked(), deps: true, readonly: true });
+		expect(arrow(trash.root, 'r', 'w')).not.toBeNull();
+		expect(trash.root.querySelector('[data-dep-dot]')).toBeNull();
+		arrow(trash.root, 'r', 'w')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+		expect(trash.calls.unlink).toEqual([]);
+	});
+});
+
+describe('sub-items on the timeline', () => {
+	const under = (id: string): Record<string, Value> => ({ par: { rows: [id] } });
+	/** `a` with `a1` under it, `a1x` under that; `b` at the top. */
+	const family = (more: Record<string, Record<string, Value>> = {}): Row[] => [
+		row('a', { due: { date: '2026-12-20', end: '2026-12-22' }, ...more.a }),
+		row('a1', { due: { date: '2026-12-23' }, ...under('a'), ...more.a1 }),
+		row('a1x', { due: { date: '2026-12-24' }, ...under('a1') }),
+		row('b', { due: { date: '2026-12-21' }, ...more.b })
+	];
+	const drawnRows = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('[data-timeline-row]')].map((el) => el.dataset.row ?? '');
+	const lineOf = (root: HTMLElement, id: string): HTMLElement => root.querySelector(`[data-timeline-row][data-row="${id}"]`) as HTMLElement;
+	const titleOf = (root: HTMLElement, id: string): HTMLElement => lineOf(root, id).querySelector('[data-prop="title"]') as HTMLElement;
+
+	// Mutation: the rows laid flat, a folded row's sub-items drawn, the toggle opening nothing, a sub-item not indented at
+	// its depth, *+ New sub-item* missing under an open parent, handing a day other than today or the one pressed, or
+	// handing *+ New* instead.
+	it('nests the rows under a toggle, and makes a sub-item on today or on the day pressed', () => {
+		const { root, calls } = makeTimeline({ rows: family(), nest: {} });
+		expect(drawnRows(root)).toEqual(['a', 'b']);
+		expect(lineOf(root, 'a').getAttribute('aria-expanded')).toBe('false');
+		(titleOf(root, 'a').querySelector('[data-sub-toggle]') as HTMLElement).click();
+		flushSync();
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect(lineOf(root, 'a1').getAttribute('aria-level')).toBe('2');
+		expect((titleOf(root, 'a1').querySelector('.ind') as HTMLElement).getBoundingClientRect().width).toBeCloseTo(18, 0);
+		expect(calls.set).toEqual([]);
+		const add = root.querySelector('[data-sub-add="a"]') as HTMLElement;
+		add.click();
+		expect(calls.addsub).toEqual([{ parent: 'a', day: '2026-12-25' }]);
+		const addTrack = add.closest('[role="row"]')?.querySelector('[data-add-track]') as HTMLElement;
+		addTrack.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: todayX(root) - 2 * DAY, clientY: addTrack.getBoundingClientRect().top + 10 }));
+		expect(calls.addsub.at(-1)).toEqual({ parent: 'a', day: '2026-12-23' });
+		expect(calls.add).toEqual([]);
+	});
+
+	// Mutation: Alt+→ or Alt+← on a title not opening or folding its row, Alt+Shift+→ not moving it under the row above,
+	// the focus lost with the move, or Alt+→ on the track no longer moving the bar.
+	it('opens, folds and moves a row by the keys on its title, its bar still moved by those on its track', async () => {
+		const { root, calls, app } = makeTimeline({ rows: family(), nest: {} });
+		expect(app().focusRow('a')).toBe(true);
+		key('ArrowLeft');
+		key('ArrowRight', { altKey: true });
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		key('ArrowLeft', { altKey: true });
+		expect(drawnRows(root)).toEqual(['a', 'b']);
+		expect(calls.set).toEqual([]);
+
+		expect(app().focusRow('b')).toBe(true);
+		key('ArrowLeft');
+		key('ArrowRight', { altKey: true, shiftKey: true });
+		expect(calls.set).toEqual([[{ row: 'b', prop: 'par', value: { rows: ['a'] } }]]);
+		await tick();
+		flushSync();
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect((document.activeElement as HTMLElement | null)?.closest('[data-timeline-row]')?.getAttribute('data-row')).toBe('b');
+		expect((document.activeElement as HTMLElement | null)?.dataset.prop).toBe('title');
+		key('ArrowRight');
+		key('ArrowRight', { altKey: true });
+		expect(calls.set.at(-1)).toEqual([{ row: 'b', prop: 'due', value: { date: '2026-12-22' } }]);
+	});
+
+	// Mutation: a parent the filter hides left out (its sub-item at the top) or drawn as a row of its own, not saying
+	// why, its bar dragged or stretched, its side cell edited.
+	it('draws a parent the filter hides dimmed, its bar never moved by hand', () => {
+		const { root, calls } = makeTimeline({ rows: family(), nest: {}, shown: ['a1', 'b'] });
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect(lineOf(root, 'a').hasAttribute('data-dimmed')).toBe(true);
+		expect(lineOf(root, 'a').title).toBe(m.db_sub_dimmed());
+		expect(lineOf(root, 'a1').hasAttribute('data-dimmed')).toBe(false);
+		expect(bar(root, 'a').querySelector('[data-grip]')).toBeNull();
+		const [x, y] = middle(bar(root, 'a'));
+		pointer('pointerdown', x, y, bar(root, 'a'));
+		pointer('pointermove', x + 10, y);
+		pointer('pointermove', x + 2 * DAY, y);
+		pointer('pointerup', x + 2 * DAY, y);
+		flushSync();
+		expect(calls.set).toEqual([]);
+		expect(root.querySelector('[data-undated]')).toBeNull();
+	});
+
+	// Mutation: an arrow drawn to a row folded away (to nowhere), or none once it is opened.
+	it('draws no arrow to a row folded away', () => {
+		const { root, open } = makeTimeline({ rows: family({ a1: { blk: { rows: ['b'] } } }), nest: {}, deps: true });
+		expect(root.querySelector('[data-dep-from="b"][data-dep-to="a1"]')).toBeNull();
+		open.add('a');
+		flushSync();
+		expect(root.querySelector('[data-dep-from="b"][data-dep-to="a1"]')).not.toBeNull();
+	});
+
+	// Mutation: no toggle without the table at the left, or a press on it dating the row or opening it.
+	it("stands the toggle in the track's corner without the table at the left", () => {
+		const { root, calls } = makeTimeline({ rows: family(), nest: {}, view: timelineView({ noSide: true }) });
+		const toggle = lineOf(root, 'a').querySelector('[data-track] .corner [data-sub-toggle]') as HTMLElement;
+		toggle.click();
+		flushSync();
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect(calls.set).toEqual([]);
+		expect(calls.open).toEqual([]);
 	});
 });

@@ -78,7 +78,7 @@ describe('readDatabase', () => {
 		const cols = new Y.Map<unknown>();
 		const doc = docOf(
 			{ a: entry({ name: 'A', type: 'select', pos: 'a1', deleted: true }), b: entry({ name: 'B', type: 'number', pos: 'a2' }) },
-			{ v: entry({ name: 'V', kind: 'form', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
+			{ v: entry({ name: 'V', kind: 'map', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
 		);
 		doc.transact(() => cols.set('a', entry({ width: 300 })));
 		const [view] = readDatabase(doc).views;

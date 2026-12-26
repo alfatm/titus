@@ -10,8 +10,10 @@
 // points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057); a
 // rollup's settings name properties by id too (D-061). The default row template (D-060) is written beside
 // them, as one step of the same undo. Sub-items (D-064) are a role on a relation of the database to itself: turning them
-// on, off, or adding their progress is one step each. The layout of a row's page (D-070) is kept on each property's
-// entry, in the root map of sections and, for its switches, in the map `page` under an origin of its own: one step each.
+// on, off, or adding their progress is one step each. Dependencies (D-065) are the other role, its settings beside it on
+// the same entry, and whether a timeline draws their arrows on the view: each change one step. The layout of a row's page
+// (D-070) is kept on each property's entry, in the root map of sections and, for its switches, in the map `page` under an
+// origin of its own: one step each.
 
 import * as Y from 'yjs';
 
@@ -25,10 +27,13 @@ import { calcsFor } from './calc';
 import { chartValueFits } from './chart';
 import type { ChartKey, ChartStored } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
+import { FORM_DESC_MAX, askable, formOf, readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
 import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
+import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, depSettings } from './dependencies';
+import type { DepShift } from './dependencies';
 import { HIDE_KEY, PLACE_KEY, ROW_LAYOUT, ROW_POS_KEY, SECTIONS, SECTIONS_MAX, SWITCHES, groupOfProperty, groupsOf, layoutMove, readRowLayout } from './row-layout';
 import type { Hide, Switch } from './row-layout';
 import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf, SUB_MODES } from './sub-items';
@@ -513,8 +518,9 @@ export class DatabaseEdit {
 			const view = new Y.Map<unknown>();
 			this.views.set(id, view);
 			source.forEach((value: unknown, k: string) => {
-				if (k === 'pos' || k === 'name' || k === 'cols' || k === 'chart') return;
-				view.set(k, value);
+				if (k === 'pos' || k === 'name' || k === 'cols') return;
+				// a map of the source cannot stand in two places: a chart's (D-066) and a form's (D-067) are copied whole
+				view.set(k, value instanceof Y.Map ? copyMap(value as YEntry) : value);
 			});
 			view.set('name', cut(name));
 			view.set('pos', key);
@@ -527,11 +533,6 @@ export class DatabaseEdit {
 					copy.set(prop, c);
 					settings.forEach((v: unknown, k: string) => c.set(k, v));
 				});
-			}
-			const chart = source.get('chart');
-			if (chart instanceof Y.Map) {
-				const copy = child(view, 'chart');
-				chart.forEach((v: unknown, k: string) => copy.set(k, v));
 			}
 			return id;
 		});
@@ -857,6 +858,220 @@ export class DatabaseEdit {
 		});
 	}
 
+	// ---- dependencies (D-065) ----
+
+	/** Dependencies on with a new pair, one step: the relation *Blocked by* of this database (page `self`) to itself with
+	 * the role `blocked_by`, its other side *Blocking*, both last and hidden in every view. The relation's id; null when
+	 * they are on already or two more properties do not fit. */
+	turnOnDependencies(self: string, names: { blockedBy: string; blocking: string }): string | null {
+		if (!validPageId(self) || blockedByProperty(readDatabase(this.doc), self) !== undefined) return null;
+		const entries = this.placeable(undefined);
+		if (entries === null || entries.length + 2 > PROPERTIES_MAX) return null;
+		return this.write(() => {
+			const { id: held, prop } = this.insertProperty(entries, undefined, 'relation', names.blockedBy);
+			prop.set('target', self);
+			prop.set('role', 'blocked_by');
+			const now = liveEntries(this.props).filter((e) => e.id !== TITLE);
+			const { id: blocking, prop: side } = this.insertProperty(now, undefined, 'relation', names.blocking);
+			side.set('target', self);
+			side.set('mirror', held);
+			this.hideEverywhere([held, blocking]);
+			return held;
+		});
+	}
+
+	/** Dependencies on over the relation `prop` standing: one of this database (page `self`) to itself that holds its
+	 * value and carries no role. False when it is none or they are on already. */
+	useAsBlockedBy(self: string, prop: string): boolean {
+		const database = readDatabase(this.doc);
+		const entry = this.property(prop);
+		if (entry === undefined || blockedByProperty(database, self) !== undefined || !blockedByCandidates(database, self).some((p) => p.id === prop)) return false;
+		return this.write(() => put(entry, 'role', 'blocked_by'));
+	}
+
+	/** Dependencies off, one step: no relation of this database (page `self`) keeps the role, the properties and the
+	 * links staying; or, `drop`, the relation and its other sides here deleted with it, as deleting a property is, the role
+	 * and its settings kept on it, so an undo brings them back whole. The names of what was deleted; null when they were
+	 * off. */
+	turnOffDependencies(self: string, drop: boolean): string[] | null {
+		const database = readDatabase(this.doc);
+		const held = blockedByProperty(database, self);
+		if (held === undefined) return null;
+		const sides = database.properties.filter((p) => p.type === 'relation' && p.mirror === held.id && p.target === self);
+		return this.write(() => {
+			for (const p of database.properties) {
+				const entry = this.property(p.id);
+				if (entry === undefined || p.role !== 'blocked_by' || (drop && p.id === held.id)) continue;
+				for (const key of ['role', 'shift', 'weekends', 'dates']) entry.delete(key);
+			}
+			if (!drop) return [];
+			for (const p of [held, ...sides]) {
+				const entry = this.property(p.id);
+				if (entry !== undefined) put(entry, 'deleted', true);
+			}
+			return [held.name, ...sides.map((p) => p.name)];
+		});
+	}
+
+	/** The plan's settings, on the relation saying what a row waits for in this database (page `self`), one step: how
+	 * what waits moves, whether weekends are skipped, the date property it moves (null: automatic). Only what is given
+	 * changes; false when dependencies are off, a value is none of its kind, or nothing would change. */
+	setDependencies(self: string, settings: { shift?: DepShift; weekends?: boolean; dates?: string | null }): boolean {
+		const held = blockedByProperty(readDatabase(this.doc), self);
+		const entry = held === undefined ? undefined : this.property(held.id);
+		if (held === undefined || entry === undefined) return false;
+		const { shift, weekends, dates } = settings;
+		if ((shift !== undefined && !DEP_SHIFTS.includes(shift)) || (dates !== undefined && dates !== null && !validId(dates))) return false;
+		const next = depSettings(held);
+		const same = (shift === undefined || shift === next.shift) && (weekends === undefined || weekends === next.weekends) && (dates === undefined || (dates ?? undefined) === next.dates);
+		if (same) return false;
+		return this.write(() => {
+			if (shift !== undefined) put(entry, 'shift', shift === 'overlap' ? undefined : shift);
+			if (weekends !== undefined) put(entry, 'weekends', weekends ? true : undefined);
+			if (dates !== undefined) put(entry, 'dates', dates ?? undefined);
+			return true;
+		});
+	}
+
+	// ---- a form (D-067) and a feed (D-068) ----
+
+	/** The questions of view `viewId`'s form, written first when none is stored: every property it asks by default, in
+	 * order, the title required. Call inside `write`. */
+	private questions(viewId: string): YEntry | undefined {
+		const view = this.viewEntry(viewId);
+		if (view === undefined) return undefined;
+		const form = child(view, 'form');
+		const qs = child(form, 'qs');
+		if (readForm(form)?.questions !== null) return qs;
+		const asked = formOf(undefined, readDatabase(this.doc)).questions;
+		const keys = drawKeys(null, null, asked.length);
+		asked.forEach((q, i) => {
+			const entry = new Y.Map<unknown>();
+			qs.set(q.field.id, entry);
+			entry.set('pos', keys[i]);
+			if (q.required) entry.set('required', true);
+		});
+		return qs;
+	}
+
+	/** The form of view `viewId` as it asks now, read from the properties as stored. */
+	private formShown(viewId: string): ReturnType<typeof formOf> | undefined {
+		const shown = this.shown(viewId);
+		return shown === undefined ? undefined : formOf(shown.view.form, readDatabase(this.doc));
+	}
+
+	/** Set the form's title or description; empty: none (the database's title, no description). */
+	setFormText(viewId: string, key: 'title' | 'desc', text: string): boolean {
+		const form = this.formShown(viewId);
+		const next = text.slice(0, key === 'title' ? NAME_MAX : FORM_DESC_MAX);
+		if (form === undefined || form[key] === next) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(child(view, 'form'), key, next === '' ? undefined : next);
+		});
+	}
+
+	/** Change what the form asks of property `prop`, one it asks: its words and note (empty: none) and whether it is
+	 * required; a key left out stays. */
+	setQuestion(viewId: string, prop: string, input: { label?: string; desc?: string; required?: boolean }): boolean {
+		const asked = this.formShown(viewId)?.questions.find((q) => q.field.id === prop);
+		if (asked === undefined) return false;
+		const label = input.label?.slice(0, NAME_MAX);
+		const desc = input.desc?.slice(0, FORM_DESC_MAX);
+		const changes: Array<[string, unknown]> = [];
+		if (label !== undefined && label !== asked.label) changes.push(['label', label === '' ? undefined : label]);
+		if (desc !== undefined && desc !== asked.desc) changes.push(['desc', desc === '' ? undefined : desc]);
+		if (input.required !== undefined && input.required !== asked.required) changes.push(['required', input.required ? true : undefined]);
+		if (changes.length === 0) return false;
+		return this.write(() => {
+			const entry = this.questions(viewId)?.get(prop);
+			if (!(entry instanceof Y.Map)) return false;
+			for (const [key, value] of changes) put(entry as YEntry, key, value);
+			return true;
+		});
+	}
+
+	/** Ask property `prop` (or the title) last in the form, one it may ask and does not; a question taken off before
+	 * comes back with its words. */
+	addQuestion(viewId: string, prop: string): boolean {
+		const form = this.formShown(viewId);
+		const field = fieldOf(readDatabase(this.doc), prop);
+		if (form === undefined || field === undefined || !askable(field) || form.questions.some((q) => q.field.id === prop)) return false;
+		return this.write(() => this.askLast(viewId, prop));
+	}
+
+	/** Put `prop` last among the questions, taken back if it was taken off. Call inside `write`. */
+	private askLast(viewId: string, prop: string): boolean {
+		const qs = this.questions(viewId);
+		if (qs === undefined) return false;
+		const others = liveEntries(qs).filter((e) => e.id !== prop);
+		const key = keyAfter(others, undefined, (eid, pos) => others.find((e) => e.id === eid)?.map.set('pos', pos));
+		const entry = child(qs, prop);
+		put(entry, 'deleted', undefined);
+		entry.set('pos', key);
+		return true;
+	}
+
+	/** A new property of `type` named `name`, last, asked last by the form, one step. Its id; null when it does not fit. */
+	newQuestion(viewId: string, type: PropertyType, name: string, statusNames?: StatusNames): string | null {
+		const entries = this.placeable(undefined);
+		if (type === 'relation' || entries === null || this.shown(viewId) === undefined) return null;
+		return this.write(() => {
+			const { id, prop } = this.insertProperty(entries, undefined, type, name);
+			if (type === 'status' && statusNames !== undefined) this.writeOptions(prop, statusNames);
+			this.askLast(viewId, id);
+			return id;
+		});
+	}
+
+	/** Stop asking property `prop`: the question is marked, its words kept, and the property stays. */
+	removeQuestion(viewId: string, prop: string): boolean {
+		if (this.formShown(viewId)?.questions.some((q) => q.field.id === prop) !== true) return false;
+		return this.write(() => {
+			const entry = this.questions(viewId)?.get(prop);
+			return entry instanceof Y.Map && put(entry as YEntry, 'deleted', true);
+		});
+	}
+
+	/** Place the question of `prop` after the question of `after` (null: first), among those asked. */
+	moveQuestion(viewId: string, prop: string, after: string | null): boolean {
+		const order = this.formShown(viewId)?.questions.map((q) => q.field.id);
+		if (order === undefined || !order.includes(prop) || after === prop || (after !== null && !order.includes(after))) return false;
+		if (standsAfter(order, prop, after)) return false;
+		return this.write(() => {
+			const qs = this.questions(viewId);
+			if (qs === undefined) return false;
+			// among the questions asked: one stored and not asked (its property gone) keeps its key
+			const asked = new Set(order);
+			const others = liveEntries(qs).filter((e) => e.id !== prop && asked.has(e.id));
+			const key = keyAfter(others, after, (eid, pos) => others.find((e) => e.id === eid)?.map.set('pos', pos));
+			const entry = qs.get(prop);
+			if (key === undefined || !(entry instanceof Y.Map)) return false;
+			entry.set('pos', key);
+			return true;
+		});
+	}
+
+	/** Whether the timeline `viewId` draws the arrows of dependencies; false when it already does so. */
+	setArrows(viewId: string, on: boolean): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.noDeps !== true) === on) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'noDeps', on ? undefined : true);
+		});
+	}
+
+	/** Whether view `viewId`'s feed hides its pages' text (D-068). */
+	setNoBody(viewId: string, noBody: boolean): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.noBody === true) === noBody) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'noBody', noBody ? true : undefined);
+		});
+	}
+
 	// ---- the default row template ----
 
 	/** The template every *New* starts from (D-060), or none; false when it already is so, or `id` is no page's id. Written
@@ -1063,6 +1278,13 @@ export class DatabaseEdit {
 		if (entry === undefined) return false;
 		return this.write(() => put(entry, 'deleted', true));
 	}
+}
+
+/** A copy of `map`, its maps copied whole: what stands in one place of a document cannot stand in a second. */
+function copyMap(map: YEntry): YEntry {
+	const out = new Y.Map<unknown>();
+	map.forEach((value: unknown, key: string) => out.set(key, value instanceof Y.Map ? copyMap(value as YEntry) : value));
+	return out;
 }
 
 /** The undo of a database's properties, views, automations (D-069), default row template and the layout of its rows'
