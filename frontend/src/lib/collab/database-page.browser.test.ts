@@ -14,12 +14,15 @@ import type { Component } from 'svelte';
 import * as Y from 'yjs';
 import { userEvent } from 'vitest/browser';
 
+import { goto } from '$app/navigation';
+
 import '../../app.css';
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import type { DatabaseRow, Page, RowValueInput, RowValuesSetInput } from '#lib/api/generated';
 import { DatabaseEdit } from '#lib/database/edit';
-import { clientFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
+import { PageModel } from '#lib/editor/model/page';
+import { clientFrame, FakeSocket, syncedFrame, editFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
@@ -329,6 +332,56 @@ describe('a cell typed is never lost', () => {
 		expect(leave.cancelled).toBe(1);
 	});
 
+	it('left or locked while it holds what is no number, it stays open, and the question is asked', async () => {
+		// Mutation caught: the editor taken down by the leave guard or by a lock, what was typed gone unsaid; or an open
+		// editor not counted by the guard.
+		const { doc } = databaseDoc('Tasks');
+		const num = new DatabaseEdit(doc).addProperty({ type: 'number', name: 'N' }) as string;
+		const server = serve([wireRow('r1', 'One')]);
+		const v = mountPage(doc, true);
+		const guard = guards[guards.length - 1];
+		await join(v);
+		await expect.poll(() => cellOf(v, 'r1', num)).not.toBeNull();
+		await userEvent.click(cellOf(v, 'r1', num) as HTMLElement);
+		await userEvent.keyboard('12,5 kg');
+		const field = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('[data-cell-input] input');
+		const ask = vi.spyOn(window, 'confirm').mockImplementation(() => false);
+		const leave = navigation('link', '/p/other');
+		guard(leave.nav);
+		expect(ask).toHaveBeenCalledTimes(1);
+		expect(leave.cancelled).toBe(1);
+		expect(field()?.value).toBe('12,5 kg');
+		// another member locks the page: the lock is drawn once the editor closes
+		const before = Y.encodeStateVector(doc);
+		new PageModel(doc).setLocked(true);
+		v.socket().serverSend(editFrame(Y.encodeStateAsUpdate(doc, before)));
+		await tick();
+		expect(field()?.value).toBe('12,5 kg');
+		expect(server.setValues).not.toHaveBeenCalled();
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => field()).toBeNull();
+		await expect.poll(() => v.container.querySelector('[data-edit="title"]')?.getAttribute('contenteditable')).not.toBe('true');
+	});
+
+	it('refused for a session ended, no other row goes either until signed in again', async () => {
+		// Mutation caught: only the refused row held back, the others sent under whatever session the browser holds next.
+		const { doc, notes } = databaseDoc('Tasks');
+		const server = serve([wireRow('r1', 'One'), wireRow('r2', 'Two')]);
+		server.setValues.mockRejectedValueOnce(new RpcError(401, [{ code: 'unauthorized', message: 'signed out' }]));
+		const v = mountPage(doc, true);
+		await join(v);
+		await expect.poll(() => cellOf(v, 'r1', notes)).not.toBeNull();
+		await userEvent.click(cellOf(v, 'r1', notes) as HTMLElement);
+		await userEvent.keyboard('A{Enter}');
+		await expect.poll(() => cellOf(v, 'r1', notes)?.querySelector('[data-fault]') ?? null).not.toBeNull();
+		await userEvent.click(cellOf(v, 'r2', notes) as HTMLElement);
+		await userEvent.keyboard('B{Enter}');
+		await expect.poll(() => cellOf(v, 'r2', notes)?.querySelector('[data-fault]') ?? null).not.toBeNull();
+		expect(server.setValues).toHaveBeenCalledTimes(1);
+		signedInAgain();
+		await expect.poll(() => server.rows.map((r) => r.values.map((x) => x.text))).toEqual([['A'], ['B']]);
+	});
+
 	it('refused for a session ended, it is kept, and goes again once signed in', async () => {
 		// Mutation caught: the page's sign-in hook not resending the rows — the cell waits forever, or is dropped.
 		const { doc, notes } = databaseDoc('Tasks');
@@ -401,6 +454,54 @@ describe('Ctrl+Z, and what this member sees', () => {
 		await userEvent.keyboard('{Control>}z{/Control}');
 		await expect.poll(() => server.setValues.mock.calls.length).toBe(2);
 		expect(server.setValues.mock.calls[1][0]).toEqual({ id: 'r1', values: [{ property_id: notes }] });
+	});
+
+	it("in the view's search box and in a cell's field is the field's, never the title's", async () => {
+		// Mutation caught: the browser's own undo of a field reaching the page's (the title goes back, for everyone).
+		const { doc, notes } = databaseDoc('Tasks');
+		serve([wireRow('r1', 'One')]);
+		const v = mountPage(doc, true);
+		await join(v);
+		await expect.poll(() => cellOf(v, 'r1', notes)).not.toBeNull();
+		const title = (): HTMLElement => v.container.querySelector('[data-edit="title"]') as HTMLElement;
+		await userEvent.click(title());
+		await userEvent.keyboard('{End} more');
+		await expect.poll(() => title().textContent).toBe('Tasks more');
+		const search = v.container.querySelector('.db-search') as HTMLInputElement;
+		search.focus();
+		await userEvent.keyboard('One{Control>}z{/Control}');
+		await tick();
+		expect(title().textContent).toBe('Tasks more');
+		expect(search.value).not.toBe('One');
+		await userEvent.click(cellOf(v, 'r1', notes) as HTMLElement);
+		await userEvent.keyboard('abc{Control>}z{/Control}');
+		await tick();
+		expect(title().textContent).toBe('Tasks more');
+	});
+
+	it("a board's new card opens though another cell is refused, and nothing opens later", async () => {
+		// Mutation caught: the card waiting for everything unsaved in the store, then opened when that cell is given up.
+		const { doc, notes } = databaseDoc('Tasks');
+		const edit = new DatabaseEdit(doc);
+		const kind = edit.addProperty({ type: 'select', name: 'S' }) as string;
+		edit.addView('table', 'T');
+		edit.setGroup(edit.addView('board', 'B') as string, kind);
+		const server = serve([wireRow('r1', 'One')]);
+		server.setValues.mockRejectedValueOnce(new RpcError(400, [{ code: 'value_invalid', message: 'bad' }]));
+		vi.mocked(goto).mockClear();
+		const v = mountPage(doc, true);
+		await join(v);
+		await expect.poll(() => cellOf(v, 'r1', notes)).not.toBeNull();
+		await userEvent.click(cellOf(v, 'r1', notes) as HTMLElement);
+		await userEvent.keyboard('Odd{Enter}');
+		await expect.poll(() => cellOf(v, 'r1', notes)?.querySelector('[data-fault]') ?? null).not.toBeNull();
+		const tab = [...v.container.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.includes('B')) as HTMLElement;
+		await userEvent.click(tab);
+		const add = (): HTMLElement | null => v.container.querySelector<HTMLElement>('button.add[data-item^="n:"]');
+		await expect.poll(add).not.toBeNull();
+		await userEvent.click(add() as HTMLElement);
+		await expect.poll(() => vi.mocked(goto).mock.calls.map((c) => c[0])).toEqual([`/p/${server.rows.at(-1)?.id}`]);
+		expect(server.rows).toHaveLength(2);
 	});
 
 	it('a filter of the member’s own hides rows for them alone; a row they make shows until the focus leaves it', async () => {

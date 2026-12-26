@@ -1195,6 +1195,9 @@
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
 		if (still) return;
+		// A field of its own (the search and the cells of a database's view, a tag being typed) keeps its own undo.
+		const field = event.target instanceof HTMLInputElement || (event.target instanceof HTMLTextAreaElement && event.target !== sinkEl);
+		if (field) return;
 		// The same guard as `onKeydown`: an open modal dialog keeps its page's undo to itself.
 		const openDialog = document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
 		if (openDialog !== null) return;

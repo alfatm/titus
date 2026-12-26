@@ -75,9 +75,9 @@
 
 	/**
 	 * The rows of one database's page, for as long as the page stands: the store, and the creations it was refused. A
-	 * refused creation takes its rows away, and what was typed into them lives only in its `again`: it is said in a
-	 * toast that no timer closes and in a line of the view, with *Try again*, and the page holds it as unsaved until it
-	 * is tried again or given up. Any other refused act is a toast with *Try again*: the row is back as it was.
+	 * refused creation takes its rows away, and what was typed into them lives only in its `again`: a toast says it, and
+	 * a line of the view with *Try again* and *Give up* stands until it is answered, the page holding it as unsaved
+	 * meanwhile. Any other refused act is a toast with *Try again*: the row is back as it was.
 	 */
 	export class PageRows {
 		readonly store: DatabaseRows;
@@ -123,7 +123,7 @@
 			}
 			const id = ++this.#next;
 			this.#refusals = [...this.#refusals, { id, fault, again }];
-			toast(said, { duration: Number.POSITIVE_INFINITY, action: { label: msg.db_cell_retry(), run: () => this.retry(id) } });
+			toast(said);
 		}
 	}
 </script>
@@ -142,6 +142,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { useMember } from '#lib/session/session.svelte';
+	import { askAgain } from '#lib/session/unsaved';
 	import { places } from '#lib/shell/places.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuEntry } from '#lib/ui/menu';
@@ -221,9 +222,12 @@
 	const view = $derived(database.views.find((one) => one.id === chosen) ?? database.views[0]);
 	const shown = $derived(own.effective(view, database));
 
-	/** Show view `viewId`: what an open editor holds is written first, the choice kept here and put in the address. */
+	/** Show view `viewId`: what an open editor holds is written first, the choice kept here and put in the address. An
+	 * editor holding what is no value keeps the view. */
 	function select(viewId: string): void {
-		settle();
+		const written = settle();
+		if (!written) return;
+		opening = null;
 		chosen = viewId;
 		keepSeenView(memberId, id, viewId);
 		const url = new URL(location.href);
@@ -300,14 +304,14 @@
 	// ---- Folds ------------------------------------------------------------------------------------------------------
 
 	const folds = new SvelteMap<string, ReadonlySet<string>>();
-	const folded = $derived(folds.get(view.id) ?? foldedGroups(id, view.id));
+	const folded = $derived(folds.get(view.id) ?? foldedGroups(memberId, id, view.id));
 
 	function fold(key: string, shut: boolean): void {
 		const next = new Set(folded);
 		if (shut) next.add(key);
 		else next.delete(key);
 		folds.set(view.id, next);
-		keepFolded(id, view.id, next);
+		keepFolded(memberId, id, view.id, next);
 	}
 
 	// ---- Writing ------------------------------------------------------------------------------------------------------
@@ -338,12 +342,12 @@
 	$effect(() => {
 		const row = opening;
 		if (row === null) return;
-		const stands = all.some((one) => one.id === row);
-		if (!stands) return;
+		const shows = all.some((one) => one.id === row);
+		const made = shows && store.made(row);
+		if (shows && !made) return;
 		untrack(() => {
-			if (store.unsaved()) return;
-			opening = null;
-			openRow(row, false);
+			opening = null; // a row refused is gone from the view: tried again later, it opens nothing unasked
+			if (made) openRow(row, false);
 		});
 	});
 
@@ -409,7 +413,7 @@
 			window.open(path, '_blank', 'noopener');
 			return;
 		}
-		settle();
+		// The page's leave guard settles an open editor and asks when something would be lost.
 		void goto(path);
 	}
 
@@ -519,7 +523,7 @@
 		openMenu(anchor, [
 			{ label: m.db_filter_label(), icon: ListFilter, action: () => openChips('filter', moreEl) },
 			{ label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
-			{ label: m.db_view_settings(), icon: Settings2, action: () => (settingsAt = moreEl ?? null) }
+			{ label: m.db_view_settings(), icon: Settings2, action: () => openSettings(moreEl ?? null) }
 		]);
 	}
 
@@ -557,16 +561,28 @@
 
 	let table = $state<DatabaseTable | undefined>(undefined);
 	let listView = $state<DatabaseList | undefined>(undefined);
-	let root = $state<HTMLDivElement | undefined>(undefined);
 
-	/** What stands in an open editor is written now. */
-	export function settle(): void {
-		table?.settle();
+	/** What stands in an open editor is written now; false: it is no value, and the editor stays open on it. */
+	export function settle(): boolean {
+		return table?.settle() !== false;
 	}
 
 	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
 	export function editing(): boolean {
-		return root?.querySelector('[data-cell].editing') != null;
+		return table?.isEditing() === true;
+	}
+
+	/** The view's settings at `anchor`, its kind among them: an editor holding what is no value stays instead. */
+	function openSettings(anchor: HTMLElement | null): void {
+		const written = settle();
+		if (written) settingsAt = anchor;
+	}
+
+	/** Send a kept cell again. One kept for want of a session goes once the page's gate has seen the same member. */
+	function retryCell(row: string, prop?: string): void {
+		store.retry(row, prop);
+		const cells = store.unstored.get(row);
+		if ([...(cells?.values() ?? [])].some((cell) => cell.fault === 'signed-out')) askAgain();
 	}
 
 	/** The focus to the view's first cell, or its first card; false when it holds none. */
@@ -595,13 +611,12 @@
 <div
 	class="db"
 	data-database={id}
-	bind:this={root}
 	onkeydown={onKeydown}
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
 	onauxclick={onAuxclick}
 >
 	<div class="db-bar">
-		<ViewTabs views={database.views} current={view.id} {edit} onselect={select} onsettings={(anchor) => (settingsAt = anchor)} />
+		<ViewTabs views={database.views} current={view.id} {edit} onselect={select} onsettings={openSettings} />
 		<div class="db-tools">
 			<button
 				type="button"
@@ -633,7 +648,7 @@
 				title={m.db_view_settings()}
 				aria-label={m.db_view_settings()}
 				aria-haspopup="dialog"
-				onclick={(event) => (settingsAt = event.currentTarget)}><Settings2 size={15} aria-hidden="true" /></button
+				onclick={(event) => openSettings(event.currentTarget)}><Settings2 size={15} aria-hidden="true" /></button
 			>
 			<button
 				type="button"
@@ -695,9 +710,9 @@
 			}}
 			{onopen}
 			{rowEntries}
-			onretry={(row, prop) => store.retry(row, prop)}
+			onretry={retryCell}
 			ongiveup={(row, prop) => store.giveUp(row, prop)}
-			ongroup={(anchor) => (settingsAt = anchor)}
+			ongroup={openSettings}
 		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList
@@ -718,7 +733,7 @@
 			onadd={(group) => addRow(group, false)}
 			{onopen}
 			{rowEntries}
-			onretry={(row, prop) => store.retry(row, prop)}
+			onretry={retryCell}
 			ongiveup={(row, prop) => store.giveUp(row, prop)}
 			onhold={hold}
 		/>
@@ -743,7 +758,7 @@
 			onadd={(group) => addRow(group, false)}
 			{onopen}
 			{rowEntries}
-			onretry={(row, prop) => store.retry(row, prop)}
+			onretry={retryCell}
 			ongiveup={(row, prop) => store.giveUp(row, prop)}
 			onsort={sortBy}
 			onfilter={filterOn}

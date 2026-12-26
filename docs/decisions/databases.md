@@ -102,6 +102,8 @@ Where the database's page differs from offidia, as a member meets it:
 | The row being edited | stays where it stood though a sort would move it, until the focus leaves it | rows jumping under the caret lose the place |
 | The view shown | the one last opened in this browser, unless the address names one (`?v=`) | a link to a view opens that view |
 | A cell refused or not sent | keeps what was typed, marked in words, with *Try again*; leaving the page or the session ending asks first | nothing typed is lost (D-052) |
+| A number that is none, a text past its limit | its field stays open on it, saying why; another view, the settings or a lock wait for it, and leaving the page asks first | nothing typed is lost |
+| The session over | no cell and no row goes to the server until the same member is back | whoever signs in next in this browser would be named as its author |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 

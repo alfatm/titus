@@ -33,9 +33,9 @@ export function keepSeenView(member: string, database: string, view: string): vo
 	write(`${SEEN_PREFIX}${member}:${database}`, view);
 }
 
-/** The keys of the groups folded in `view` of `database`; a kept value of no known shape reads as none. */
-export function foldedGroups(database: string, view: string): Set<string> {
-	const raw = read(`${FOLDS_PREFIX}${database}:${view}`);
+/** The keys of the groups `member` folded in `view` of `database`; a kept value of no known shape reads as none. */
+export function foldedGroups(member: string, database: string, view: string): Set<string> {
+	const raw = read(`${FOLDS_PREFIX}${member}:${database}:${view}`);
 	if (raw === null) return new Set();
 	let parsed: unknown;
 	try {
@@ -46,7 +46,7 @@ export function foldedGroups(database: string, view: string): Set<string> {
 	return new Set(Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === 'string') : []);
 }
 
-/** Keep `folded` as the groups folded in `view` of `database`; none folded leaves nothing kept. */
-export function keepFolded(database: string, view: string, folded: ReadonlySet<string>): void {
-	write(`${FOLDS_PREFIX}${database}:${view}`, folded.size === 0 ? null : JSON.stringify([...folded]));
+/** Keep `folded` as the groups `member` folded in `view` of `database`; none folded leaves nothing kept. */
+export function keepFolded(member: string, database: string, view: string, folded: ReadonlySet<string>): void {
+	write(`${FOLDS_PREFIX}${member}:${database}:${view}`, folded.size === 0 ? null : JSON.stringify([...folded]));
 }

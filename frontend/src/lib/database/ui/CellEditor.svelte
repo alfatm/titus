@@ -16,10 +16,17 @@
 		anchor,
 		ondeleted
 	}: { ask: CellAsk; anchor: HTMLElement; ondeleted?: (name: string) => void } = $props();
+
+	let input = $state<CellInput | undefined>(undefined);
+
+	/** Whether the editor may be taken down with nothing typed lost; false: what stands is no value, and says so. */
+	export function settle(): boolean {
+		return input?.settle() !== false;
+	}
 </script>
 
 {#if ask.field.type === 'title' || ask.field.type === 'text' || ask.field.type === 'url' || ask.field.type === 'email' || ask.field.type === 'phone' || ask.field.type === 'number'}
-	<CellInput {ask} {anchor} />
+	<CellInput bind:this={input} {ask} {anchor} />
 {:else if ask.field.type === 'select' || ask.field.type === 'multi_select' || ask.field.type === 'status'}
 	<OptionPicker {ask} {anchor} {ondeleted} />
 {:else if ask.field.type === 'person'}

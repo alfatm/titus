@@ -702,6 +702,25 @@ describe('the open page', () => {
 		expect(toastStub).not.toHaveBeenCalled();
 	});
 
+	it('a block link waits for the page to be known an ordinary one, and is not called missing meanwhile', async () => {
+		// Mutation caught: the jump taken as soon as the room has spoken, while a row's page (in no tree) draws no block yet
+		// — the link would say the block is missing.
+		toastStub.mockClear();
+		blockJump.pending = null;
+		const blockId = '6ba7b810-9dad-11d1-80b4-00c04fd430ca';
+		const v = mountView({ roomBlocks: [{ id: blockId, text: 'the linked block' }], hash: '#' + blockId, tree: null });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.container.querySelector('[data-edit="title"]')).not.toBeNull();
+		await tick();
+		expect(blockJump.pending).not.toBeNull();
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]);
+		const row = () => v.container.querySelector<HTMLElement>(`.blk[data-id="${blockId}"]`);
+		await expect.poll(() => row()?.getAnimations().length ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+		expect(toastStub).not.toHaveBeenCalled();
+	});
+
 	it("a search hit on the open page, then the same block's address typed by hand, reveals the block again", async () => {
 		// Mutation caught: the hand-typed hash taken for the one that follows the jump already made (a search hit on the
 		// open page changes no address, so no hash follows it), revealing nothing.

@@ -180,6 +180,7 @@
 	let editing = $state<{ key: string; row: string; prop: string; col: number; seq: number } | null>(null);
 	let editSeq = 0;
 	let editAnchor = $state<HTMLElement | null>(null);
+	let cellEditor = $state<CellEditor | undefined>(undefined);
 	/** The edited row as last seen, so an editor closing on a row gone still compares with what it showed. */
 	let editSeen: Row | undefined;
 	const editRow = $derived.by(() => {
@@ -374,11 +375,20 @@
 		});
 	}
 
-	/** What stands in an open editor is written now, through `onset`, and the editor closes. */
-	export function settle(): void {
-		if (editing === null) return;
+	/** What stands in an open editor is written now, through `onset`, and the editor closes. False: it is no value (a
+	 * number that is none, a text past its limit), and the editor stays open on it. */
+	export function settle(): boolean {
+		if (editing === null) return true;
+		const free = cellEditor?.settle() !== false;
+		if (!free) return false;
 		editing = null;
 		flushSync();
+		return true;
+	}
+
+	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
+	export function isEditing(): boolean {
+		return editing !== null;
 	}
 
 	/** Focus the cell of `row` and `prop`, drawing it and scrolling to it; false when it is not in this table. */
@@ -1032,7 +1042,7 @@
 	<div class="sr-only" aria-live="polite" data-table-said>{said}</div>
 	{#if editing !== null && ask !== null && editAnchor !== null && editRow !== undefined && editField !== undefined}
 		{#key editing.seq}
-			<CellEditor {ask} anchor={editAnchor} {ondeleted} />
+			<CellEditor bind:this={cellEditor} {ask} anchor={editAnchor} {ondeleted} />
 		{/key}
 	{/if}
 </div>

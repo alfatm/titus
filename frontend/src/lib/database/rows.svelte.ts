@@ -95,7 +95,8 @@ interface Entry {
 	cells: Map<string, Cell>;
 	acts: Act[];
 	busy: boolean;
-	paused: 'unsent' | 'signed-out' | null;
+	/** Its last request got no answer: it waits for the retry. */
+	paused: boolean;
 	/** Where a place on its way puts it. */
 	place: string | null;
 	/** As last drawn: the row, whether it shows, where. */
@@ -188,7 +189,10 @@ export class DatabaseRows {
 
 	private readonly creations: Making[] = [];
 	private creating = false;
-	private creationsPaused: 'unsent' | 'signed-out' | null = null;
+	private creationsPaused = false;
+	/** A write was refused for want of a session: nothing goes until `resend`, since whoever signs in next in this browser
+	 * would be the one to have written it. */
+	private signedOut = false;
 
 	private retryTimer: ReturnType<typeof setTimeout> | null = null;
 	private retryDelay = RETRY_FIRST;
@@ -258,10 +262,10 @@ export class DatabaseRows {
 		this.pump();
 	}
 
-	/** Send again what was kept: one cell, or every kept cell of the row. */
+	/** Send again what was kept: one cell, or every kept cell of the row. While the session is over nothing goes. */
 	retry(row: string, prop?: string): void {
 		const e = this.entries.get(row);
-		if (this.destroyed || e === undefined) return;
+		if (this.destroyed || this.signedOut || e === undefined) return;
 		for (const [p, cell] of e.cells) {
 			if ((prop !== undefined && p !== prop) || cell.fault === null || cell.sent !== null) continue;
 			cell.fault = null;
@@ -270,7 +274,7 @@ export class DatabaseRows {
 			cell.at = ++this.tick;
 			this.mark(e);
 		}
-		e.paused = null;
+		e.paused = false;
 		this.enqueueCells(e);
 		this.flush();
 		this.pump();
@@ -344,6 +348,11 @@ export class DatabaseRows {
 			this.readTimer = null;
 			this.startRead();
 		}
+	}
+
+	/** Whether the server holds the row `row`: one made here does once its creation was answered. */
+	made(row: string): boolean {
+		return this.entries.get(row)?.state === 'standing';
 	}
 
 	/** A cell not stored for whatever reason, or an act on a row not answered. */
@@ -491,7 +500,7 @@ export class DatabaseRows {
 		}
 		const c: Cell = cell ?? { value, fault: null, seq: 0, sent: null, dirty: true, at: 0, alone: false, maybe: false };
 		c.value = value;
-		c.fault = null;
+		c.fault = this.signedOut ? 'signed-out' : null;
 		c.seq = ++this.seq;
 		c.dirty = true;
 		c.at = ++this.tick;
@@ -777,9 +786,14 @@ export class DatabaseRows {
 		this.inFlight--;
 		if (waiting(fault)) {
 			// The same ids are sent again: a row already made under one is answered as it is.
-			this.creationsPaused = fault;
 			making.maybe ||= fault === 'unsent';
-			if (fault === 'unsent') this.scheduleRetry();
+			if (fault === 'signed-out') {
+				this.endSession();
+				this.flush();
+				return;
+			}
+			this.creationsPaused = true;
+			this.scheduleRetry();
 			return;
 		}
 		this.creations.splice(this.creations.indexOf(making), 1);
@@ -836,7 +850,7 @@ export class DatabaseRows {
 			cells: new Map(),
 			acts: [],
 			busy: false,
-			paused: null,
+			paused: false,
 			place: null,
 			shown: null,
 			visible: false,
@@ -879,8 +893,24 @@ export class DatabaseRows {
 	}
 
 	private pause(e: Entry, fault: 'unsent' | 'signed-out'): void {
-		e.paused = fault;
-		if (fault === 'unsent') this.scheduleRetry();
+		if (fault === 'signed-out') {
+			this.endSession();
+			return;
+		}
+		e.paused = true;
+		this.scheduleRetry();
+	}
+
+	/** The session is over: every cell waiting to go says so, and nothing goes. */
+	private endSession(): void {
+		this.signedOut = true;
+		for (const e of this.entries.values()) {
+			for (const cell of e.cells.values()) {
+				if (cell.fault !== null || cell.sent !== null) continue;
+				cell.fault = 'signed-out';
+				this.mark(e);
+			}
+		}
 	}
 
 	private scheduleRetry(): void {
@@ -898,21 +928,19 @@ export class DatabaseRows {
 			clearTimeout(this.retryTimer);
 			this.retryTimer = null;
 		}
+		if (signedIn) this.signedOut = false;
 		for (const e of this.entries.values()) {
-			if (e.paused === 'unsent' || (signedIn && e.paused === 'signed-out')) {
-				e.paused = null;
-				this.ready.add(e.id);
-			}
+			if (!e.paused) continue;
+			e.paused = false;
+			this.ready.add(e.id);
 		}
-		if (this.creationsPaused === 'unsent' || (signedIn && this.creationsPaused === 'signed-out')) {
-			this.creationsPaused = null;
-		}
+		this.creationsPaused = false;
 		this.pump();
 	}
 
 	private pump(): void {
-		if (this.destroyed) return;
-		if (!this.creating && this.creationsPaused === null && this.creations.length > 0 && this.inFlight < IN_FLIGHT_MAX) {
+		if (this.destroyed || this.signedOut) return;
+		if (!this.creating && !this.creationsPaused && this.creations.length > 0 && this.inFlight < IN_FLIGHT_MAX) {
 			this.sendCreation();
 		}
 		for (const id of this.ready) {
@@ -922,7 +950,7 @@ export class DatabaseRows {
 				this.ready.delete(id);
 				continue;
 			}
-			if (e.busy || e.paused !== null || e.state === 'making' || this.waitsForMaking(e)) continue;
+			if (e.busy || e.paused || e.state === 'making' || this.waitsForMaking(e)) continue;
 			if (!this.startNext(e)) this.ready.delete(id);
 		}
 	}

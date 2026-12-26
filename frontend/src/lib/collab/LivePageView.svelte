@@ -416,8 +416,10 @@
 	// The offer stands while this view lives, at rank 5: before the export rows, as offidia's *View comments*.
 	const releaseCommentsMenu = offerPageMenu(commentsEntries, 5);
 
-	/** Whether the page is locked (D-039): its editor is drawn locked, made afresh when this changes. */
+	/** Whether the page is locked (D-039). */
 	const locked = $derived(live.look.locked === true);
+	/** Whether the editor is drawn locked, made afresh when this changes: it follows `locked`. */
+	let drawnLocked = $state(false);
 
 	/** A look row's change, then the menu again in place with the new ticks (offidia's `openMoreMenu(anchor)`), the
 	 * focus on the row `label` picked. */
@@ -735,6 +737,8 @@
 		});
 	});
 
+	/** The document shows: it has arrived, and what the page is is known, so its blocks stand where it has any. */
+	const shows = $derived(live.ready && isDatabase !== null);
 	/** Set once the view is destroyed: a late answer to the jump's forward read then does nothing. */
 	let destroyed = false;
 
@@ -745,7 +749,7 @@
 	$effect(() => {
 		const pending = blockJump.pending;
 		if (pending === null || pending.pageId !== id) return;
-		if (!live.ready) {
+		if (!shows) {
 			untrack(() => holdBlockJump(id));
 			return;
 		}
@@ -783,7 +787,7 @@
 	$effect(() => {
 		const pending = threadJump.pending;
 		if (pending === null || pending.pageId !== id) return;
-		if (!live.ready) {
+		if (!shows) {
 			untrack(() => holdThreadJump(id));
 			return;
 		}
@@ -841,14 +845,19 @@
 	/** Where the scroller stood as the editor is made afresh for a lock or an unlock: put back once it shows. */
 	let scrollAt: { el: Element; top: number } | null = null;
 	$effect.pre(() => {
-		void locked;
-		// The editor and the database's view in it are made afresh: what an open cell editor holds is written first.
-		untrack(() => dbView?.settle());
+		const next = locked;
+		if (next === drawnLocked) return;
+		// The editor and the database's view in it are made afresh: what an open cell editor holds is written first, and
+		// one holding what is no value stays, the lock drawn once it closes.
+		const editing = dbView?.editing() === true;
+		const written = untrack(() => dbView?.settle() !== false);
+		if (editing && !written) return;
+		drawnLocked = next;
 		const el = untrack(() => entryEl?.closest('.scroller') ?? null);
 		scrollAt = el === null ? null : { el, top: el.scrollTop };
 	});
 	$effect(() => {
-		void locked;
+		void drawnLocked;
 		const at = scrollAt;
 		if (at !== null) at.el.scrollTop = at.top;
 	});
@@ -929,10 +938,10 @@
 			!navigation.willUnload &&
 			navigation.to !== null &&
 			navigation.to.url.pathname === navigation.from?.url.pathname;
-		// What an open cell editor holds is handed to the rows first, so it counts and nothing typed goes with the page.
+		// What an open cell editor holds is handed to the rows first, so it counts; one still open holds what is no value.
 		dbView?.settle();
 		// A pick not told yet stops nothing: it is kept in this browser for the member's next page.
-		const unsaved = live.unsaved() || rowsUnsaved();
+		const unsaved = live.unsaved() || rowsUnsaved() || dbView?.editing() === true;
 		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
 		gotoHash = !blocked && navigation.type === 'goto' ? blockIdOf(navigation.to?.url.hash ?? '') : null;
@@ -1031,7 +1040,7 @@
 
 {#snippet liveBody()}
 	{#if isDatabase === true && pageRows !== null}
-		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} {locked} {today} />
+		<DatabaseView bind:this={dbView} doc={live.doc} {id} rows={pageRows} locked={drawnLocked} {today} />
 	{:else if kindFailed}
 		<p class="kind-line" role="status" data-kind-failed>{m.db_kind_unknown_failed()}</p>
 	{/if}
@@ -1044,8 +1053,8 @@
 
 {#if live.ready}
 	<div class="page-entry" class:db={isDatabase === true} bind:this={entryEl}>
-		{#key locked}
-			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} {locked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} />
+		{#key drawnLocked}
+			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} />
 		{/key}
 		{#if showHint && entryEl !== null}
 			<TemplateHint pageId={id} entry={entryEl} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
