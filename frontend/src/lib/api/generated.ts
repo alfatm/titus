@@ -877,7 +877,10 @@ export interface PropertyOptionInput {
   group?: StatusGroup | null
 }
 
-/** The type of a property. */
+/**
+ * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
+ * which the browser that makes it has open, and is made there, in the database's document.
+ */
 export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by'
 
 /** How many Recent pages to read. */
@@ -912,6 +915,8 @@ export interface RowValue {
   date_end?: string | null
   /** The members named, by id. */
   people?: string[] | null
+  /** The rows a relation names, by page id (D-055); whether each still stands is not said here. */
+  rows?: string[] | null
 }
 
 /** One value to set: the fields of one kind; none set clears it. */
@@ -932,6 +937,8 @@ export interface RowValueInput {
   date_end?: string | null
   /** The members named, at most 100, each once; none clears. */
   people?: string[] | null
+  /** The rows a relation names, by page id, at most 500, each once; none clears. */
+  rows?: string[] | null
 }
 
 /** What to set of a row's values. */
@@ -1756,7 +1763,7 @@ export function createDatabasesServiceOperations(client: RpcClient) {
     /** The rows of the database `databaseId` outside the trash, in their own order (their order among the database's pages), with the copies of their title, icon and values, read in one step. With `ids`, at most 500, only those of them that are such rows, in the same order. The rows of a database in the trash are answered too: it opens read-only. A page that is no database is `not_found`. A value is answered as the row's document holds it, whatever its property's type now reads; a value the stored shape does not allow is left out here and kept in the document. */
     rows: (input: DatabaseRowsInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow[]> =>
       client.call<DatabaseRow[]>('/v1/api/databases/rows', input, options),
-    /** Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option or a member named twice, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values in the call or, once they are set, in the row, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`. A row that leaves its database while its values are being set is answered `not_found`, though they may already be written in its page. */
+    /** Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option, a member or a row named twice, more than 500 rows, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values in the call or, once they are set, in the row, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). Nor whether the rows a relation names stand, or are rows of the database it points at: a relation keeps a row in the trash, which shows again when it is back (D-055). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`. A row that leaves its database while its values are being set is answered `not_found`, though they may already be written in its page. */
     setValues: (input: RowValuesSetInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow> =>
       client.call<DatabaseRow>('/v1/api/databases/row/values/set', input, options),
   }

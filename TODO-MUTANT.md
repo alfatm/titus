@@ -2684,3 +2684,43 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/title-select.test.ts › the side panel's request lands where the address names the row beside its database: compare only the path, ignoring `row`.
 - frontend/src/lib/shell/Shell.svelte.test.ts › an address naming a row shows the panel beside the page, and closes it when the row leaves the address: panelShown not kept, or the panel drawn without a row.
 - frontend/src/lib/shell/Shell.svelte.test.ts › an address naming a row met in a window with no room for the panel goes to the row's page, in its place: go as a new step, or keep the panel.
+- backend/crates/model/src/values.rs › a_rows_value_reads_as_the_shared_cases_say: admit an id in another spelling (upper case, no hyphens, braces), keep one named twice or an empty list, admit a field beside `rows`, or write a good value back in another form.
+- backend/crates/model/src/values.rs › a_rows_value_holds_at_most_500: move the limit by one either way, or apply the people's 100 to rows.
+- backend/crates/collab/src/values_tests.rs › a_row_made_on_the_server_reads_as_one_a_client_wrote: write a relation's rows as a shared map or in another id spelling than the client's.
+- backend/crates/collab/src/copy_tests.rs › a_relation_names_the_copies_of_the_pages_copied_with_it: copy `target` or `rows` as they stood; re-point or drop an id the set does not hold; take `mirror`, an option's or a view's `target`, or a text spelling an id for a relation.
+- backend/crates/collab/src/revert_tests.rs › a_relation_reads_as_the_versions: leave a property's `target` changed or `mirror` removed since as it is now, or match a `rows` value by kind and not by its ids.
+- backend/crates/svc/src/databases_db_tests.rs › a_database_and_its_rows_are_made_once_and_read_back_as_written: drop a relation's rows on the wire either way, or write them in a shape the copy cannot read.
+- backend/crates/svc/src/databases_db_tests.rs › set_values_writes_what_changed_and_refuses_by_name: admit a related row named twice, or 501 related rows.
+- backend/crates/svc/src/databases_db_tests.rs › a_copy_names_the_copies_of_the_related_pages_copied_with_it: copy `target` or a value's rows as they stood, re-point an id no copy is made of (a row in the trash, a database outside), or take `mirror` for a page's id.
+- frontend/src/lib/database/values.test.ts › a relation reads its value as the server does, by the one list of cases: check the shape on one side apart from the other (an id's spelling, a twin, an empty list, a field beside `rows`).
+- frontend/src/lib/database/values.test.ts › a relation names at most 500 rows: apply the people's 100 or no limit to rows, or refuse the 500th.
+- frontend/src/lib/database/values.test.ts › a relation reads its rows whole, and only a relation reads them: drop a trashed or unread related row from what the relation reads, read another kind as rows, or let another type read rows.
+- frontend/src/lib/database/values.test.ts › a relation is shown by the titles of the rows that stand: show ids, show an empty title as nothing, or show a row in the trash or not yet read.
+- frontend/src/lib/database/values.test.ts › a relation keeps the rows the editor could not show: drop a trashed or unknown related row on a pick or a clear, put back one the editor showed and took off, or pass the limit.
+- frontend/src/lib/database/values.test.ts › a relation reads no typed text yet: read typed text as a relation's rows.
+- frontend/src/lib/database/related.test.ts › mirrored names each row with its holders, in their order: reorder the holders, name one twice, or read a value of another kind.
+- frontend/src/lib/database/related.test.ts › withMirrors puts in what each mirror reads, and keeps the very rows where nothing is put in: leave a mirror unread, reorder its holders, rebuild a row nothing names, or rebuild the rows of a database with no mirror.
+- frontend/src/lib/database/related.test.ts › withMirrors answers the very rows when nothing is put in: rebuild the rows though no mirror reads anything for them.
+- frontend/src/lib/database/related.test.ts › withMirrors reads nothing, and names why, where its relation is gone or not read yet: read a relation deleted, of another type, itself a mirror, or pointing elsewhere as standing; take an unread database for a gone one; show a row's own value under a mirror's id.
+- frontend/src/lib/database/related.test.ts › withMirrors reads a relation of a database to itself from its own rows: read a self-relation's other side from anywhere but the database's own rows.
+- frontend/src/lib/database/related.test.ts › withMirrors reads ten thousand rows each way at once: scan the holders for every row (quadratic).
+- frontend/src/lib/database/related.test.ts › mirrorWrites writes only the holders that change, each list otherwise as it was: write a holder that does not change, drop or reorder a holder's other rows, leave a holder naming the row taken off, or write an empty list instead of clearing.
+- frontend/src/lib/database/related.test.ts › mirrorWrites names a holder already full instead of writing it: give a full holder a 501st row, or pass it over unsaid.
+- frontend/src/lib/database/read.test.ts › a relation reads what it points at, and is skipped when that is malformed: read a relation without its target, or with a target or mirror the shape does not write, or read `target` on another type.
+- frontend/src/lib/database/edit.test.ts › relations makes a relation in one step, with what it points at: write it in several steps or without its target or mirror, accept a malformed target or mirror, or make one through `addProperty`.
+- frontend/src/lib/database/edit.test.ts › relations changes no type to or from a relation: let `setType` turn a property into or out of a relation.
+- frontend/src/lib/database/edit.test.ts › relations duplicates a relation with its target, and a mirror with both: drop `target` or `mirror` from the copy.
+- frontend/src/lib/database/edit.test.ts › relations comes back whole with an undo of its deletion and a redo of its making: bring it back without its target or mirror.
+- frontend/src/lib/database/filter.test.ts › a relation filters by the related row, and by being empty: compare a relation by its titles, let `has_not` through a holder, or read an empty relation as filled.
+- frontend/src/lib/database/filter.test.ts › a relation keeps only conditions a relation takes: keep a text operator, or a value that is no page's id.
+- frontend/src/lib/database/sort.test.ts › a relation sorts by the first title it shows, no title last: sort by ids, by the last title, or by a trashed row named first.
+- frontend/src/lib/database/calc.test.ts › a relation counts as a multi-select does, by related row: count a relation's value as one text, or offer it sums.
+- frontend/src/lib/database/csv.test.ts › a relation is written by the titles of the rows that stand: write ids, a trashed row, or an untitled one as nothing.
+- frontend/src/lib/database/csv.test.ts › a relation is not read back in yet, and its other side never: write into a mirror's column, or read titles into a relation's value.
+- frontend/src/lib/database/rows-api.test.ts › rowOf reads every kind of value, and leaves out one the stored shape does not allow: read a relation's rows under the wrong key.
+- frontend/src/lib/database/rows-api.test.ts › valueInput sends each kind under its field, and a clear with none: send a relation's rows under another field.
+- frontend/src/lib/database/row-doc.test.ts › writeRowValue writes each kind as the shape stores it, and a clear removes the entry: write a relation's rows in another form.
+- frontend/src/lib/database/row-doc.test.ts › the other side of a relation is never written: write a value under a mirror.
+- frontend/src/lib/database/rows.test.ts › stores each value through toStore and answers only what changed: let `set` write the other side of a relation.
+- frontend/src/lib/database/ui/menus.browser.test.ts › renames on Enter, a blank name taking its type's, and changes the type from the list: offer a relation among a property's types.
+- frontend/src/lib/database/ui/menus.browser.test.ts › a new property is made of the name typed and the type picked, after the one given, in the view too: offer a relation among a new property's types.

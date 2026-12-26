@@ -8,6 +8,10 @@
 //! ids: a database and its rows are copied as separate pages, each naming the other's ids, so an id drawn anew would
 //! leave every row's value under a property its copy no longer has. A property, an option or a view marked deleted
 //! stays behind, as a deleted block does.
+//!
+//! A relation (D-055) names pages: the database a property points at (`target`) and the rows a value holds (`rows`).
+//! A page of the copied set is named as its copy, as a link is; every other stays, so a copy names the same related
+//! rows, and a relation to itself, or between two databases copied together, names the copies.
 
 use erris::prelude::*;
 use model::inline::strip_marks;
@@ -252,7 +256,7 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
         // 6. A database's properties and views and a row's values, as they stand under their own ids.
         for (name, source, target) in &database_roots {
             let maps = *name != VALUES;
-            let carried = copy_database_root(source, &read, target, &mut txn, name, maps)?;
+            let carried = copy_database_root(source, &read, target, &mut txn, name, maps, spec.remap)?;
             written |= carried;
         }
     }
@@ -269,11 +273,11 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
 }
 
 /// Copies the root `name` of a database's or a row's document (`props`, `views`, `values`) into `target`, and says
-/// whether it wrote anything: every entry under its own id, a plain value as it is (a row's value is one), and where
-/// `maps` allows them a map with its fields and the maps nested in it (a property's options, a view's columns) by the
-/// same rule; an entry or a nested map marked deleted stays behind. A text, an array or any other shared type, and a
-/// map where `maps` allows none, refuses the copy, naming the root and the key, as a page-wide field the copy cannot
-/// carry does.
+/// whether it wrote anything: every entry under its own id, a plain value as it is (a row's value is one) but for the
+/// pages a relation names ([`relation_remapped`]), and where `maps` allows them a map with its fields and the maps
+/// nested in it (a property's options, a view's columns) by the same rule; an entry or a nested map marked deleted
+/// stays behind. A text, an array or any other shared type, and a map where `maps` allows none, refuses the copy,
+/// naming the root and the key, as a page-wide field the copy cannot carry does.
 fn copy_database_root<T: ReadTxn>(
     source: &MapRef,
     read: &T,
@@ -281,12 +285,14 @@ fn copy_database_root<T: ReadTxn>(
     txn: &mut TransactionMut<'_>,
     name: &str,
     maps: bool,
+    remap: &HashMap<Uuid, Uuid>,
 ) -> erris::Result<bool> {
     let mut written = false;
     for (key, value) in source.iter(read) {
         match value {
             Out::Any(held) => {
-                target.insert(txn, key, held);
+                let carried = relation_remapped(name, key, held, remap);
+                target.insert(txn, key, carried);
             }
             Out::YMap(nested) if maps => {
                 if is_deleted(&nested, read) {
@@ -294,13 +300,65 @@ fn copy_database_root<T: ReadTxn>(
                 }
                 let inner = target.insert(txn, key, MapPrelim::default());
                 let path = format!("{name}.{key}");
-                copy_database_root(&nested, read, &inner, txn, &path, maps)?;
+                copy_database_root(&nested, read, &inner, txn, &path, maps, remap)?;
             }
             _ => return Err(erris::report!("{name:?} holds under {key:?} a value a copy cannot carry")),
         }
         written = true;
     }
     Ok(written)
+}
+
+/// The key of a relation's property naming the database it points at (D-055), and the key of a row's value naming
+/// the related rows: the client's names (`database/`).
+const TARGET: &str = "target";
+const ROWS: &str = "rows";
+
+/// The plain value `held`, found under `key` at `path` of a database's or a row's document, as its copy holds it: a
+/// property's `target` (at `props.<id>`) and the ids of a row's `rows` value (at `values`) that name a page of
+/// `remap` name its copy; everything else, and a value none of whose ids change, as it stood.
+fn relation_remapped(path: &str, key: &str, held: Any, remap: &HashMap<Uuid, Uuid>) -> Any {
+    let property = path.strip_prefix("props.").is_some_and(|id| !id.contains('.'));
+    if property && key == TARGET {
+        return remapped_page(&held, remap).unwrap_or(held);
+    }
+    if path != VALUES {
+        return held;
+    }
+    let Any::Map(fields) = &held else {
+        return held;
+    };
+    let Some(Any::Array(rows)) = fields.get(ROWS) else {
+        return held;
+    };
+    let mut changed = false;
+    let ids: Vec<Any> = rows
+        .iter()
+        .map(|row| {
+            match remapped_page(row, remap) {
+                Some(copy) => {
+                    changed = true;
+                    copy
+                }
+                None => row.clone(),
+            }
+        })
+        .collect();
+    if !changed {
+        return held;
+    }
+    let mut fields: HashMap<String, Any> = (**fields).clone();
+    fields.insert(ROWS.to_owned(), Any::Array(ids.into()));
+    Any::Map(fields.into())
+}
+
+/// The copy's id, written as the editor writes one, of the page `held` names when `remap` holds it; `None` otherwise.
+fn remapped_page(held: &Any, remap: &HashMap<Uuid, Uuid>) -> Option<Any> {
+    let Any::String(id) = held else {
+        return None;
+    };
+    let copy = Uuid::parse_str(id).ok().and_then(|old| remap.get(&old))?;
+    Some(Any::from(copy.to_string()))
 }
 
 /// Whether a block, a row or a column holds the `deleted: true` mark.

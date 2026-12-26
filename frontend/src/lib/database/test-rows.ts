@@ -14,6 +14,7 @@ const NAMES = new Map([
 export function words(now: Date = new Date(2026, 11, 25, 12)): ReadWords {
 	return {
 		member: (id) => NAMES.get(id) ?? '?',
+		row: () => undefined,
 		memberNamed: (name) => [...NAMES].find(([, n]) => n.toLowerCase() === name.toLowerCase())?.[0],
 		now,
 		locale: 'en',

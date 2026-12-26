@@ -852,3 +852,73 @@ fn a_database_block_names_the_databases_copy() -> erris::Result<()> {
     )?;
     Ok(())
 }
+
+/// A relation (D-055) names the copies of the pages copied with it: in a property's `target`, a database copied along
+/// or the database itself; in a row's `rows` value, a row copied along. A page outside the set, a row in the trash
+/// which no copy is made of, `mirror`, and a page's id written anywhere else stay as they were; a value none of whose
+/// ids change is written as it stood.
+/// Mutation this catches: `target` or `rows` copied as they stood; every id dropped or re-pointed though the set does
+/// not hold it; `mirror`, an option's or a view's key named `target`, or a text that spells an id taken for a relation.
+#[test]
+fn a_relation_names_the_copies_of_the_pages_copied_with_it() -> erris::Result<()> {
+    let page_copy = Uuid::from_u128(0x9b9e);
+    let along = Uuid::from_u128(0xa1);
+    let along_copy = Uuid::from_u128(0xa2);
+    let outside = Uuid::from_u128(0xa3);
+    let row = Uuid::from_u128(0xb1);
+    let row_copy = Uuid::from_u128(0xb2);
+    let trashed = Uuid::from_u128(0xb3);
+    let remap = HashMap::from([(PAGE, page_copy), (along, along_copy), (row, row_copy)]);
+    let id = |uuid: Uuid| Any::from(uuid.to_string());
+    let rows = |ids: &[Uuid]| object(&[("rows", Any::from(ids.iter().map(|one| id(*one)).collect::<Vec<Any>>()))]);
+    let untouched = rows(&[outside, trashed]);
+    let spelled = object(&[("text", id(row))]);
+    let state = database_state(|txn, props, views, values| {
+        for (key, target, mirror) in
+            [("self", PAGE, None), ("along", along, None), ("out", outside, None), ("back", along, Some("m1"))]
+        {
+            let property = props.insert(txn, key, MapPrelim::default());
+            property.insert(txn, "type", "relation");
+            property.insert(txn, "target", target.to_string());
+            if let Some(mirror) = mirror {
+                property.insert(txn, "mirror", mirror);
+            }
+        }
+        let select = props.insert(txn, "sel", MapPrelim::default());
+        let options = select.insert(txn, "options", MapPrelim::default());
+        let option = options.insert(txn, "o1", MapPrelim::default());
+        option.insert(txn, "target", along.to_string());
+        let view = views.insert(txn, "v1", MapPrelim::default());
+        view.insert(txn, "target", along.to_string());
+        values.insert(txn, "self", rows(&[row, trashed]));
+        values.insert(txn, "out", untouched.clone());
+        values.insert(txn, "note", spelled.clone());
+    });
+    let blocks = own_ids(&state)?;
+    let spec = CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks, keep_lock: true };
+    let copied = copy_update(&state, &spec)?;
+    let update = be::some!(copied.update, "the copy holds something")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let props = be::some!(txn.get_map("props"), "the copy holds the properties")?;
+    let key_of = |map: &MapRef, key: &str| map.get(&txn, key);
+    let target_of = |prop: &str| map_at(&props, &txn, prop).and_then(|property| key_of(&property, "target"));
+    be::eq!(target_of("self"), Some(Out::Any(id(page_copy))), "a relation to itself names the copy")?;
+    be::eq!(target_of("along"), Some(Out::Any(id(along_copy))), "one to a database copied along, its copy")?;
+    be::eq!(target_of("out"), Some(Out::Any(id(outside))), "one to a database outside, that database")?;
+    be::eq!(target_of("back"), Some(Out::Any(id(along_copy))), "the other side reads the copy")?;
+    let back = be::some!(map_at(&props, &txn, "back"), "the other side")?;
+    be::eq!(key_of(&back, "mirror"), Some(Out::Any(Any::from("m1"))), "and keeps the relation it reads")?;
+    let select = be::some!(map_at(&props, &txn, "sel"), "the select")?;
+    let options = be::some!(map_at(&select, &txn, "options"), "its options")?;
+    let option = be::some!(map_at(&options, &txn, "o1"), "its option")?;
+    be::eq!(key_of(&option, "target"), Some(Out::Any(id(along))), "an option's key is no relation's")?;
+    let views = be::some!(txn.get_map("views"), "the copy holds the views")?;
+    let view = be::some!(map_at(&views, &txn, "v1"), "the view")?;
+    be::eq!(key_of(&view, "target"), Some(Out::Any(id(along))), "nor is a view's")?;
+    let values = be::some!(txn.get_map("values"), "the copy holds the values")?;
+    be::eq!(key_of(&values, "self"), Some(Out::Any(rows(&[row_copy, trashed]))), "a row copied along, its copy")?;
+    be::eq!(key_of(&values, "out"), Some(Out::Any(untouched)), "a value whose ids stay, as it stood")?;
+    be::eq!(key_of(&values, "note"), Some(Out::Any(spelled)), "a text spelling an id, as it stood")?;
+    Ok(())
+}

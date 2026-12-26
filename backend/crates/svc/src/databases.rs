@@ -36,7 +36,17 @@ use generated_api::generated::{
 };
 use model::id::{PageId, UserId};
 use model::journal::EditMeta;
-use model::values::{OPTIONS_MAX, PEOPLE_MAX, TEXT_MAX_CHARS, TITLE_ID, VALUES_MAX, Value, is_id, read};
+use model::values::{
+    OPTIONS_MAX,
+    PEOPLE_MAX,
+    ROWS_MAX as RELATED_MAX,
+    TEXT_MAX_CHARS,
+    TITLE_ID,
+    VALUES_MAX,
+    Value,
+    is_id,
+    read,
+};
 use pages::databases::ROWS_MAX;
 use pages::filled::{Drawn, Placed};
 use serde_json::Value as Json;
@@ -506,6 +516,7 @@ fn value_of(input: &RowValueInput) -> Result<Option<Value>, String> {
         input.options.is_some(),
         dated,
         input.people.is_some(),
+        input.rows.is_some(),
     ];
     let set = kinds.iter().filter(|set| **set).count();
     if set > 1 {
@@ -529,6 +540,8 @@ fn value_of(input: &RowValueInput) -> Result<Option<Value>, String> {
         Some(Value::Date { date, end: input.date_end.clone() })
     } else if let Some(people) = &input.people {
         people_of(people)?
+    } else if let Some(rows) = &input.rows {
+        rows_of(rows)?
     } else {
         None
     };
@@ -602,6 +615,25 @@ fn people_of(people: &[uuid::Uuid]) -> Result<Option<Value>, String> {
     Ok(Some(Value::People(people.iter().copied().map(UserId).collect())))
 }
 
+/// A relation's value (D-055): none clears; at most [`RELATED_MAX`] rows, each named once. Whether each stands, and in
+/// which database, is not asked: a relation keeps a row in the trash, and the browser reads what it names.
+fn rows_of(rows: &[uuid::Uuid]) -> Result<Option<Value>, String> {
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    if rows.len() > RELATED_MAX {
+        return Err(format!("at most {RELATED_MAX} rows"));
+    }
+    let mut named: HashSet<uuid::Uuid> = HashSet::with_capacity(rows.len());
+    for row in rows {
+        let fresh = named.insert(*row);
+        if !fresh {
+            return Err(format!("row {row} named twice"));
+        }
+    }
+    Ok(Some(Value::Rows(rows.iter().copied().map(PageId).collect())))
+}
+
 /// The rows into their wire shape, one refusal anywhere answering the operation.
 fn rows_to_wire(rows: Vec<pages::databases::Row>) -> erris::Result<Vec<DatabaseRow>> {
     rows.into_iter().map(row_to_wire).collect()
@@ -646,6 +678,7 @@ fn value_to_wire(key: &str, value: Value) -> RowValue {
         date: None,
         date_end: None,
         people: None,
+        rows: None,
     };
     match value {
         Value::Text(text) => wire.text = Some(text),
@@ -657,6 +690,7 @@ fn value_to_wire(key: &str, value: Value) -> RowValue {
             wire.date_end = end;
         }
         Value::People(people) => wire.people = Some(people.into_iter().map(|member| member.0).collect()),
+        Value::Rows(rows) => wire.rows = Some(rows.into_iter().map(|row| row.0).collect()),
     }
     wire
 }

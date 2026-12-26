@@ -3,7 +3,7 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
-/** The types of a property in the first wave. */
+/** The types of a property: the first wave's, and a relation to another database (D-055). */
 export type PropertyType =
 	| 'text'
 	| 'number'
@@ -19,7 +19,8 @@ export type PropertyType =
 	| 'created_at'
 	| 'created_by'
 	| 'edited_at'
-	| 'edited_by';
+	| 'edited_by'
+	| 'relation';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'text',
@@ -36,8 +37,13 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'created_at',
 	'created_by',
 	'edited_at',
-	'edited_by'
+	'edited_by',
+	'relation'
 ];
+
+/** The types a menu offers to make or change a property into: every one but a relation, which needs the database it
+ * points at and is made by `DatabaseEdit.addRelation` (D-055). */
+export const MENU_TYPES: readonly PropertyType[] = PROPERTY_TYPES.filter((type) => type !== 'relation');
 
 /** The types whose values are the row page's own facts, never written by a member. */
 export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by']);
@@ -129,7 +135,8 @@ export type Value =
 	| { check: true }
 	| { options: string[] }
 	| { date: string; end?: string }
-	| { people: string[] };
+	| { people: string[] }
+	| { rows: string[] };
 
 export interface Option {
 	id: string;
@@ -139,13 +146,17 @@ export interface Option {
 	group?: StatusGroup;
 }
 
-/** A live property, its live options in order. */
+/** A live property, its live options in order. A relation names the database it points at (`target`, its page id);
+ * with `mirror` it is the other side of that database's relation `mirror`, read backwards from its rows, and holds no
+ * value of its own (D-055). */
 export interface Property {
 	id: string;
 	name: string;
 	type: PropertyType;
 	format?: NumberFormat;
 	options: Option[];
+	target?: string;
+	mirror?: string;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -158,6 +169,8 @@ export interface Field {
 	type: PropertyType | 'title';
 	format?: NumberFormat;
 	options: Option[];
+	target?: string;
+	mirror?: string;
 }
 
 /** A column of a view: every live property and the title, in the view's order, the title first unless moved. */
@@ -205,6 +218,8 @@ export interface Database {
 /** What the pure functions ask of the world. */
 export interface Words {
 	member(id: string): string;
+	/** What is known of a related row: null, none stands out of the trash; undefined, its database is not read yet. */
+	row(target: string, id: string): { title: string; icon: string | null } | null | undefined;
 	now: Date;
 	locale: string;
 	untitled: string;
@@ -219,6 +234,8 @@ export interface ReadWords extends Words {
 export const TEXT_MAX = 20_000;
 export const VALUE_OPTIONS_MAX = 100;
 export const PEOPLE_MAX = 100;
+/** The most rows one relation's value names (D-055). */
+export const ROWS_MAX = 500;
 export const VALUES_MAX = 200;
 export const PROPERTIES_MAX = 100;
 export const VIEWS_MAX = 50;

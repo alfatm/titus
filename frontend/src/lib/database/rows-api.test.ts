@@ -36,7 +36,7 @@ function wire(values: DatabaseRow['values'], over: Partial<DatabaseRow> = {}): D
 }
 
 describe('rowOf', () => {
-	// Mutation: a kind read under the wrong key, the date's end dropped, an unticked or two-kind value admitted, the
+	// Mutation: a kind read under the wrong key (a relation's rows among them), the date's end dropped, an unticked or two-kind value admitted, the
 	// facts of the row mapped to the wrong fields.
 	it('reads every kind of value, and leaves out one the stored shape does not allow', () => {
 		const row = rowOf(
@@ -48,6 +48,7 @@ describe('rowOf', () => {
 				{ property_id: 'day', date: '2026-12-25' },
 				{ property_id: 'range', date: '2026-12-25T09:30', date_end: '2026-12-26T10:00' },
 				{ property_id: 'who', people: [PERSON] },
+				{ property_id: 'rel', rows: [PERSON] },
 				{ property_id: 'off', checked: false },
 				{ property_id: 'two', text: 'a', number: 1 },
 				{ property_id: 'empty', text: '' },
@@ -62,6 +63,7 @@ describe('rowOf', () => {
 			day: { date: '2026-12-25' },
 			range: { date: '2026-12-25T09:30', end: '2026-12-26T10:00' },
 			who: { people: [PERSON] },
+			rel: { rows: [PERSON] },
 			nulls: { text: 'n' }
 		});
 		expect(row).toMatchObject({
@@ -93,6 +95,7 @@ describe('valueInput', () => {
 		expect(valueInput('p', { check: true })).toEqual({ property_id: 'p', checked: true });
 		expect(valueInput('p', { options: ['o'] })).toEqual({ property_id: 'p', options: ['o'] });
 		expect(valueInput('p', { people: [PERSON] })).toEqual({ property_id: 'p', people: [PERSON] });
+		expect(valueInput('p', { rows: [PERSON] })).toEqual({ property_id: 'p', rows: [PERSON] });
 		expect(valueInput('p', { date: '2026-12-25' })).toEqual({ property_id: 'p', date: '2026-12-25' });
 		expect(valueInput('p', { date: '2026-12-25', end: '2026-12-31' })).toEqual({
 			property_id: 'p',

@@ -328,16 +328,18 @@ describe('writes', () => {
 	});
 
 	// Mutation: `set` writing through without `toStore` (a multi-select loses its unseen options), answering an unchanged
-	// cell, or writing the row's own facts.
+	// cell, or writing the row's own facts or the other side of a relation, which holds nothing (D-055).
 	it('stores each value through toStore and answers only what changed', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { m: { options: ['o1', 'dead'] }, x: t('same') })]);
 		const multi: Field = { id: 'm', name: 'm', type: 'multi_select', options: [{ id: 'o1', name: 'o1' }] };
 		const made: Field = { id: 'c', name: 'c', type: 'created_at', options: [] };
+		const back: Field = { id: 'b', name: 'b', type: 'relation', options: [], target: 'a', mirror: 'rel' };
 		const changes = h.store.set([
 			{ row: 'a', field: multi, value: null },
 			{ row: 'a', field: text('x'), value: t('same') },
-			{ row: 'a', field: made, value: t('x') }
+			{ row: 'a', field: made, value: t('x') },
+			{ row: 'a', field: back, value: { rows: ['a'] } }
 		]);
 		expect(changes).toEqual([{ row: 'a', prop: 'm', was: { options: ['o1', 'dead'] }, now: { options: ['dead'] } }]);
 		expect(sentValues(h.take('setValues'))).toEqual([['m', { options: ['dead'] }]]);

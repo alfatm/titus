@@ -3,7 +3,9 @@
 // absent; ties of order fall to the id. What a view points at that is gone (a property deleted, an option deleted, a
 // type no longer grouped by or filtered so) is left out of what is read and stays in the document, so an undo of the
 // deletion brings the view back whole. A database with no view that stands reads one table over every property, under
-// the id a first change of it writes (`defaultViewId`).
+// the id a first change of it writes (`defaultViewId`). A relation names the database it points at by its page's id,
+// and its other side names the relation it reads (D-055); one naming neither as the shape writes them is skipped, as a
+// malformed entry is, so nothing writes into what it cannot point at.
 
 import * as Y from 'yjs';
 
@@ -12,6 +14,7 @@ import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
 import { GROUPED_TYPES } from './group';
+import { validPageId } from './values';
 import {
 	NAME_MAX,
 	NUMBER_FORMATS,
@@ -81,6 +84,13 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 		};
 		const format = map.get('format');
 		if (t === 'number' && NUMBER_FORMATS.includes(format as NumberFormat)) property.format = format as NumberFormat;
+		if (t === 'relation') {
+			const target = map.get('target');
+			const mirror = map.get('mirror');
+			if (!validPageId(target) || (mirror !== undefined && !validId(mirror))) continue;
+			property.target = target;
+			if (mirror !== undefined) property.mirror = mirror;
+		}
 		out.push(property);
 		if (out.length >= PROPERTIES_MAX) break;
 	}

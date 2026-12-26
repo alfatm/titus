@@ -87,6 +87,7 @@ describe('writeRowValue', () => {
 			[prop('s', 'select', { options: [{ id: 'x', name: 'X' }] }), { options: ['x'] }],
 			[prop('d', 'date'), { date: '2026-12-25' }],
 			[prop('p', 'person'), { people: [ALICE, BOB] }],
+			[prop('r', 'relation', { target: ALICE }), { rows: [ALICE, BOB] }],
 			[prop('u', 'url'), { text: 'example.com' }]
 		];
 		for (const [field, value] of cases) {
@@ -164,5 +165,16 @@ describe('writeRowValue', () => {
 		undo.undo();
 		expect(raw(doc, 't')).toBeUndefined();
 		expect(raw(doc, 'b')).toEqual({ text: 'peer' });
+	});
+});
+
+describe('the other side of a relation', () => {
+	// Mutation: a value written under the other side of a relation, which holds none (D-055): it would read as its
+	// value nowhere and stay in the row unseen.
+	it('is never written', () => {
+		const doc = rowDoc();
+		const mirror = prop('m', 'relation', { target: ALICE, mirror: 'rel' });
+		expect(writeRowValue(doc, mirror, { rows: [BOB] }, LOCAL)).toBe(false);
+		expect(doc.getMap<unknown>('values').has('m')).toBe(false);
 	});
 });

@@ -38,6 +38,7 @@ function rawOf(v: RowValue): Record<string, unknown> {
 	if (v.date !== undefined && v.date !== null) raw.date = v.date;
 	if (v.date_end !== undefined && v.date_end !== null) raw.end = v.date_end;
 	if (v.people !== undefined && v.people !== null) raw.people = v.people;
+	if (v.rows !== undefined && v.rows !== null) raw.rows = v.rows;
 	return raw;
 }
 
@@ -49,6 +50,7 @@ export function valueInput(prop: string, value: Value | null): RowValueInput {
 	if ('check' in value) return { property_id: prop, checked: true };
 	if ('options' in value) return { property_id: prop, options: [...value.options] };
 	if ('people' in value) return { property_id: prop, people: [...value.people] };
+	if ('rows' in value) return { property_id: prop, rows: [...value.rows] };
 	return value.end === undefined
 		? { property_id: prop, date: value.date }
 		: { property_id: prop, date: value.date, date_end: value.end };

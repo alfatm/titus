@@ -1226,3 +1226,43 @@ fn database_roots_unchanged_write_nothing_and_are_never_created() -> erris::Resu
     }
     Ok(())
 }
+
+/// A relation (D-055) comes back with a version: the database its property points at, the relation its other side
+/// reads, and the rows a row's value names.
+/// Mutation this catches: a property's plain keys matched only by its name and type, so a `target` changed or a
+/// `mirror` removed since stays as it is now; a row's `rows` value matched by kind and not by its ids.
+#[test]
+fn a_relation_reads_as_the_versions() -> erris::Result<()> {
+    let one = "0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5";
+    let two = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+    let rows = |ids: &[&str]| object(&[("rows", Any::from(ids.iter().map(|id| Any::from(*id)).collect::<Vec<Any>>()))]);
+    let db = Page::new(1);
+    let props = db.doc.get_or_insert_map(PROPS);
+    let values = db.doc.get_or_insert_map(VALUES);
+    {
+        let mut txn = db.doc.transact_mut();
+        let back = props.insert(&mut txn, "back", MapPrelim::default());
+        back.insert(&mut txn, "type", "relation");
+        back.insert(&mut txn, "target", one);
+        back.insert(&mut txn, "mirror", "m1");
+        values.insert(&mut txn, "rel", rows(&[one, two]));
+    }
+    let version = db.state();
+    {
+        let mut txn = db.doc.transact_mut();
+        let back = map_at(&props, &txn, "back")?;
+        back.insert(&mut txn, "target", two);
+        back.remove(&mut txn, "mirror");
+        values.insert(&mut txn, "rel", rows(&[two]));
+    }
+    let after = revert_applied(&db, &version)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let back = root_entry(&txn, PROPS, "back")?;
+    be::eq!(back.get(&txn, "target"), Some(Out::Any(Any::from(one))), "the database pointed at comes back")?;
+    be::eq!(back.get(&txn, "mirror"), Some(Out::Any(Any::from("m1"))), "and the relation the other side reads")?;
+    let restored = be::some!(txn.get_map(VALUES), "the values")?;
+    be::eq!(restored.get(&txn, "rel"), Some(Out::Any(rows(&[one, two]))), "and the rows the value named")?;
+    Ok(())
+}
