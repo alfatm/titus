@@ -13,6 +13,7 @@
 	import { fieldName } from '../labels';
 	import type { Field, Row, Words } from '../../types';
 	import RowFault from '../RowFault.svelte';
+	import SubBadge from '../SubBadge.svelte';
 	import { holds } from '../view-rows';
 	import type { RowFault as Fault } from '../view-rows';
 
@@ -31,7 +32,8 @@
 		oncontextmenu,
 		onmenu,
 		onretry,
-		ongiveup
+		ongiveup,
+		sub = null
 	}: {
 		row: Row;
 		/** The card's key among the board's stops. */
@@ -51,6 +53,8 @@
 		onmenu: (anchor: HTMLElement) => void;
 		onretry: (prop: string) => void;
 		ongiveup: (prop: string) => void;
+		/** Its sub-items and how many are done (D-064); null: none. */
+		sub?: { done: number | null; total: number } | null;
 	} = $props();
 
 	const shown = $derived(fields.filter((f) => holds(f, row)));
@@ -76,6 +80,9 @@
 			<span class="sr">{`${name}: `}</span><CellValue {field} {row} {words} wrap />
 		</div>
 	{/each}
+	{#if sub !== null}
+		<SubBadge done={sub.done} total={sub.total} />
+	{/if}
 	{#if !readonly}
 		<div class="tools">
 			{#if faults.length > 0}

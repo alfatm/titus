@@ -8,7 +8,7 @@ rows made, opened beside the database or as a page, duplicated, dragged and tras
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
 database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
 or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
-database's templates, and a rollup shows what a row's related rows come to.
+database's templates, and a rollup shows what a row's related rows come to. Rows can stand as a tree of sub-items (D-064).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -83,7 +83,7 @@ owner's word, formulas with it.
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline, chart, form, feed |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items, dependencies, automations, a customised row layout |
+| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once, sub-items | dependencies, automations, a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -138,7 +138,7 @@ Where the database's page differs from offidia, as a member meets it:
 | Delete or a cut over a range | the title and computed cells are left, said when nothing else was there | a row's title is its page's name: a range swept by Delete should not leave a column of *Untitled* |
 | A paste's Ctrl+Z | the cells and the options it made, one step; the rows it made past the last are not taken back, each goes to the trash on its own | the rows are pages made on the server, as an import's are |
 | Rows ticked | in a table, a list and a gallery: a checkbox before the row (at a card's corner), shown on hover, on the focused row and while any is ticked, Shift with a press for the run between, the header's for all shown, Shift+Space from the keys; Escape clears; this tab's own, kept while the view stands; a board and a calendar tick nothing | offidia ticks rows of every view, the board's and the calendar's too |
-| A ticked row the filter or the search hides | stays ticked and is counted apart (*Selected: 5, hidden by the filter: 2*); every act touches only the rows shown, its button saying how many | offidia acts on every row ticked, seen or not: a filter changed under the ticks would trash rows nobody sees |
+| A ticked row the filter, the search or a folded parent hides | stays ticked and is counted apart (*Selected: 5, not shown: 2*); every act touches only the rows shown, its button saying how many | offidia acts on every row ticked, seen or not: a filter changed under the ticks would trash rows nobody sees |
 | A range and ticks | never at once: a tick drops the range of cells, a range of more than one cell clears the ticks | the bar acting on rows while cells stand marked would leave it unclear what Delete or a paste touches |
 | The bar over ticked rows | *Select all shown*, *Set a property* (its editor as a cell's; a checkbox ticked or not), *Duplicate*, *Copy links*, *Move to trash*, ✕; reached by Tab, ← → between its buttons; in the trash *Copy links* alone | offidia's bar has no *Copy links*: a row is a page here, and a list of their links is what is sent on |
 | A property set for many rows | one step of Ctrl+Z over all of them; the value as the editor gives it, the same for each row (a multi-select's options replaced, not added) | one press, one step; adding to each row's own options would need an editor that shows several values at once |
@@ -174,6 +174,10 @@ Where the database's page differs from offidia, as a member meets it:
 | A template moved to the trash | from its ⋯, with *Undo*, restored from the trash; offidia deletes it and the pages under it for good | a template is a page, and a page is trashed, never deleted at a press |
 | A row made from a template | shown at once, the view's values over the template's; refused when the template is gone meanwhile, with *Try again* and *Empty row* | it is a copy made on the server, which can refuse it; offidia, with one document, cannot be refused |
 | *Save as template* | in a row's ⋯ and its page's: a copy of the row with the pages under it becomes a template of its database; offidia's row saves only as a page template | a row's values mean nothing outside its database |
+| Sub-items turned on | over a relation to itself that carries the role of parent, made or chosen in the view's settings (D-064); offidia keeps the setting beside the properties | the role travels with the relation, and one place says whether they are on |
+| A sub-item whose parent the filter hides | its parents drawn dimmed above it, not counted, ticked or exported; offidia shows it at the top level, out of its place | a sub-item read without its parent loses what it is part of |
+| Open and folded sub-items | each member's own, kept in the browser per view, folded at first; offidia keeps them in the document for everyone | one member opening a branch should not open it under the team |
+| A parent's sub-items on a board's or a gallery's card | `↳ 2/5` with a bar of the share done; offidia shows the count alone | the share done is what a parent's card is read for |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -552,3 +556,50 @@ from the row's document when the card is drawn; nothing of it is kept in the row
   would open a thousand pages to show twenty.
 - A preview column in PostgreSQL beside the copy of the values: every edit of every page would write it, for the few
   databases shown as galleries, and it is a second truth beside the document (D-052).
+
+## D-064. Sub-items are a relation of a database to itself that carries the role of parent (2026-12-26)
+
+**Problem:** a task is broken into smaller ones, and a team wants to see and move them as a tree in their table: a
+row's sub-items under it, folded or open, how many are done. Notion and offidia both keep this; Titus had relations to
+oneself already (D-055), but nothing read one of them as a tree.
+
+**Decision:** sub-items are turned on in a view's settings, over a relation of the database to itself, which then takes
+the role of parent: its value names a row's parent, its other side lists the sub-items.
+
+| What | The contract |
+|---|---|
+| Turned on | *Sub-items* in the view's settings: a new pair, *Parent item* and *Sub-items*, hidden in every view; or over a relation to itself that stands; one step of Ctrl+Z |
+| Turned off | the properties kept, the role gone; or the pair deleted, as deleting a property is, with *Undo* |
+| The role | acts while the property stands, is a relation, holds its value and names its own database; two such: the first in order |
+| A row's parent | the first row its value names that stands and is not itself; written, one row or none; in a loop the row with the least id has none |
+| Never a row's parent | the row itself and what stands under it: refused by the picker, a drop and a paste, on its other side too; a row chosen there as a sub-item moves, its old parent let go |
+| A parent trashed or moved out | its sub-items stand at the top level; their value is kept |
+| How a view shows them | *Nested* (the default), *Parent items only* (counts, calculations, CSV, the panel's next and previous too), *Flat* |
+| Nested | in a table and a list: indented, a toggle, siblings in the view's order; folded at first, open or folded for each member, kept in the browser per view; *Expand all* and *Collapse all*; words in the search box open everything |
+| A sub-item whose parent the filter hides | its parents drawn dimmed above it, saying why; they are not counted, ticked, copied, calculated or exported; a grouped view brings in no parent, a sub-item whose parent is in another group stands at its group's top |
+| Counts and calculations | over every row the filter keeps, folded ones included |
+| A board, a gallery, a calendar | every row; a card says `↳ 2/5` with a bar of the share done: done by the first status's *Done* group, else the first checkbox; with neither, the count alone |
+| *+ New sub-item* | under an open parent's sub-items and in a row's menu: made after the last sibling with the filter's values and the default template, the parent opened, its title to type |
+| Dragged | onto a row's middle: under it, which opens; near its edge: beside it at its level, placed when no sort stands; below the last row: the top level; never onto itself or what stands under it; grouped, the group's value written too; place and parent one step |
+| Keys on a title | Alt+→ and Alt+← open and fold; Alt+Shift+→ moves the row under the row above at its level, Alt+Shift+← out to its parent's level, after its parent; arrows walk what is drawn |
+| Ticks | only what is drawn; a parent ticked is one row; *Move to trash* on a parent leaves its sub-items at the top level and says how many |
+| A row duplicated | keeps its parent |
+| A row's page | its parents as a path, its sub-items with `3/5 done (60%)`, each a link marked done or not, *+ Add sub-item*; from the rows read for its relations, nothing read twice |
+| *Progress* | a rollup over *Sub-items* of the share done; a checkbox *Done* made when nothing says done; offered while the other side stands and no such rollup exists |
+| A locked database | parents change; the role, the pair and how a view shows them do not |
+
+**Why:**
+- One side held (D-055): the parent is one value in the child's own document, so moving a row writes one row, and the
+  sub-items are read backwards, never kept twice.
+- The role on the property, not a kind of its own: a relation a team already keeps can become the tree, and turning it
+  off loses no value.
+- Folding is each member's own, as folded groups are: one member opening a branch does not open it under the team.
+- The cost: the tree is worked out in every reader's browser at each change of the rows, about a millisecond for ten
+  thousand; a parent hidden by the filter is drawn though it does not match, which a reader has to learn; keys and drag
+  have one more meaning in a table and a list.
+
+**Rejected:**
+- A list of children kept in the parent: every move would write two rows, and a row in two lists would need repair.
+- The tree of pages (D-052): rows are already pages under their database; nesting their pages would move them out of it.
+- offidia's setting kept beside the properties: a role on the relation travels with it through a copy and a CSV of the
+  database, and one place says whether sub-items are on.

@@ -8,7 +8,8 @@
 // A relation names the database it points at by its page's id, and its other side names the relation it reads (D-055);
 // one naming neither as the shape writes them is skipped, as a malformed entry is, so nothing writes into what it cannot
 // point at. A formula's or a rollup's result type is not known here (D-057, D-061): what a view sets on one is kept when
-// it fits any result type, and cleaned by the result's own once they are worked out (`withResults`).
+// it fits any result type, and cleaned by the result's own once they are worked out (`withResults`). A relation's role
+// and a view's way of showing sub-items are read as stored (D-064); whether the role acts is `parentProperty`'s.
 
 import * as Y from 'yjs';
 
@@ -18,6 +19,8 @@ import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
+import { ROLES, SUB_MODES } from './sub-items';
+import type { Role, SubMode } from './sub-items';
 import { readPrefix, validPageId } from './values';
 import {
 	CARD_SIZES,
@@ -115,6 +118,8 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			if (!validPageId(target) || (mirror !== undefined && !validId(mirror))) continue;
 			property.target = target;
 			if (mirror !== undefined) property.mirror = mirror;
+			const role = roleOf(map.get('role'));
+			if (role !== undefined) property.role = role;
 		}
 		out.push(property);
 		if (out.length >= PROPERTIES_MAX) break;
@@ -198,6 +203,16 @@ function cardSizeOf(stored: unknown): CardSize | undefined {
 	return CARD_SIZES.find((size) => size === stored);
 }
 
+/** A relation's role (D-064): one of `ROLES`; anything else reads as none. Whether it acts is `parentProperty`'s. */
+function roleOf(stored: unknown): Role | undefined {
+	return ROLES.find((role) => role === stored);
+}
+
+/** How a view shows sub-items: one of `SUB_MODES`; anything else reads as nested. */
+function subOf(stored: unknown): SubMode | undefined {
+	return SUB_MODES.find((mode) => mode === stored);
+}
+
 /** A database's document as the client shows it. */
 export function readDatabase(doc: Y.Doc): Database {
 	const props = doc.getMap<unknown>('props');
@@ -244,6 +259,8 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (card !== undefined) view.card = card;
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
+			const sub = subOf(map.get('sub'));
+			if (sub !== undefined) view.sub = sub;
 			return view;
 		});
 	const viewIds = new Set(viewsRoot.keys());

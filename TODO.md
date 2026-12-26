@@ -303,3 +303,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of a related database's rows, even one no rollup reads, so every row's rollups are worked out again then.
 - frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
 - frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.
+- backend/crates/seed/src/database.rs: the demo's databases have no sub-items; offidia's tasks could stand as a tree once the seed writes a relation to itself with the role of parent (D-064).
+- frontend/src/lib/collab/RowHead.svelte:290: *+ Add sub-item* on a row's page makes an empty row: a page has no view, so neither a filter's values nor the view's default template are put in, as *+ New sub-item* in a view puts them.
+- frontend/src/lib/collab/RowHead.svelte:257: the picker's rule on a row's page (never its own parent nor what stands under it) is pinned by the node tests of `pickRule` alone, no browser test opens the picker there.
+- frontend/src/lib/database/ui/DatabaseView.svelte:468: *Parent items only* (counts, calculations, CSV, the panel's next and previous) and the nested lines' wiring are pinned by the node tests of `subLines` and the table's test alone; no test mounts the whole view.
+- frontend/src/lib/database/ui/DatabaseList.svelte:320: the list's nesting (toggle, keys, drag, dimmed parents) shares the table's helpers but has no browser test of its own.
+- frontend/src/lib/database/ui/gallery/GalleryCard.svelte:131: a gallery card's sub-items badge is the board card's, tested on the board only.

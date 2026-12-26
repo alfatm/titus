@@ -137,6 +137,9 @@
 			get unseen() {
 				return relations?.unseen(current(), [row.id]) ?? 0;
 			},
+			get rule() {
+				return relations?.rule?.(current(), [row.id]);
+			},
 			set: (value: Value | null) => {
 				const f = current();
 				const ok = store(f, value);

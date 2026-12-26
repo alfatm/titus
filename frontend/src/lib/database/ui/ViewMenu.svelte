@@ -2,13 +2,15 @@
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
 	gallery, beside them, what its cards preview and their size), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
-	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Everything here is shared at once
+	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
+	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
+	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
 	gone the menu closes.
 -->
 <script lang="ts">
-	import { Copy, Download, GripVertical, Trash2, Upload } from '@lucide/svelte';
+	import { ChevronsDownUp, ChevronsUpDown, Copy, Download, GripVertical, Percent, Trash2, Upload } from '@lucide/svelte';
 	import { tick, untrack } from 'svelte';
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 
@@ -17,6 +19,7 @@
 	import { GROUPED_TYPES } from '../group';
 	import { CARD_SIZES, NO_COVER, TITLE, VIEW_KINDS, fieldMap } from '../types';
 	import type { CardSize, Database, View } from '../types';
+	import { childrenProperty, parentCandidates, parentProperty, progressOf } from '../sub-items';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -29,7 +32,9 @@
 		ondeleted,
 		oncsv,
 		oncsvin,
-		onopen
+		onopen,
+		self,
+		onopenall
 	}: {
 		database: Database;
 		view: View;
@@ -45,6 +50,10 @@
 		oncsvin?: () => void;
 		/** A view was made here (a copy): the owner may show it. */
 		onopen?: (viewId: string) => void;
+		/** The database's page id: what its sub-items' relation points at (D-064); absent, they are not offered. */
+		self?: string;
+		/** *Expand all* (true) and *Collapse all*, where the view nests. */
+		onopenall?: (open: boolean) => void;
 	} = $props();
 
 	const id = $props.id();
@@ -81,6 +90,35 @@
 	});
 
 	const nameOf = (v: View): string => (v.name.trim() === '' ? kindLabel(v.kind) : v.name);
+
+	// ---- Sub-items (D-064) ----
+
+	const parent = $derived(self === undefined ? undefined : parentProperty(database, self));
+	const children = $derived(parent === undefined ? undefined : childrenProperty(database, parent));
+	const candidates = $derived(self === undefined ? [] : parentCandidates(database, self));
+	const progress = $derived(children === undefined ? undefined : progressOf(database, children.id));
+	/** The relation sub-items are turned on over: '' a new pair. */
+	let subFrom = $state('');
+
+	function turnOn(): void {
+		if (edit === null || self === undefined) return;
+		const standing = candidates.find((p) => p.id === subFrom);
+		if (standing !== undefined) edit.useAsParent(self, standing.id);
+		else edit.turnOnSubItems(self, { parent: m.db_sub_parent_name(), children: m.db_sub_children_name() });
+	}
+
+	function turnOff(drop: boolean): void {
+		if (edit === null || self === undefined) return;
+		const names = edit.turnOffSubItems(self, drop);
+		if (names !== null && names.length > 0) ondeleted?.(names.join(', '));
+	}
+
+	function addProgress(): void {
+		if (edit === null || self === undefined) return;
+		edit.addProgress(self, { progress: m.db_sub_progress_name(), done: m.db_sub_done_name() });
+	}
+
+	const modeLabel = (mode: View['sub']): string => (mode === 'parents' ? m.db_sub_parents() : mode === 'flat' ? m.db_sub_flat() : m.db_sub_nested());
 
 	function rename(): void {
 		if (view === undefined || edit === null || !nameEl || !dirty) return;
@@ -253,6 +291,76 @@
 								</div>
 							{/if}
 						{/each}
+					</div>
+				{/if}
+				{#if self !== undefined && (edit !== null || parent !== undefined)}
+					<div class="sec" id={`${id}-sub`}>{m.db_sub_title()}</div>
+					<div class="subs" role="group" aria-labelledby={`${id}-sub`} data-sub-settings>
+						{#if parent === undefined}
+							<p class="note">{m.db_sub_about()}</p>
+							{#if candidates.length > 0}
+								<label class="row">
+									<span class="lb">{m.db_sub_parent_prop()}</span>
+									<select class="sel" bind:value={subFrom} data-sub-from>
+										<option value="">{m.db_sub_new_pair()}</option>
+										{#each candidates as p (p.id)}
+											<option value={p.id}>{fieldName(p)}</option>
+										{/each}
+									</select>
+								</label>
+							{/if}
+							<button type="button" class="pb" onclick={turnOn} data-sub-on><span class="lb">{m.db_sub_turn_on()}</span></button>
+						{:else}
+							<p class="note" data-sub-pair>
+								{children === undefined
+									? m.db_sub_props_one({ parent: fieldName(parent) })
+									: m.db_sub_props({ parent: fieldName(parent), children: fieldName(children) })}
+							</p>
+							{#if edit !== null}
+								<label class="row">
+									<span class="lb">{m.db_sub_mode()}</span>
+									<select
+										class="sel"
+										value={view.sub ?? ''}
+										onchange={(event) => {
+											const v = event.currentTarget.value;
+											edit?.setSub(given.id, v === 'parents' || v === 'flat' ? v : null);
+										}}
+										data-sub-mode
+									>
+										<option value="">{m.db_sub_nested()}</option>
+										<option value="parents">{m.db_sub_parents()}</option>
+										<option value="flat">{m.db_sub_flat()}</option>
+									</select>
+								</label>
+							{:else}
+								<p class="note">{m.db_sub_mode()}: {modeLabel(view.sub)}</p>
+							{/if}
+							{#if view.sub === undefined && view.kind !== 'table' && view.kind !== 'list'}
+								<p class="note">{m.db_sub_layout()}</p>
+							{/if}
+							{#if onopenall !== undefined}
+								<div class="pair">
+									<button type="button" class="pb" onclick={() => onopenall?.(true)} data-sub-expand>
+										<ChevronsUpDown size={14} aria-hidden="true" /><span class="lb">{m.db_sub_expand_all()}</span>
+									</button>
+									<button type="button" class="pb" onclick={() => onopenall?.(false)} data-sub-collapse>
+										<ChevronsDownUp size={14} aria-hidden="true" /><span class="lb">{m.db_sub_collapse_all()}</span>
+									</button>
+								</div>
+							{/if}
+							{#if edit !== null && children !== undefined && progress === undefined}
+								<button type="button" class="pb" onclick={addProgress} data-sub-progress>
+									<Percent size={14} aria-hidden="true" /><span class="lb">{m.db_sub_progress_add()}</span>
+								</button>
+							{/if}
+							{#if edit !== null}
+								<button type="button" class="pb" onclick={() => turnOff(false)} data-sub-off><span class="lb">{m.db_sub_off_keep()}</span></button>
+								<button type="button" class="pb danger" onclick={() => turnOff(true)} data-sub-drop>
+									<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_sub_off_drop()}</span>
+								</button>
+							{/if}
+						{/if}
 					</div>
 				{/if}
 				<div class="acts">
@@ -449,6 +557,26 @@
 		border-top: 1px solid var(--line);
 		margin-top: 6px;
 		padding-top: 4px;
+	}
+
+	.subs {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.note {
+		margin: 2px 8px 6px;
+		color: var(--muted);
+		font-size: 13px;
+		line-height: 1.4;
+	}
+
+	.pair {
+		display: flex;
+	}
+
+	.pair .pb {
+		flex: 1;
 	}
 
 	.pb {
