@@ -10,7 +10,7 @@ import { TITLE_NAMES, cellValue, csvPlain, cutText, guessType } from './csv';
 import type { LeftWhy } from './csv';
 import { COMPUTED_TYPES, NAME_MAX, PROPERTIES_MAX, TITLE, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value } from './types';
-import { parseValue, rowValue, sameValue } from './values';
+import { filesText, parseValue, rowValue, sameValue } from './values';
 
 /** A column made a new property of a guessed type. */
 export const NEW_PROPERTY = '+';
@@ -127,6 +127,12 @@ export function matchColumns(head: readonly string[], database: Database): strin
 /** Whether a property is written by no member: the row's own facts, a row's number, the other side of a relation. */
 function unwritten(property: Property): boolean {
 	return COMPUTED_TYPES.has(property.type) || property.mirror !== undefined;
+}
+
+/** Whether a cell says what the row holds: files by their text, so a link's own name, which no text carries, stays. */
+function sameCell(held: Value | undefined, said: Value): boolean {
+	if (held !== undefined && 'files' in held && 'files' in said) return filesText(held.files) === filesText(said.files);
+	return sameValue(held, said);
 }
 
 /** A key as a text compares: trimmed, case aside. */
@@ -395,7 +401,7 @@ export function planCsv(
 		if (row === undefined) continue;
 		const changed = new Map<string, Value>();
 		if (one.title !== null && one.title !== row.title) changed.set(TITLE, { text: one.title });
-		for (const [prop, value] of one.values) if (!sameValue(row.values.get(prop), value)) changed.set(prop, value);
+		for (const [prop, value] of one.values) if (!sameCell(row.values.get(prop), value)) changed.set(prop, value);
 		if (changed.size === 0) {
 			plan.unchanged += one.lines;
 			continue;

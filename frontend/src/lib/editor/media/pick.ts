@@ -20,6 +20,7 @@ export function pickFile(accept: string): Promise<File | null> {
 		input.click();
 	});
 }
+
 /** The system's file picker for any number of files of `accept` (as `pickFile`): those chosen, none when the person
  * closed it. Call it from a click or a key handler. */
 export function pickFiles(accept: string): Promise<File[]> {
