@@ -1,0 +1,81 @@
+/**
+ * A database and its rows as files (client project): the table of every row and every property, in Markdown and
+ * HTML, the CSV beside it, and a row's properties under its title. Each test names in a comment the mutation it
+ * catches.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { workspaceLinks } from '#lib/editor/model/export-links';
+import * as m from '#lib/paraglide/messages.js';
+import { databaseCsv, databaseHtml, databaseMarkdown, exportFields, rowHtml, rowMarkdown } from './database';
+import { DATABASE, FIRST_VALUES, WORDS, row } from './test-database';
+
+const ORIGIN = 'https://titus.test';
+const LINKS = workspaceLinks(ORIGIN, 'Picture');
+const TITLE = m.db_type_title();
+const ROWS = [row('r1', 'First, "one"', FIRST_VALUES), row('r2', '')];
+
+describe('a database written out', () => {
+	it('takes the title first, then every property in its first view’s order, the hidden ones last', () => {
+		// Catches: the properties in their own order, the hidden column left out or kept in its place, the title
+		// placed where the view moved it.
+		expect(exportFields(DATABASE).map((field) => field.id)).toEqual(['title', 'st', 'tags', 'amount', 'site', 'mail', 'by', 'note']);
+	});
+
+	it('as a Markdown table: every row in its order, a cell as the app shows it, a link a link', () => {
+		// Catches: the view's filter or sort applied (the first row left out, the rows reversed); a deleted option
+		// shown, or the value a number cannot read shown as text; a title not linking to its row; a `|` or a line
+		// break left to break the row; an untitled row left blank.
+		const table = databaseMarkdown(DATABASE, ROWS, WORDS, LINKS);
+		expect(table.split('\n')).toEqual([
+			`| ${TITLE} | Status | Tags | Amount | Site | Mail | Made by | Note |`,
+			'| --- | --- | --- | --- | --- | --- | --- | --- |',
+			`| [First, "one"](${ORIGIN}/p/r1) | Done | a, "b" |  | [example.com](https://example.com) | [a@b.c](mailto:a@b.c) | Ada | Line one<br>line two, "q" |`,
+			`| [Untitled](${ORIGIN}/p/r2) |  |  |  |  |  | Ada |  |`
+		]);
+	});
+
+	it('as an HTML table: options as pills in their colours, links as links, text escaped', () => {
+		// Catches: a pill without its colour, or a colour made up for an option with none; quotes and angle brackets
+		// written raw; a URL leading to its text rather than through https.
+		const html = databaseHtml(DATABASE, [row('r1', '<b>"x"</b>', FIRST_VALUES), row('r2', '', new Map([['st', { options: ['doing'] }]]))], WORDS, LINKS);
+		expect(html).toContain(`<thead><tr><th>${TITLE}</th><th>Status</th>`);
+		expect(html).toContain(`<td><a href="${ORIGIN}/p/r1">&lt;b&gt;&quot;x&quot;&lt;/b&gt;</a></td>`);
+		expect(html).toContain('<td><span class="pill" data-color="green_bg">Done</span></td>');
+		expect(html).toContain('<td><span class="pill" data-color="red_bg">a, &quot;b&quot;</span></td>');
+		expect(html).toContain('<td><span class="pill">Doing</span></td>');
+		expect(html).toContain('<td><a href="https://example.com">example.com</a></td>');
+		expect(html).not.toContain('gone');
+	});
+
+	it('as a CSV: every row and every property in the same order, names with commas and quotes quoted', () => {
+		// Catches: the CSV written from the view (its hidden column left out, its filter applied); the title's column
+		// with no name; a comma or a quote left to split a cell.
+		const csv = databaseCsv(DATABASE, ROWS, WORDS);
+		expect(csv.split('\r\n')).toEqual([
+			`﻿${TITLE},Status,Tags,Amount,Site,Mail,Made by,Note`,
+			'"First, ""one""",Done,"a, ""b""",,example.com,a@b.c,Ada,"Line one\nline two, ""q"""',
+			',,,,,,Ada,'
+		]);
+	});
+});
+
+describe('a row written out', () => {
+	it('in Markdown: a line each for the properties that hold something, in the database’s own order', () => {
+		// Catches: the view's order in place of the database's; an empty property written; a value the property cannot
+		// read written; a line break left to split the line.
+		expect(rowMarkdown(DATABASE, row('r1', 'First', FIRST_VALUES), WORDS)).toBe(
+			['Note: Line one line two, "q"', 'Status: Done', 'Tags: a, "b"', 'Site: example.com', 'Mail: a@b.c', 'Made by: Ada'].join('\n')
+		);
+	});
+
+	it('in HTML: a two-column table, a value as the table’s cell shows it; nothing for a row holding nothing', () => {
+		// Catches: the names and the values in one column; an option written as plain text; an empty table written for
+		// a row of a database with no property.
+		const html = rowHtml(DATABASE, row('r1', 'First', FIRST_VALUES), WORDS, LINKS);
+		expect(html.startsWith('<table class="properties"><tbody><tr><th>Note</th><td>Line one\nline two, &quot;q&quot;</td></tr>')).toBe(true);
+		expect(html).toContain('<tr><th>Status</th><td><span class="pill" data-color="green_bg">Done</span></td></tr>');
+		expect(html).not.toContain('Amount');
+		expect(rowHtml({ ...DATABASE, properties: [] }, row('r1', 'First', FIRST_VALUES), WORDS, LINKS)).toBe('');
+	});
+});

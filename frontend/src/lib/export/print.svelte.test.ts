@@ -18,6 +18,24 @@ const OUT = 'cccccccc-3333-4333-8333-333333333333';
 const ID = 'cd'.repeat(32);
 
 describe('the print', () => {
+	it("writes what a page holds beside its blocks, with the set's links: a database's icon and table", () => {
+		// Catches: the extra left out of the PDF; written with the workspace's links, so a row of the set is left
+		// for the app; the icon written under the title.
+		const pages: ReadPage[] = [
+			{ id: A, title: 'Tasks', blocks: [] },
+			{ id: B, title: 'Row', blocks: [] }
+		];
+		const links = workspaceLinks(ORIGIN, 'Picture', true);
+		const extraOf = (page: ReadPage, set: typeof links) =>
+			page.id === A ? { icon: '📋', lead: `<table><tr><td><a href="${set.page(B)}">Row</a></td></tr></table>` } : {};
+		const doc = printDocument(pages, 'Untitled', () => null, () => [], 'en', links, extraOf);
+		expect(doc).toContain(
+			`<article id="x-${A}"><div class="page-header-icon"><span class="icon">📋</span></div><h1>Tasks</h1>` +
+				`<table><tr><td><a href="#x-${B}">Row</a></td></tr></table></article>`
+		);
+		expect(doc).toContain(`<article id="x-${B}"><h1>Row</h1></article>`);
+	});
+
 	it('pages in one document', () => {
 		// Catches: links into the set left at the workspace (a sub-page, a mention, a typed address of a block of one);
 		// a page outside the set sent inside it; the second page without its own `h1` or article; the breadcrumb of

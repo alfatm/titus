@@ -1,7 +1,7 @@
 /**
  * The Chromium project (see `vitest.config.ts`): *Export…* from the tree's row menu. The whole shell mounts as in
- * `language-and-row-menu.browser.test.ts`, over the real `RpcClient` on a stand-in `fetch` that answers the tree and
- * the page's history; the download and the toast are spies. Each test names in a comment the mutation it catches.
+ * `language-and-row-menu.browser.test.ts`, over the real `RpcClient` on a stand-in `fetch` that answers the tree, the
+ * pages under a page and the page's history; the download and the toast are spies. Each test names in a comment the mutation it catches.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as browserPage } from 'vitest/browser';
@@ -21,7 +21,7 @@ import Shell from '#lib/shell/Shell.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import '../../app.css';
-import { closeExport, exportDialog } from './export-dialog.svelte';
+import { closeExport, exportDialog, openExport } from './export-dialog.svelte';
 import { runExport } from './archive.svelte';
 import { printHtml } from './print';
 
@@ -45,6 +45,9 @@ const OPEN = '11111111-1111-4111-8111-111111111111';
 const PLAN = '22222222-2222-4222-8222-222222222222';
 const CHILD = '33333333-3333-4333-8333-333333333333';
 const ASSET = 'ab'.repeat(32);
+/** A database standing in the tree, and its row, which the tree leaves out. */
+const BASE = '44444444-4444-4444-8444-444444444444';
+const ROW = '55555555-5555-4555-8555-555555555555';
 
 function envelope(body: unknown): Response {
 	return { ok: true, status: 200, json: async () => body } as Response;
@@ -69,6 +72,32 @@ function wire(id: string, title: string, parent: string | null = null): Page {
 /** The tree: the page open in this tab, the page exported, and its sub-page. */
 const TREE: Page[] = [wire(OPEN, 'Open one'), wire(PLAN, 'Plan'), wire(CHILD, 'Child', PLAN)];
 
+/** What `under` answers over `pages` for `id`, as the server would: the page, the pages above it from the top, those
+ * under it depth first, the first 200 of them; a page not among them is `not_found`. */
+function underOf(pages: Page[], id: string): Response {
+	const page = pages.find((one) => one.id === id);
+	if (page === undefined) return envelope({ errors: [{ code: 'not_found', message: 'no page' }] });
+	const above: Page[] = [];
+	let at = pages.find((one) => one.id === page.parent_id);
+	while (at !== undefined) {
+		above.unshift(at);
+		const parent = at.parent_id;
+		at = pages.find((one) => one.id === parent);
+	}
+	const below: Page[] = [];
+	const walk = (parent: string): void => {
+		for (const one of pages.filter((candidate) => candidate.parent_id === parent)) {
+			below.push(one);
+			walk(one.id);
+		}
+	};
+	walk(id);
+	return envelope({ data: { page, above, pages: below.slice(0, 200), total: below.length } });
+}
+
+/** The page an `under` call asks for. */
+const askedId = (init?: RequestInit): string => (JSON.parse(String(init?.body)) as { id: string }).id;
+
 /** The pictures `Plan` holds, in order: by default its one uploaded picture. */
 let planPictures: { src: string; name: string }[] = [];
 /** The ids the pictures of `Plan` were given at its last read. */
@@ -78,7 +107,25 @@ let pictureIds: string[] = [];
 function stored(id: string): string {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
-	if (id === CHILD) {
+	if (id === BASE) {
+		model.setTitle('Tasks');
+		doc.transact(() => {
+			const status = new Y.Map<unknown>();
+			status.set('name', 'Status');
+			status.set('type', 'select');
+			status.set('pos', 'a0');
+			const options = new Y.Map<unknown>();
+			const done = new Y.Map<unknown>();
+			done.set('name', 'Done');
+			done.set('pos', 'a0');
+			options.set('o1', done);
+			status.set('options', options);
+			doc.getMap('props').set('st', status);
+		});
+	} else if (id === ROW) {
+		model.setTitle('Row one');
+		doc.getMap('values').set('st', { options: ['o1'] });
+	} else if (id === CHILD) {
 		model.setTitle('Child');
 		model.insert({}, [{ type: 'p', indent: 0, html: 'Child text' }]);
 	} else {
@@ -232,6 +279,7 @@ describe('Export… in the tree', () => {
 		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/api/pages/under')) return underOf(TREE, askedId(init));
 			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			if (path.endsWith('/api/pages/page/version/list')) return envelope({ data: VERSIONS });
 			if (path.endsWith('/api/pages/page/version/get')) {
@@ -450,14 +498,14 @@ describe('Export… in the tree', () => {
 		// member cannot tell what to change; a thrown run leaving the dialog running or wordless.
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const standing = fetchStub.getMockImplementation()!;
-		/** What the run's fresh read of the tree answers; the dialog's own cached answer stays `TREE`. */
+		/** What the run's fresh read of the pages answers; the dialog's own first read stays over `TREE`. */
 		let runTree: () => Page[] = () => TREE;
-		let treeReads = 0;
+		let underReads = 0;
 		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
-			if (!String(url).endsWith('/api/pages/tree')) return standing(url, init);
-			treeReads += 1;
-			if (treeReads === 1) return envelope({ data: TREE });
-			return envelope({ data: runTree() });
+			if (!String(url).endsWith('/api/pages/under')) return standing(url, init);
+			underReads += 1;
+			if (underReads === 1) return underOf(TREE, askedId(init));
+			return underOf(runTree(), askedId(init));
 		});
 		const alert = (): string => dialog()?.querySelector('[role="alert"]')?.textContent?.trim() ?? '';
 		const retry = async (expected: string): Promise<void> => {
@@ -469,7 +517,7 @@ describe('Export… in the tree', () => {
 		await openFromTree(PLAN);
 		checkbox('export-subpages')!.click();
 		runTree = () => [...TREE, ...Array.from({ length: 200 }, (_, i) => wire(`p-${i}`, `Sub ${i}`, PLAN))];
-		await retry(m.export_too_many());
+		await retry(m.export_too_many({ n: 202 }));
 		runTree = () => TREE.filter((one) => one.id !== PLAN && one.id !== CHILD);
 		await retry(m.export_gone({ title: 'Plan' }));
 		runTree = () => {
@@ -483,6 +531,53 @@ describe('Export… in the tree', () => {
 		expect(downloadStub).not.toHaveBeenCalled();
 		expect(toastSpy).not.toHaveBeenCalled();
 		warn.mockRestore();
+	});
+
+	it("on a database the box takes its rows' pages, and too many says the table and the CSV hold every row", async () => {
+		// Catches: the box counting the tree's pages under a database (none: the tree stops there) or saying sub-pages;
+		// the refusal past 200 not telling that the rows are in the table and the CSV without their pages.
+		const standing = fetchStub.getMockImplementation()!;
+		const tasks: Page = { ...wire(BASE, 'Tasks'), database: true };
+		const withBase = [...TREE, tasks];
+		let rows = 2;
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: withBase });
+			const under = Array.from({ length: rows }, (_, i) => wire(`row-${i}`, `Row ${i}`, BASE));
+			if (path.endsWith('/api/pages/under')) return underOf([...withBase, ...under], askedId(init));
+			return standing(url, init);
+		});
+		mountShell();
+		await openFromTree(BASE);
+		await expect.poll(() => checkbox('export-subpages')?.parentElement?.textContent?.trim()).toBe(m.export_subpages_rows({ n: 2 }));
+		checkbox('export-subpages')!.click();
+		rows = 201;
+		button(m.export_run())!.click();
+		await expect.poll(() => dialog()?.querySelector('[role="alert"]')?.textContent?.trim()).toBe(m.export_too_many_rows({ n: 202 }));
+		expect(downloadStub).not.toHaveBeenCalled();
+	});
+
+	it("a row's own Export… stands where the tree does not hold it, and writes the row with its properties", async () => {
+		// Catches: the dialog closing at once on a page the tree leaves out (a row's export never reachable); the row's
+		// title read from the tree only (the placeholder shown); the row written without its database's properties.
+		const standing = fetchStub.getMockImplementation()!;
+		const tasks: Page = { ...wire(BASE, 'Tasks'), database: true };
+		const row = wire(ROW, 'Row one', BASE);
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/places')) return envelope({ data: [{ page: row, standing: true, above: [tasks] }] });
+			if (path.endsWith('/api/pages/under')) return underOf([...TREE, tasks, row], askedId(init));
+			return standing(url, init);
+		});
+		mountShell();
+		await expect.poll(() => container?.querySelector(`.tnode[data-id="${PLAN}"]`) !== null).toBe(true);
+		openExport(ROW);
+		await expect.poll(() => dialog()?.querySelector('h2')?.textContent).toBe(m.export_title({ title: 'Row one' }));
+		button(m.export_run())!.click();
+		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
+		const [blob, name] = downloadStub.mock.calls[0] as [Blob, string];
+		expect(name).toBe('Row one.md');
+		expect(await blob.text()).toBe('# Row one\n\nStatus: Done\n');
 	});
 
 	it('the dialog closes when its page leaves the tree, and Cancel aborts a read under way', async () => {
@@ -689,7 +784,7 @@ describe('Export… in the tree', () => {
 				progress: () => {}
 			},
 			{
-				tree: async () => [{ id: 'R', parent_id: null, title: 'R' } as Page],
+				under: async () => ({ page: { id: 'R', parent_id: null, title: 'R', database: false } as Page, above: [], pages: [], total: 0 }),
 				readPage: async () => ({ id: 'R', title: 'R', blocks: [] }),
 				download: () => {}
 			}

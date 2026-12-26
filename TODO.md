@@ -234,3 +234,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/row-drop.ts:43: a row let go over a gap (lines not drawn yet while the view scrolls fast under a drag) lands at the next line drawn below it.
 - frontend/src/lib/database/ui/list/ListLine.svelte:79: a line's ⋯ is no Tab stop; the menu is reached by Shift+F10 or the context-menu key, and Alt+↑ ↓ moves the row, which nothing on screen tells.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:702: a column moved by Alt+Shift+← → steps over hidden columns (it lands beside the next one shown), and a hidden column keeps its place among all.
+- frontend/src/lib/export/archive.svelte.ts:747: a database exported with its CSV imports as two pages: the database from the CSV and its `.md` (or `.html`) beside it as a second page holding the table, until import reads an exported database as one.
+- frontend/src/lib/export/archive.svelte.ts:552: a sub-page or mention block names its page from the first 200 pages under the root; past them (a page with more than 200 sub-pages, exported without them) such a block is written untitled.
