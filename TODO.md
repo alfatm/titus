@@ -304,3 +304,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of a related database's rows, even one no rollup reads, so every row's rollups are worked out again then.
 - frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
 - frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the edge at which a dragged bar scrolls the view by itself is the scroller's, so at the left it starts under the table there rather than at its edge.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: a row without a date cannot be dated from the keyboard (Enter on its empty track opens the row); a press with the pointer is the only way there.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the side cells begin an edit on Enter, F2 or a press, not on a typed character, and Delete does not clear them, as a table's cells do; nor do they take a range, copy or paste.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the scale's labels are always drawn near the window only, never measured first to see whether the whole span would cost.
+- frontend/src/lib/database/timeline.ts (`fixedBy`): an end read from a worked-out end property keeps the bar still though a move of its start alone would not write it.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: side-cell editing, *Open* on the title, the narrow phone layout, print and ‹ › have no browser test of their own (‹ ›'s arithmetic is tested in `timeline.test.ts`).
