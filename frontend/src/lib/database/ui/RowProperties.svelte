@@ -3,7 +3,8 @@
 	database's own order, the title left out, read to a screen reader as a list of names and values. A value is edited by
 	`CellEditor` over it: a press, Enter, F2 or typing begins it, a checkbox ticks by a press, Enter or Space; Enter and
 	Escape bring the focus back to the value, Tab and Shift+Tab to the next or the last one. Delete clears, ↑ and ↓ go
-	between values, Ctrl+C copies a value's text. Names and values are Tab stops in reading order, as a form's fields.
+	between values, Ctrl+C copies a value's text, Ctrl+V pastes as the table pastes into one cell (`paste.ts`; a table
+	pasted gives its first cell). Names and values are Tab stops in reading order, as a form's fields.
 
 	It shows what it is given and calls back: the owner reads the row's values from its document and writes what `onset`
 	hands into it. A value refused (`onset` answers false) is said; what was typed stands in its field again, to be changed
@@ -26,6 +27,7 @@
 	import { fieldName } from './labels';
 	import NewProperty from './NewProperty.svelte';
 	import PropertyMenu from './PropertyMenu.svelte';
+	import { clipGrid, readPaste, refusedOne, writePaste } from './paste';
 	import PropLine from './row-props/PropLine.svelte';
 
 	interface Props {
@@ -264,8 +266,8 @@
 		const altGraph = event.getModifierState('AltGraph');
 		const ctrl = !altGraph && (event.ctrlKey || event.metaKey);
 		if (event.altKey && !altGraph) return;
-		// A copy goes to the focused value: the selection is brought into it, so the event is fired there.
-		if (ctrl && event.key === 'c') {
+		// A copy or a paste goes to the focused value: the selection is brought into it, so the event is fired there.
+		if (ctrl && (event.key === 'c' || event.key === 'v')) {
 			const selection = document.getSelection();
 			const el = event.target as HTMLElement;
 			if (selection !== null && !el.contains(selection.anchorNode)) selection.collapse(el, 0);
@@ -318,7 +320,22 @@
 		event.clipboardData.setData('text/plain', shown(field, row, words));
 	}
 
-	// A value is no field: the browser offers a copy on it only when the page says it takes one.
+	/** A paste into the focused value: read as its type reads it, the options it names made first; what cannot be read
+	 * is said and nothing is written. */
+	function onPaste(event: ClipboardEvent): void {
+		const field = valueOf(document.activeElement);
+		if (field === undefined || editing !== null || event.clipboardData === null) return;
+		event.preventDefault();
+		if (readonly) return;
+		const text = clipGrid(event.clipboardData.getData('text/html'), event.clipboardData.getData('text/plain'))[0]?.[0] ?? '';
+		const out = writePaste(readPaste([{ row: row.id, field, text, now: rowValue(field, row) }], words, edit === null), edit);
+		const refusal = out.refused[0];
+		if (refusal !== undefined) toast(refusedOne(refusal));
+		const set = out.sets[0];
+		if (set !== undefined) store(set.field, set.value);
+	}
+
+	// A value is no field: the browser offers a copy and a paste on it only when the page says it takes them.
 	$effect(() => {
 		const el = root;
 		if (el === undefined) return;
@@ -326,7 +343,11 @@
 			if (valueOf(document.activeElement) !== undefined) event.preventDefault();
 		};
 		el.addEventListener('beforecopy', takes);
-		return () => el.removeEventListener('beforecopy', takes);
+		el.addEventListener('beforepaste', takes);
+		return () => {
+			el.removeEventListener('beforecopy', takes);
+			el.removeEventListener('beforepaste', takes);
+		};
 	});
 
 	// Links in values are not Tab stops: the value is one.
@@ -358,7 +379,7 @@
 <div class="rp" bind:this={root} data-row-props>
 	<!-- the values' own keys and presses, handed up to the list: each value is a Tab stop with a role of its own -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<dl class="list" aria-label={m.db_row_props()} onkeydown={onKeydown} onclick={onClick} oncopy={onCopy}>
+	<dl class="list" aria-label={m.db_row_props()} onkeydown={onKeydown} onclick={onClick} oncopy={onCopy} onpaste={onPaste}>
 		{#each fields as field (field.id)}
 			<PropLine
 				{field}
