@@ -185,16 +185,28 @@
 	}
 
 	/** What stands in an open editor is written now, through `onset`, and the editor closes. False: it is no value (a
-	 * number that is none, a text past its limit), and the editor stays open on it, saying why, the focus in it. */
+	 * number that is none, a text past its limit) or the owner refuses it, and the editor stays open on it, saying why,
+	 * the focus in it. */
 	export function settle(): boolean {
-		if (editing === null) return true;
+		const e = editing;
+		if (e === null) return true;
 		const free = cellEditor?.settle() !== false;
 		if (!free) return false;
+		const field = fieldOf(database, e.prop);
 		editing = null;
-		draft = null;
+		flushSync(); // the editor writes what was typed as it goes
+		const now = refused !== null && refused.seq === e.seq ? { prop: e.prop, value: refused.value } : null;
 		refused = null;
-		flushSync();
-		return true;
+		// one refused before and standing unchanged is written once more
+		const before = draft !== null && draft.prop === e.prop ? draft : null;
+		draft = null;
+		const left = now ?? before;
+		if (left === null || field === undefined) return true;
+		const ok = now === null && store(field, left.value);
+		if (ok) return true;
+		draft = left;
+		open(field);
+		return false;
 	}
 
 	/** Whether an editor of a value is open: it may hold what was typed and not yet handed on. */

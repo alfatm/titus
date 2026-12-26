@@ -2629,6 +2629,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/ui/deleted.test.ts › says what was deleted, and its Undo brings back that property alone: *Undo* bringing back every deleted entry, or nothing.
 - frontend/src/lib/database/ui/deleted.test.ts › never brings back a peer's deletion: remote transactions counted as this member's last change.
 - frontend/src/lib/database/ui/row-props/row-props.browser.test.ts › settles an open editor: a value is written and the editor closes, what is no value keeps it open with the focus: `settle` taking the editor down whatever it holds, or answering true for what is no value.
+- frontend/src/lib/database/ui/row-props/row-props.browser.test.ts › settles no value the row refuses: the editor stands on what was typed, until it is written: `settle` closing over a refused value or answering true for it.
 - frontend/src/lib/collab/row-page.browser.test.ts › shows the row's properties under its title, named by its database's document, valued by its own: the properties or the values read from the wrong document, or the head not under the title.
 - frontend/src/lib/collab/row-page.browser.test.ts › writes a value into the row's document, and Ctrl+Z takes it back, then the text typed before it: a value sent by `setValues` or into the database's document, no undo step, or the focus moved by its undo.
 - frontend/src/lib/collab/row-page.browser.test.ts › shows a value a peer writes into the row: the values read once as the page opens.
