@@ -7,8 +7,8 @@
 
 import { dateText } from '#lib/editor/model/date';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedNumber } from './values';
-import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, fieldOf, newId } from './types';
+import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedDate, typedNumber } from './values';
+import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
@@ -59,12 +59,14 @@ export type LeftWhy =
 	| 'unreadable'
 	/** The column is a property no member writes (created, edited). */
 	| 'computed'
-	/** A column past `PROPERTIES_MAX` properties. */
+	/** A column past `PROPERTIES_MAX` properties: its name (row 0), then each of its cells. */
 	| 'too_many_properties'
 	/** A new option past `OPTIONS_MAX` of its property. */
 	| 'too_many_options'
 	/** A column's name past `NAME_MAX`: the property takes it cut. */
-	| 'name_cut';
+	| 'name_cut'
+	/** A text past `TEXT_MAX` characters: the value holds its first ones. */
+	| 'cut';
 
 /** A cell that fits nowhere: its row in the table (0 the names), its column, its text, the reason. */
 export interface Left {
@@ -86,17 +88,33 @@ export interface CsvImport {
 }
 
 const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
-const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4})(?:[T ]\d{1,2}:\d{2})?`;
-const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`);
+/** A day with its year, in digits or with its month's name (`December 25, 2026`, as Notion exports one), and a time. */
+const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}|\d{1,2}\s\p{L}{3,}\.?\s\d{4}(?:\sг\.?)?)(?:[T\s]\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)?`;
+const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`, 'u');
+/** What reads a day that names its year: neither today nor the language changes it. */
+const ANY_DAY = { now: new Date(0), locale: 'en' };
 
-/** offidia's `inferType`, the first wave's types: numbers, ticks, dates written as digits, links, addresses, short
- * comma lists, few repeated words; else text. */
+/** Whether `text` is a date that exists, written with its year. */
+function isDate(text: string): boolean {
+	return DATE_LIKE.test(text) && typedDate(text, ANY_DAY) !== undefined;
+}
+
+/** Whether `text` is a number that a number's value says whole: not a code or a phone (`007`, `+7900`, `8 900 12`), nor
+ * one of more digits than a number keeps. */
+function isAmount(text: string): boolean {
+	if (typedNumber(text) === undefined || /^\+|^-?0\d/.test(text)) return false;
+	const grouped = !/\d\s+\d/.test(text) || /^\D*\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?\D*$/.test(text);
+	return grouped && text.replace(/\D/g, '').length <= 15;
+}
+
+/** offidia's `inferType`, the first wave's types: numbers, ticks, dates, links, addresses, short comma lists, few
+ * repeated words; else text. A type is guessed only when every cell reads as its value. */
 export function guessType(cells: readonly string[]): PropertyType {
 	const xs = cells.map((c) => c.trim()).filter((c) => c !== '');
 	if (xs.length === 0) return 'text';
-	if (xs.every((v) => typedNumber(v) !== undefined)) return 'number';
+	if (xs.every(isAmount)) return 'number';
 	if (xs.every((v) => YES.test(v) || NO.test(v))) return 'checkbox';
-	if (xs.every((v) => DATE_LIKE.test(v))) return 'date';
+	if (xs.every(isDate)) return 'date';
 	if (xs.every((v) => /^https?:\/\/\S+$/i.test(v))) return 'url';
 	if (xs.every((v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))) return 'email';
 	const parts = xs.flatMap((v) => v.split(/\s*,\s*/));
@@ -145,10 +163,14 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 			return;
 		}
 		if (own.length + out.properties.length >= PROPERTIES_MAX) {
+			// named by its name too, so that a column of blank cells is not left out unsaid
+			out.left.push({ row: 0, column: col, text: raw, why: 'too_many_properties' });
 			targets.set(col, { why: 'too_many_properties' });
 			return;
 		}
-		const property: Property = { id: newId(), name: cut, type: guessType(body.map((r) => r[col] ?? '')), options: [] };
+		const cells = body.map((r) => (r[col] ?? '').trim()).filter((text) => text !== '');
+		const property: Property = { id: newId(), name: cut, type: guessType(cells), options: [] };
+		if (property.type === 'number' && cells.every((text) => text.endsWith('%'))) property.format = 'percent';
 		out.properties.push(property);
 		targets.set(col, { property, fresh: true });
 	});
@@ -162,6 +184,12 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 				out.left.push({ row, column: col, text, why: target.why });
 				continue;
 			}
+			const cut = cutText(target.property, text);
+			if (cut !== null) {
+				values.set(target.property.id, { text: cut });
+				out.left.push({ row, column: col, text, why: 'cut' });
+				continue;
+			}
 			const value = cellValue(target.property, target.fresh, text, words, out);
 			if (value === 'unreadable' || value === 'too_many_options') out.left.push({ row, column: col, text, why: value });
 			else if (value !== null) values.set(target.property.id, value);
@@ -169,6 +197,18 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 		out.rows.push({ title: (cells[titleCol] ?? '').trim(), values });
 	});
 	return out;
+}
+
+/** The types whose value is a text. */
+const TEXT_VALUE_TYPES: ReadonlySet<PropertyType> = new Set(['text', 'url', 'email', 'phone']);
+
+/** A cell of a text's type past `TEXT_MAX` characters (code points, as the server counts them), trimmed and cut to
+ * them; null for any other. */
+function cutText(property: Property, text: string): string | null {
+	const t = text.trim();
+	if (!TEXT_VALUE_TYPES.has(property.type) || t.length <= TEXT_MAX) return null;
+	const chars = Array.from(t);
+	return chars.length > TEXT_MAX ? chars.slice(0, TEXT_MAX).join('') : null;
 }
 
 /** One cell as a value of `property`, making the options it names that the property has not, within its limit. */

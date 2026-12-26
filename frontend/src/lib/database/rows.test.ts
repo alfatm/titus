@@ -395,6 +395,23 @@ describe('not stored', () => {
 		expect(h.open('setValues')).toHaveLength(1);
 	});
 
+	// Mutation: only the refused row held back, a creation or a *Try again* sent meanwhile, what waited not sent on resend.
+	it('sends nothing of any row once refused for want of a session, until resend', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0'), R('b', 'a1')]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		await fail(h.take('setValues'), code('unauthorized'));
+		h.store.set([{ row: 'b', field: text('x'), value: t('w') }]);
+		h.store.retry('a', 'x');
+		h.store.create(null, [{ title: 'new', icon: null, values: new Map() }]);
+		expect(h.open('setValues')).toHaveLength(0);
+		expect(h.open('create')).toHaveLength(0);
+		expect(h.store.unstored.get('b')?.get('x')?.fault).toBe('signed-out');
+		h.store.resend();
+		expect(h.open('setValues')).toHaveLength(2);
+		expect(h.open('create')).toHaveLength(1);
+	});
+
 	// Mutation: a refused cell sent again unasked, a refusal stopping the row's other cells, typing over it keeping the mark.
 	it('keeps a refused cell marked until retry or a new value, and a refusal stops no other cell', async () => {
 		const h = harness();

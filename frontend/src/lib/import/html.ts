@@ -53,5 +53,5 @@ export function readHtml(text: string, tree: Tree, node: TreeNode): PageRead {
 		const href = (a.getAttribute('href') ?? '').trim();
 		if (isRelative(href) && !href.startsWith('.')) a.setAttribute('href', './' + href);
 	}
-	return { title: title === '' ? null : title, icon, tags, blocks: htmlToBlocks(body.innerHTML) };
+	return { title: title === '' ? null : title, icon, tags, blocks: htmlToBlocks(body.innerHTML), props: [] };
 }

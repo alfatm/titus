@@ -891,15 +891,16 @@ unsaid.
 | Links | a relative link or a wiki link (`[[Note]]`, `[[Note\|words]]`) to an imported page becomes a mention of it; a wiki link that finds none stays as typed, a relative link keeps its words and is named |
 | Obsidian | `![[picture]]` is its block; `%%comments%%` stay as typed; callouts are quotes, `==highlights==` plain text |
 | Pictures and files | each one a page shows is uploaded once, one at a time, at most the install's upload limit a file (D-025); one missing, past the limit or refused leaves its name in its place, and is named |
-| CSV and TSV | a page with a simple table, its first row the header, until databases exist; a row whose page is among the files links to it, and that page stands under the table; past 60 columns, 1 000 rows or one page's size: the rows that fit, a line saying how many of how many, and the CSV itself as a file |
+| CSV and TSV | a database (D-052): the first row names its properties, each one's type guessed (D-053); the column named *Name* or *Title*, else the first, gives the rows' titles; a page under the table whose title is a row's is that row, with its text and sub-pages, and its property lines that repeat the row go; a page under it that is no row's is a row after them, with no values; a cell is a value, never a link; a link to the CSV leads to the database; a file of names alone is a database with no rows |
+| A table's limits | 10 000 rows a database (the pages under the table counted), 100 properties, 500 options a property, a text's and a title's length: what fits is made, a text cut to its limit; the rest is named by the table's path, one line a reason and column, with how many rows or cells |
 | A large page | made with its first part, the rest written after it in order |
 | Limits | a zip of at most 20 000 files and 4 GB unpacked, refused whole past either; a text file past 64 MB is not read, its page stands empty and is named |
 | While it runs | one import at a time; *Work meanwhile* folds it into a bar in a corner, which opens it again; leaving the tab asks first |
 | The network | a request whose answer is lost is sent again a few times, then the import stops; a page sent twice is one page; a further part of a page is never sent twice blindly: the page is read back first, and when that cannot tell, the import stops and names the page as perhaps cut short |
-| Refusals | a page the server refuses is named with the server's code, and so is every page under it, never made elsewhere; the rest go on; so does a page the server keeps failing on |
+| Refusals | a page the server refuses is named with the server's code, and so is every page under it, never made elsewhere; the rest go on; so does a page the server keeps failing on; a table's rows are made at most 200 a request, and a request refused is named with the server's code and how many rows it cost; a database full ends its table's rows |
 | *Cancel* and a stop | *Cancel* stops after the page under way; a cancel and a stop leave what was made standing; the outcome offers *Move to trash* for it, with the toast's *Undo*; nothing is deleted |
-| The end | how many pages of how many were made; every file and page not imported or not whole, with its path and why; *Open* |
-| Later | Word, Evernote, the Notion API, Obsidian's bases and canvases, offidia's own documents; a CSV as a database; callouts and highlights as such; pictures made smaller on the way; a preview of what was read |
+| The end | how many pages of how many were made, a table's row counting as a page; every file and page not imported or not whole, with its path and why; *Open* |
+| Later | Word, Evernote, the Notion API, Obsidian's bases and canvases, offidia's own documents; callouts and highlights as such; pictures made smaller on the way; a preview of what was read |
 
 **Why:** the browser already holds the editor's Markdown and HTML readers, which a paste uses, so an import reads as
 a paste does, and nothing but the files the pages show leaves the member's machine; the server only makes pages, as it
@@ -911,8 +912,8 @@ import, so taking it back is one trash, which keeps it restorable, where offidia
 undo. Uploads go one at a time so that one file's bytes are held beyond what the browser keeps on disk. The cost: the
 tab must stay open while it runs; a large import takes as long as its requests one after another; a page written in
 parts is several edits in its history; a link from a page made to one refused later names a page that does not exist;
-the uploaded files stay for good, even when the import goes to the trash (D-025); a stopped import is not resumed, and
-choosing the files again imports them anew beside what stands.
+one row the server refuses costs the rows sent with it; the uploaded files stay for good, even when the import goes to
+the trash (D-025); a stopped import is not resumed, and choosing the files again imports them anew beside what stands.
 
 **Rejected:** reading on the server (a second Markdown and HTML reader beside the editor's paste); the whole import in
 one request (a body past any limit, one failure losing everything, no progress); taking an import back by undo

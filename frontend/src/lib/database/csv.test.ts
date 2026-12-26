@@ -53,8 +53,8 @@ describe('fromCsv', () => {
 		]);
 	});
 
-	// Mutation: a guess out of offidia's order (a column of 1 and 0 read as ticks), dates in words guessed, a comma list
-	// missed.
+	// Mutation: a guess out of offidia's order (a column of 1 and 0 read as ticks), a day with no year guessed as a
+	// date, a comma list missed.
 	it("guesses offidia's types", () => {
 		expect(guessType(['1', '0', '12.5'])).toBe('number');
 		expect(guessType(['yes', 'No'])).toBe('checkbox');
@@ -63,6 +63,30 @@ describe('fromCsv', () => {
 		expect(guessType(['https://a.org', 'http://b.org'])).toBe('url');
 		expect(guessType(['a, b', 'b, c'])).toBe('multi_select');
 		expect(guessType(['high', 'low', 'high', 'low'])).toBe('select');
+	});
+
+	// Mutation: a date with its month's name left as text or taken for a comma list, a word that is no month or a day that
+	// does not exist guessed as a date (its cells would be left empty).
+	it('guesses the dates Notion exports', () => {
+		expect(guessType(['December 25, 2026', 'May 3, 2026 3:00 PM'])).toBe('date');
+		expect(guessType(['December 25, 2026 → January 2, 2027'])).toBe('date');
+		expect(guessType(['25 декабря 2026 г.', '5 мая 2026'])).toBe('date');
+		expect(guessType(['Room 12, 2026'])).not.toBe('date');
+		expect(guessType(['2026-12-25', '2026-02-31'])).not.toBe('date');
+		expect(guessType(['December 25'])).toBe('text');
+		const out = fromCsv([['Name', 'When'], ['Trip', 'December 25, 2026 3:00 PM → January 2, 2027 9:30 AM']], null, words());
+		expect([...out.rows[0].values.values()]).toEqual([{ date: '2026-12-25T15:00', end: '2027-01-02T09:30' }]);
+	});
+
+	// Mutation: a code's leading zeros, a phone's plus or the digits past a number's precision lost to a number.
+	it('guesses a number only where a number says the cells whole', () => {
+		expect(guessType(['007', '012'])).toBe('text');
+		expect(guessType(['+79001234567'])).toBe('text');
+		expect(guessType(['8 900 123 45 67'])).toBe('text');
+		expect(guessType(['12345678901234567'])).toBe('text');
+		expect(guessType(['1 234,5', '-0.5', '1,234', '0'])).toBe('number');
+		const out = fromCsv([['Name', 'Share'], ['a', '50%'], ['b', '']], null, words());
+		expect(out.properties.map((p) => [p.type, p.format])).toEqual([['number', 'percent']]);
 	});
 
 	// Mutation: the title column not found by name, a column not matched to its property, a new option made twice, a
@@ -86,6 +110,19 @@ describe('fromCsv', () => {
 		expect(out.left).toEqual([
 			{ row: 1, column: 3, text: '2026', why: 'computed' },
 			{ row: 2, column: 0, text: 'five', why: 'unreadable' }
+		]);
+	});
+
+	// Mutation: a text past 20 000 characters left out (or sent whole, refused) instead of cut and named; a column past
+	// 100 properties whose cells are all blank left out unsaid.
+	it('cuts a text past its limit, naming it, and names a column past the properties by its name', () => {
+		const head = ['Name', 'Note', ...Array.from({ length: 100 }, (_, i) => `c${i}`)];
+		const out = fromCsv([head, ['a', 'é'.repeat(20_001), ...Array.from({ length: 100 }, () => '')]], null, words());
+		expect(out.properties.length).toBe(100);
+		expect(out.rows[0].values.get(out.properties[0].id)).toEqual({ text: 'é'.repeat(20_000) });
+		expect(out.left).toEqual([
+			{ row: 0, column: 101, text: 'c99', why: 'too_many_properties' },
+			{ row: 1, column: 1, text: 'é'.repeat(20_001), why: 'cut' }
 		]);
 	});
 

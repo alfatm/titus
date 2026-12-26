@@ -61,4 +61,6 @@ hold the detail.
 **D. After the first version (D-001)**
 
 Templates, page look, dates with reminders and the inbox, synced blocks, buttons, columns, Mermaid, equations,
-databases. The design of databases is settled in D-052, D-053 and D-054; none of it is built.
+databases. The design of databases is settled in D-052, D-053 and D-054. Built: the database's page with its table,
+board and list, filters and sorts of one's own, and *New database* from the sidebar. Left: a row's properties above
+its text, the side panel, CSV, and the second wave.
