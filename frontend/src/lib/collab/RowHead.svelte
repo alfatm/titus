@@ -1,0 +1,190 @@
+<!--
+	A row's head (D-052): on the page of a row, under its title, the row's properties. Their values are read from the
+	page's own live document and written into it, as its text is: live, offline too, each change one step of the page's
+	Ctrl+Z, in the order made with the text. The database's properties come from the database's document, joined beside
+	the page's (`RowDatabase`) for as long as the row's page stands: the page keeps it, since a lock remakes the editor and
+	this head with it, and an edit of the database's properties not yet stored must not go with them.
+
+	Until the database's document is here no room is kept for it and nothing is said; after a wait a member would notice,
+	a quiet line says the properties are being read, and a room that refused or lost the database says they cannot be
+	shown now. The row's text never waits for it. A locked database makes and changes no property, a locked row writes
+	no value. In the trash (`readonly`) nothing is written, and a database that does not answer draws nothing and says
+	nothing.
+-->
+<script lang="ts" module>
+	import { observeDatabase, readDatabase } from '#lib/database/read';
+	import type { Database } from '#lib/database/types';
+	import { LivePage } from './live-page.svelte';
+	import type { LivePageDeps } from './live-page.svelte';
+
+	/** The database's document joined beside a row's page, and what it reads, kept live. */
+	export class RowDatabase {
+		readonly id: string;
+		readonly live: LivePage;
+		database = $state.raw<Database>({ titleName: '', properties: [], views: [] });
+		readonly #stop: () => void;
+
+		constructor(id: string, deps?: LivePageDeps) {
+			this.id = id;
+			this.live = new LivePage(id, deps);
+			const doc = this.live.doc;
+			this.database = readDatabase(doc);
+			this.#stop = observeDatabase(doc, () => {
+				this.database = readDatabase(doc);
+			});
+		}
+
+		/** An edit of the database made in this tab is not stored, or the room refused what the tab holds. */
+		unsaved(): boolean {
+			return this.live.unsaved();
+		}
+
+		destroy(): void {
+			this.#stop();
+			this.live.destroy();
+		}
+	}
+</script>
+
+<script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
+	import { onDestroy } from 'svelte';
+	import type * as Y from 'yjs';
+
+	import { api } from '#lib/api';
+	import type { Page } from '#lib/api/generated';
+	import { DatabaseEdit } from '#lib/database/edit';
+	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
+	import type { Field, Row, Value } from '#lib/database/types';
+	import { Deletions } from '#lib/database/ui/deleted';
+	import { wordsOf } from '#lib/database/ui/labels';
+	import RowProperties from '#lib/database/ui/RowProperties.svelte';
+	import { LOCAL } from '#lib/editor/model/page';
+	import type { PageUndo } from '#lib/editor/model/undo';
+	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+
+	/** How long the database's document may keep a row's properties away before a line says they are being read: the
+	 * page's own status line says *Connecting…* at once, so a wait a member would notice. */
+	const WAIT_MS = 2000;
+
+	let {
+		live,
+		db,
+		page,
+		locked,
+		today,
+		readonly = false
+	}: {
+		/** The row's page: its live one, or the trash's version (with no undo, `readonly`). */
+		live: { id: string; doc: Y.Doc; undo: PageUndo | null; title: string; icon: string | null };
+		/** The database's document, kept by the page. */
+		db: RowDatabase;
+		/** The row as the server last answered it: who made it and last edited it, when. */
+		page: Page | undefined;
+		/** The row's page is locked (D-039): no value is written. */
+		locked: boolean;
+		/** The present day dates are worded against. */
+		today: Date;
+		/** The trash's version: nothing is written, and a database that does not answer is not mentioned. */
+		readonly?: boolean;
+	} = $props();
+
+	// Bound to the initial documents: the page remakes this head for another row or another database.
+	// svelte-ignore state_referenced_locally
+	const doc = live.doc;
+	// svelte-ignore state_referenced_locally
+	const rowDb = db;
+
+	let values = $state.raw(readRowValues(doc));
+	const stopValues = observeRowValues(doc, () => {
+		values = readRowValues(doc);
+	});
+
+	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
+	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
+	const words = $derived(wordsOf(members, today, getLocale()));
+
+	const row = $derived<Row>({
+		id: live.id,
+		title: live.title,
+		icon: live.icon,
+		position: page?.position ?? '',
+		createdBy: page?.created_by.id ?? '',
+		createdAt: page?.created_at ?? '',
+		editedBy: page?.edited_by.id ?? '',
+		editedAt: page?.edited_at ?? '',
+		values
+	});
+
+	const dbEdit = new DatabaseEdit(rowDb.live.doc);
+	const deletions = new Deletions(rowDb.live.doc);
+	/** The database's properties can be made and changed here: its document is here and takes edits, and it is not locked. */
+	const shaping = $derived(
+		!readonly && rowDb.live.ready && rowDb.live.look.locked !== true && rowDb.live.status.kind !== 'gone' && rowDb.live.status.kind !== 'refused'
+	);
+
+	/** A value written into the row's document, one step of the page's undo; a refused or unchanged one makes none. */
+	function onset(field: Field, value: Value | null): boolean {
+		const undo = live.undo;
+		if (readonly || locked || undo === null) return false;
+		let written = false;
+		undo.structural(null, () => {
+			written = writeRowValue(doc, field, value, LOCAL);
+		});
+		return written;
+	}
+
+	/** The wait for the database's document came round. */
+	let late = $state(false);
+	$effect(() => {
+		if (rowDb.live.ready) return;
+		const timer = setTimeout(() => (late = true), WAIT_MS);
+		return () => clearTimeout(timer);
+	});
+	const failed = $derived(rowDb.live.status.kind === 'gone' || rowDb.live.status.kind === 'refused');
+
+	let list = $state<RowProperties | undefined>(undefined);
+
+	/** What stands in an open editor of a value is written now. False: it is no value, and the editor stays open on it. */
+	export function settle(): boolean {
+		return list?.settle() !== false;
+	}
+
+	/** Whether an editor of a value is open: it may hold what was typed and not yet handed on. */
+	export function editing(): boolean {
+		return list?.isEditing() === true;
+	}
+
+	onDestroy(() => {
+		stopValues();
+		deletions.destroy();
+	});
+</script>
+
+{#if rowDb.live.ready}
+	<RowProperties
+		bind:this={list}
+		database={rowDb.database}
+		{row}
+		{words}
+		{members}
+		edit={shaping ? dbEdit : null}
+		readonly={readonly || locked}
+		{onset}
+		ondeleted={(name) => deletions.say(name)}
+	/>
+{:else if !readonly && failed}
+	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>
+{:else if !readonly && late}
+	<p class="row-line" role="status" data-row-props-reading>{m.db_row_props_reading()}</p>
+{/if}
+
+<style>
+	/* A quiet line where the properties will stand, in the page's faint tone. */
+	.row-line {
+		margin: 4px 0 12px;
+		color: var(--faint);
+		font-size: 13.5px;
+	}
+</style>

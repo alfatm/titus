@@ -134,11 +134,10 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import * as Y from 'yjs';
+	import type * as Y from 'yjs';
 
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
-	import { LOCAL } from '#lib/editor/model/page';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { useMember } from '#lib/session/session.svelte';
@@ -163,6 +162,7 @@
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
+	import { Deletions } from './deleted';
 	import { filterBy } from './filter-edit';
 	import { wordsOf } from './labels';
 	import ViewChips from './ViewChips.svelte';
@@ -470,31 +470,11 @@
 
 	// ---- Properties, options and views deleted -----------------------------------------------------------------------
 
-	/** The entries this member's last change of the database marked deleted: what a deletion's *Undo* brings back. */
-	let lastDeleted: Y.Map<unknown>[] = [];
-	const onDeep = (events: Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction): void => {
-		if (tr.origin !== LOCAL) return;
-		const marked = events.flatMap((event) =>
-			event.target instanceof Y.Map && event.keys.has('deleted') && event.target.get('deleted') === true ? [event.target as Y.Map<unknown>] : []
-		);
-		if (marked.length > 0) lastDeleted = marked;
-	};
-	const deepRoots = [source.getMap('props'), source.getMap('views')];
-	for (const root of deepRoots) root.observeDeep(onDeep);
+	// svelte-ignore state_referenced_locally
+	const deletions = new Deletions(source);
 
 	function deleted(name: string): void {
-		const marked = lastDeleted;
-		lastDeleted = [];
-		toast(m.db_deleted({ name }), {
-			action: {
-				label: m.toast_undo(),
-				run: () => {
-					source.transact(() => {
-						for (const entry of marked) if (entry.get('deleted') === true) entry.delete('deleted');
-					}, LOCAL);
-				}
-			}
-		});
+		deletions.say(name);
 	}
 
 	// ---- The bar ------------------------------------------------------------------------------------------------------
@@ -600,7 +580,7 @@
 
 	onDestroy(() => {
 		stopDatabase();
-		for (const r of deepRoots) r.unobserveDeep(onDeep);
+		deletions.destroy();
 		undo?.destroy();
 		own.close();
 	});

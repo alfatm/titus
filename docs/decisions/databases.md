@@ -4,8 +4,8 @@ Settled before the code; the owner left these choices to the lead, who took them
 principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
 
 Built so far: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
-rows made, opened, duplicated, dragged and trashed, Ctrl+Z, and *New database* from the sidebar. Not built yet: a row's
-properties above its text, the side panel, CSV, and everything of the second wave (D-053).
+rows made, opened, duplicated, dragged and trashed, Ctrl+Z, *New database* from the sidebar, and a row's properties under
+its title on its own page. Not built yet: the side panel, CSV, and everything of the second wave (D-053).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -28,6 +28,7 @@ copies in one request.
 | Two members change one cell at once | the last stored value stands, whole; the other stays in the row's history |
 | A cell whose edit is refused or cannot be sent | keeps what was typed, marked, until it is sent again or given up |
 | Ctrl+Z in a view | takes back this member's own cell changes made in this tab, each only while the cell still holds what they wrote (D-006) |
+| Ctrl+Z on a row's page | takes back this member's own values written there with their text, one step a value, in the order made; never a value another member wrote, nor one a view wrote |
 | A property's type changed | no row is written: a value the new type cannot read shows as empty and is kept, so changing back brings it back; typing over it replaces it |
 | A property or an option deleted | leaves the database, with *Undo*; the values stay in the rows, unseen |
 | A page moved under a database | becomes its row; a row moved out becomes an ordinary page and keeps its values, shown again if it returns |
@@ -47,6 +48,10 @@ Filters, sorts, grouping and calculations are worked out in the browser over the
 - The document stays the only truth, as for the title: history, restore, copy and move carry the values with nothing
   to keep in step, and the copy in PostgreSQL never shows what the journal does not hold.
 - A row that is a page gets its body, comments, links and trash from what is already built.
+- On a row's page a value is part of the row's document as its text is, so the page's one Ctrl+Z covers both and keeps
+  the order they were made in; a second undo for the values would need a key of its own or take a value back from under
+  the text unseen. A value written in a view reaches the row's document from the server, as a peer's edit does, and is
+  that view's to take back.
 - Deleting or retyping a property touches one document, not ten thousand, and loses nothing.
 - Filtering in the browser answers at once and needs no query language on the server. It is also what sets the limit.
 - The cost: an edit of 200 rows at once is 200 edits of 200 pages; every new row waits for the tree's one lock; a
@@ -97,7 +102,7 @@ Where the database's page differs from offidia, as a member meets it:
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
 | Ctrl+Z in the view | this member's own cell, property and view changes (D-006); in the title, the title's | one undo for both would take back a cell from the title, unseen |
 | A property, an option or a view deleted | a toast with *Undo* that brings back exactly that | Ctrl+Z may already have moved past it |
-| A row opened | as a page; with Ctrl or a middle press, in a new tab | the side panel is not built |
+| A row opened | as a page, its properties under its title; with Ctrl or a middle press, in a new tab | the side panel is not built |
 | A row made under a filter it does not meet | shows until the focus leaves it | it would vanish as it is made |
 | The row being edited | stays where it stood though a sort would move it, until the focus leaves it | rows jumping under the caret lose the place |
 | The view shown | the one last opened in this browser, unless the address names one (`?v=`) | a link to a view opens that view |

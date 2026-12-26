@@ -80,6 +80,7 @@
 	let editing = $state<{ prop: string; seq: number } | null>(null);
 	let ask = $state.raw<CellAsk | null>(null);
 	let editAnchor = $state<HTMLElement | null>(null);
+	let cellEditor = $state<CellEditor | undefined>(undefined);
 	/** What was typed and refused, standing in the field again until written, changed or given up. */
 	let draft: { prop: string; value: Value | null } | null = null;
 	/** The editor whose last `set` was refused: its close opens it again on what was typed. */
@@ -183,13 +184,34 @@
 		});
 	}
 
-	/** What stands in an open editor is written now, through `onset`, and the editor closes. */
-	export function settle(): void {
-		if (editing === null) return;
+	/** What stands in an open editor is written now, through `onset`, and the editor closes. False: it is no value (a
+	 * number that is none, a text past its limit) or the owner refuses it, and the editor stays open on it, saying why,
+	 * the focus in it. */
+	export function settle(): boolean {
+		const e = editing;
+		if (e === null) return true;
+		const free = cellEditor?.settle() !== false;
+		if (!free) return false;
+		const field = fieldOf(database, e.prop);
 		editing = null;
-		draft = null;
+		flushSync(); // the editor writes what was typed as it goes
+		const now = refused !== null && refused.seq === e.seq ? { prop: e.prop, value: refused.value } : null;
 		refused = null;
-		flushSync();
+		// one refused before and standing unchanged is written once more
+		const before = draft !== null && draft.prop === e.prop ? draft : null;
+		draft = null;
+		const left = now ?? before;
+		if (left === null || field === undefined) return true;
+		const ok = now === null && store(field, left.value);
+		if (ok) return true;
+		draft = left;
+		open(field);
+		return false;
+	}
+
+	/** Whether an editor of a value is open: it may hold what was typed and not yet handed on. */
+	export function isEditing(): boolean {
+		return editing !== null;
 	}
 
 	/** Focus the first property's value; false when there is none. */
@@ -357,7 +379,7 @@
 	{/if}
 	{#if editing !== null && ask !== null && editAnchor !== null && editField !== undefined}
 		{#key editing.seq}
-			<CellEditor {ask} anchor={editAnchor} {ondeleted} />
+			<CellEditor bind:this={cellEditor} {ask} anchor={editAnchor} {ondeleted} />
 		{/key}
 	{/if}
 </div>

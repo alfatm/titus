@@ -190,6 +190,28 @@ describe("a row's properties", () => {
 		expect(stored(page.rowDoc, page.ids.cost)).toEqual({ number: 12 });
 	});
 
+	it('settles no value the row refuses: the editor stands on what was typed, until it is written', async () => {
+		// Mutation caught: `settle` closing over a refused value, typed just now or standing from an earlier refusal, or
+		// answering true for it: the page would be left, or drawn afresh, without it.
+		const page = makePage();
+		page.owner.refuse = true;
+		await userEvent.click(valueEl(page.ids.cost));
+		await expect.poll(() => field()).not.toBeNull();
+		await userEvent.keyboard('12');
+		expect(page.app.settle()).toBe(false);
+		await expect.poll(() => field()?.value).toBe('12');
+		expect(page.app.isEditing()).toBe(true);
+		expect(toastStub).toHaveBeenCalledTimes(1);
+
+		expect(page.app.settle()).toBe(false);
+		await expect.poll(() => field()?.value).toBe('12');
+
+		page.owner.refuse = false;
+		expect(page.app.settle()).toBe(true);
+		expect(page.app.isEditing()).toBe(false);
+		expect(stored(page.rowDoc, page.ids.cost)).toEqual({ number: 12 });
+	});
+
 	it('ticks a checkbox by a press, Space and Enter, clears by Delete, and ↑ ↓ go between values', async () => {
 		// Mutation caught: a press on a checkbox opening an editor rather than ticking it, Space not ticking, the box not
 		// told as checked, Delete not clearing, or the arrows not moving between values.
@@ -261,6 +283,29 @@ describe("a row's properties", () => {
 		await userEvent.keyboard('{Enter}');
 		expect(stored(page.rowDoc, page.ids.notes)).toEqual({ text: 'From Bob' });
 		expect(page.owner.sets).toEqual([]);
+	});
+	it('settles an open editor: a value is written and the editor closes, what is no value keeps it open with the focus', async () => {
+		// Mutation caught: `settle` taking the editor down whatever it holds (a number that is none lost unsaid), answering
+		// true for it, or not writing what stands; `isEditing` false while an editor stands.
+		const page = makePage();
+		expect(page.app.isEditing()).toBe(false);
+		expect(page.app.settle()).toBe(true);
+		await userEvent.click(valueEl(page.ids.cost));
+		await expect.poll(() => field()).not.toBeNull();
+		await userEvent.keyboard('abc');
+		expect(page.app.isEditing()).toBe(true);
+		expect(page.app.settle()).toBe(false);
+		expect(field()?.value).toBe('abc');
+		expect(document.activeElement).toBe(field());
+		expect(page.app.isEditing()).toBe(true);
+		expect(stored(page.rowDoc, page.ids.cost)).toBeUndefined();
+
+		await userEvent.keyboard('{Control>}a{/Control}42');
+		expect(page.app.settle()).toBe(true);
+		await tick();
+		expect(field()).toBeNull();
+		expect(page.app.isEditing()).toBe(false);
+		expect(stored(page.rowDoc, page.ids.cost)).toEqual({ number: 42 });
 	});
 });
 

@@ -40,6 +40,11 @@
 	not in the view, so a lock that remakes the editor loses nothing typed in a cell: the leave question, the session's
 	gate and the status line count them, an open cell is written before the question, and they go again after a sign-in.
 	Its ⋯ counts the rows, with no *Copy as Markdown*, *Small text* or *Full width*.
+	A row's page (D-052: the last page above it is a database) shows the row's properties under its title, the database's
+	document joined beside the page's and kept here for the same reason as the rows: an edit of the database's properties,
+	or a value's open editor, counts as unsaved as the rows do and is settled before the leave question and a lock. A row
+	moved out of its database loses those lines at once; a database it left while holding an edit of this tab stays joined,
+	unseen, until the page closes.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -97,12 +102,13 @@
 	import { takeTitleSelect } from './title-select';
 	import { dropThreadJump, holdThreadJump, takeThreadJump, threadJump } from './thread-jump.svelte';
 	import { editOf, lastEditedLine, lastEditOf } from './last-edited';
-	import { placeOutside } from '#lib/shell/places.svelte';
+	import { placeOutside, whereIs } from '#lib/shell/places.svelte';
 	import { databaseKind } from '#lib/database/kind';
 	import DatabaseView, { PageRows } from '#lib/database/ui/DatabaseView.svelte';
 	import { versionStamp } from '#lib/history/history';
 	import type { PlaceAnswer } from '#lib/shell/places.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
+	import RowHead, { RowDatabase } from './RowHead.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
 	import { TrashedPage } from './trashed-page.svelte';
@@ -272,6 +278,38 @@
 		if (tree.data?.some((one) => one.id === id) === true) seenInTree = true;
 		return seenInTree ? undefined : placeOutside(id, tree.data, templates.data);
 	});
+	/** Where this page stands, from the tree, the templates or `places`. */
+	const here = $derived(whereIs(id, tree.data, templates.data));
+	/** The database this page is a row of (D-052): the last page above it, when that is one; null for a page that is no
+	 * row, undefined while nothing tells it. */
+	const rowOf = $derived.by((): string | null | undefined => {
+		if (here === undefined) return undefined;
+		const parent = here?.above.at(-1);
+		return parent !== undefined && parent.database ? parent.id : null;
+	});
+	/** The database's document beside a row's page, made once the page is known to be its row and kept while it stays
+	 * one: the editor and the row's head in it are made afresh at each lock and unlock. */
+	let rowDb = $state.raw<RowDatabase | null>(null);
+	/** Databases the row was moved out of while they held an edit of this tab: still joined, unseen, until the page closes. */
+	const leftDbs: RowDatabase[] = [];
+	$effect(() => {
+		const dbId = rowOf;
+		if (dbId === undefined) return;
+		untrack(() => {
+			const was = rowDb;
+			if (was !== null && was.id === dbId) return;
+			if (was !== null && was.unsaved()) leftDbs.push(was);
+			else was?.destroy();
+			rowDb = dbId === null ? null : new RowDatabase(dbId, deps === undefined ? undefined : { open: deps.open, loc: deps.loc });
+		});
+	});
+	/** The row's head in the live editor. */
+	let rowHead = $state<RowHead | undefined>();
+	/** A database beside the row holds an edit of this tab not stored. */
+	function rowDbUnsaved(): boolean {
+		return rowDb?.unsaved() === true || leftDbs.some((one) => one.unsaved());
+	}
+
 	/** When the current gone stop came, 0 while the status is anything else. */
 	let goneAt = 0;
 	/** `placed` as it stood when the current gone stop came: an answer from before it may not know the trash yet. */
@@ -534,11 +572,15 @@
 	// restored, the next `check()` answers `gone` again and the provider stops `gone` again. The page's own
 	// Reconnect asks the gate, which resends only to the same member. A member picked in the text and not told yet
 	// holds the page too, and is told once the member is back. All answers are released when the view is destroyed.
-	const releaseUnsaved = holdUnsaved(() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true);
+	const releaseUnsaved = holdUnsaved(
+		() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true
+	);
 	const releaseSignedIn = onSignedInAgain(() => {
 		live.reconnect();
 		tells.retry();
 		pageRows?.store.resend();
+		rowDb?.live.reconnect();
+		for (const one of leftDbs) one.live.reconnect();
 	});
 
 	/** A database's rows hold what was typed and not stored (D-052): a cell, an act on a row, a refused creation. */
@@ -847,10 +889,10 @@
 	$effect.pre(() => {
 		const next = locked;
 		if (next === drawnLocked) return;
-		// The editor and the database's view in it are made afresh: what an open cell editor holds is written first, and
-		// one holding what is no value stays, the lock drawn once it closes.
-		const editing = dbView?.editing() === true;
-		const written = untrack(() => dbView?.settle() !== false);
+		// The editor, the database's view and the row's head in it are made afresh: what an open editor of a cell or a
+		// value holds is written first, and one holding what is no value stays, the lock drawn once it closes.
+		const editing = dbView?.editing() === true || rowHead?.editing() === true;
+		const written = untrack(() => dbView?.settle() !== false && rowHead?.settle() !== false);
 		if (editing && !written) return;
 		drawnLocked = next;
 		const el = untrack(() => entryEl?.closest('.scroller') ?? null);
@@ -906,6 +948,8 @@
 		dropThreadJump(id);
 		live.onRows = null;
 		pageRows?.destroy();
+		rowDb?.destroy();
+		for (const one of leftDbs) one.destroy();
 		pageDrafts.close();
 		live.destroy();
 		tells.close();
@@ -938,10 +982,12 @@
 			!navigation.willUnload &&
 			navigation.to !== null &&
 			navigation.to.url.pathname === navigation.from?.url.pathname;
-		// What an open cell editor holds is handed to the rows first, so it counts; one still open holds what is no value.
+		// What an open editor of a cell or a value holds is handed on first, so it counts; one still open holds what is no
+		// value.
 		dbView?.settle();
+		rowHead?.settle();
 		// A pick not told yet stops nothing: it is kept in this browser for the member's next page.
-		const unsaved = live.unsaved() || rowsUnsaved() || dbView?.editing() === true;
+		const unsaved = live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true;
 		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
 		gotoHash = !blocked && navigation.type === 'goto' ? blockIdOf(navigation.to?.url.hash ?? '') : null;
@@ -1023,10 +1069,23 @@
 	<BacklinksTool {id} />
 {/snippet}
 {#snippet headEnd()}
+	{#if rowDb !== null}
+		{#key rowDb}
+			<RowHead bind:this={rowHead} {live} db={rowDb} page={here?.page} locked={drawnLocked} {today} />
+		{/key}
+	{/if}
 	<BacklinksList {id} />
 	<PageDiscussion bind:this={discussion} threads={ownThreads} {me} ops={liveComments.ops} {drafts} bind:composing />
 {/snippet}
-{#snippet trashedHeadEnd()}<PageDiscussion threads={ownThreads} {me} ops={null} {drafts} composing={false} />{/snippet}
+{#snippet trashedHeadEnd()}
+	{#if rowDb !== null && trashedView?.kind === 'version'}
+		{@const model = trashedView.model}
+		{#key rowDb}
+			<RowHead live={{ id, doc: model.doc, undo: null, title: model.title(), icon: model.icon() }} db={rowDb} page={here?.page} locked {today} readonly />
+		{/key}
+	{/if}
+	<PageDiscussion threads={ownThreads} {me} ops={null} {drafts} composing={false} />
+{/snippet}
 
 {#if template !== null}
 	{@const held = template}
