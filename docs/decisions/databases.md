@@ -6,7 +6,7 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055, D-056, D-057).
+database. The second wave is being built (D-053, D-055, D-056, D-057, D-058).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -286,3 +286,44 @@ and a CSV read it as any value. No result is stored.
   it breaks when the first row with a value changes.
 - Names kept in the text and rewritten on a rename, as offidia does: a rename writes into every formula, a rename while
   another member edits a formula is lost, and two properties of one name are mixed.
+
+## D-058. A row's number is given once by the server, whether a property shows it or not (2026-12-26)
+
+**Problem:** a team names its tasks `TASK-12` and its tickets `BUG-7`: a number for each row that stays put, which a
+sort, a filter or a link can use. offidia writes a number into each row's values when the *ID* property is added and
+keeps the next one in the property. In Titus each row is a document of its own (D-052): adding the property would
+write into up to 10 000 documents, and two members making rows at the same moment in two browsers would draw one
+number twice.
+
+**Decision:** every row has a number from the moment it comes to stand in its database, given by the server, whether a
+property shows it or not. It is the row's own fact, as who made it is (D-052); the *ID* property only shows it.
+
+| What | The contract |
+|---|---|
+| A row comes to stand in a database, any way there is (made, imported, moved in, copied, from a template) | takes the next number: 1, 2, 3… in the order the rows came, in the transaction that places it |
+| Trashed, restored | keeps it |
+| Moved out and back | has the number it had there; another database gives its own |
+| Purged | its number is never given again |
+| The database copied | the copies are numbered anew from 1, in the rows' own order |
+| The property | type *ID* (`row_number`), with a prefix of at most 20 characters and no blank at its ends: shows `TASK-12`, or `12` with none; any number of such properties, all showing the one number |
+| Written | never: computed, as *Created* is |
+| Sorts, filters | by the number, with a number's operators; a value typed as `TASK-12` or `12` is read as 12 |
+| Calculations | the counts, the smallest and the largest; never grouped by |
+| Search in the view, a CSV | read what is shown: `TASK-12` |
+| A formula | reads a number |
+| A row just made and not yet answered by the server | shows no number, never a guess |
+
+**Why:**
+- The server places every row under the tree's one lock (D-052), so a number drawn there is drawn once, whoever makes
+  rows at the same moment; nothing in a row's document has to be written, merged or kept in step.
+- Adding, deleting or retyping the property writes nothing: the numbers are already there, as the rows' makers are.
+- A number kept by the row through the trash and a move out and back is a name a team can say aloud and find again.
+- The cost: every row of every database gets a number, though most databases never show one; the numbers have gaps
+  where rows were purged, and a row moved to another database and back shows its old number, not the next; a database
+  copied numbers its copies anew, so `TASK-12` of the copy is not the original's `TASK-12`.
+
+**Rejected:**
+- A value in each row's document, as offidia keeps it: a write into every row when the property is added, two browsers
+  drawing one number, and a number that a restored version or a paste could change.
+- The row's place in the order as its number: free, but it moves whenever a row is dragged, trashed or sorted, which a
+  name must never do.

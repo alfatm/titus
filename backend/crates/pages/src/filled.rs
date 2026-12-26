@@ -81,5 +81,6 @@ pub async fn place_drawn(
     .bind(drawn.database)
     .execute(&mut *conn)
     .await?;
+    databases::number_rows(conn, parent, &[id]).await?;
     Ok(Placed::Made)
 }

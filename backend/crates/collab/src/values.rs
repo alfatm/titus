@@ -257,6 +257,8 @@ pub struct NewProperty {
     pub kind: String,
     /// A number's format (`comma`, `percent`); none: plain.
     pub format: Option<String>,
+    /// A row number's prefix (D-058); none: the number alone.
+    pub prefix: Option<String>,
     pub options: Vec<NewOption>,
 }
 
@@ -290,6 +292,7 @@ const NAME: &str = "name";
 const TYPE: &str = "type";
 const POS: &str = "pos";
 const FORMAT: &str = "format";
+const PREFIX: &str = "prefix";
 const OPTIONS: &str = "options";
 const COLOR: &str = "color";
 const GROUP: &str = "group";
@@ -331,6 +334,9 @@ pub fn database_update(database: &NewDatabase) -> erris::Result<Option<Vec<u8>>>
         held.insert(&mut txn, POS, pos);
         if let Some(format) = &property.format {
             held.insert(&mut txn, FORMAT, format.as_str());
+        }
+        if let Some(prefix) = &property.prefix {
+            held.insert(&mut txn, PREFIX, prefix.as_str());
         }
         if !property.options.is_empty() {
             let options = held.insert(&mut txn, OPTIONS, MapPrelim::default());

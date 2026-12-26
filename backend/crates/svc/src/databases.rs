@@ -65,6 +65,8 @@ const VIEWS_MAX: usize = 50;
 const PROPERTY_OPTIONS_MAX: usize = 500;
 /// The longest name of a property, an option or a view, in characters.
 const NAME_MAX_CHARS: usize = 200;
+/// The longest prefix of a row number, in characters (D-058).
+const PREFIX_MAX_CHARS: usize = 20;
 /// The editor's colour names an option may wear, without `_bg` (`schema.ts`, `COLOR_NAMES`).
 const OPTION_COLORS: [&str; 9] = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
 
@@ -425,6 +427,7 @@ fn shape_of(input: &DatabaseCreateInput) -> Result<(Vec<collab::NewProperty>, Ve
             Some(format) if kind == PropertyType::Number => Some(treat::rpc::WireEnum::as_str(format).to_owned()),
             Some(_) => return Err(format!("{what}: only a number has a format")),
         };
+        let prefix = prefix_of(property.prefix.as_deref(), kind, &what)?;
         let given = property.options.as_deref().unwrap_or_default();
         let keeps_options = matches!(kind, PropertyType::Select | PropertyType::MultiSelect | PropertyType::Status);
         if !given.is_empty() && !keeps_options {
@@ -454,7 +457,7 @@ fn shape_of(input: &DatabaseCreateInput) -> Result<(Vec<collab::NewProperty>, Ve
             options.push(collab::NewOption { id: option_id, name: option_name, color, group });
         }
         let kind = treat::rpc::WireEnum::as_str(kind).to_owned();
-        properties.push(collab::NewProperty { id, name, kind, format, options });
+        properties.push(collab::NewProperty { id, name, kind, format, prefix, options });
     }
     let mut view_ids: HashSet<String> = HashSet::with_capacity(input.views.len());
     let mut views: Vec<collab::NewView> = Vec::with_capacity(input.views.len());
@@ -476,6 +479,27 @@ fn shape_of(input: &DatabaseCreateInput) -> Result<(Vec<collab::NewProperty>, Ve
         views.push(collab::NewView { id, name, kind, group });
     }
     Ok((properties, views))
+}
+
+/// A row number's prefix (D-058) as the document is to hold it: absent or empty is none; only a row number has one, of
+/// at most [`PREFIX_MAX_CHARS`] characters, with no blank at either end and no control character.
+fn prefix_of(prefix: Option<&str>, kind: PropertyType, what: &str) -> Result<Option<String>, String> {
+    let Some(prefix) = prefix.filter(|prefix| !prefix.is_empty()) else {
+        return Ok(None);
+    };
+    if kind != PropertyType::RowNumber {
+        return Err(format!("{what}: only a row number has a prefix"));
+    }
+    if prefix.chars().count() > PREFIX_MAX_CHARS {
+        return Err(format!("{what}: a prefix holds at most {PREFIX_MAX_CHARS} characters"));
+    }
+    if prefix.trim() != prefix {
+        return Err(format!("{what}: a prefix has no blank at either end"));
+    }
+    if prefix.chars().any(char::is_control) {
+        return Err(format!("{what}: a prefix holds no control character"));
+    }
+    Ok(Some(prefix.to_owned()))
 }
 
 /// The wire's values as the document is to hold them, each set to its value or cleared (`None`), in the order given,
@@ -659,6 +683,7 @@ fn row_to_wire(row: pages::databases::Row) -> erris::Result<DatabaseRow> {
         title: row.title,
         icon: row.icon,
         position: row.position,
+        number: i32::try_from(row.number).wrap_report(format_args!("row {}: its number passes the wire's", row.id))?,
         created_by: row.created_by.0,
         created_at: iso_utc(row.created_at_ms)?,
         edited_by: row.edited_by.0,

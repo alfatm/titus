@@ -128,7 +128,8 @@ pub async fn place_copies(
         let mark = Mark { template: false, database: copy.database };
         insert_copy(conn, by, copy.id, Some(copy.parent), &copy.position, mark).await?;
     }
-    Ok(())
+    databases::number_rows(conn, parent, &[root]).await?;
+    number_copies(conn, database.then_some(root), below).await
 }
 
 /// As the first operation in the caller's transaction, locks the tree and refuses unless `page` stands, then inserts
@@ -150,6 +151,26 @@ pub async fn place_below(conn: &mut PgConnection, by: UserId, page: PageId, belo
         } else {
             insert_copy(conn, by, copy.id, Some(copy.parent), &copy.position, mark).await?;
         }
+    }
+    number_copies(conn, None, below).await
+}
+
+/// Numbers the rows of every database among the copies (D-058): `root`, when it is one, and each copy of `below` that
+/// is one. A copied database's rows are numbered anew from 1, in the order `below` lists them, which is their
+/// originals' order.
+async fn number_copies(conn: &mut PgConnection, root: Option<PageId>, below: &[CopyBelow]) -> erris::Result<()> {
+    let marked: HashSet<PageId> =
+        root.into_iter().chain(below.iter().filter(|copy| copy.database).map(|copy| copy.id)).collect();
+    let mut rows: Vec<(PageId, Vec<PageId>)> = Vec::new();
+    for copy in below.iter().filter(|copy| marked.contains(&copy.parent)) {
+        let held = rows.iter_mut().find(|(database, _)| *database == copy.parent);
+        match held {
+            Some((_, ids)) => ids.push(copy.id),
+            None => rows.push((copy.parent, vec![copy.id])),
+        }
+    }
+    for (database, ids) in rows {
+        databases::number_rows(conn, Some(database), &ids).await?;
     }
     Ok(())
 }

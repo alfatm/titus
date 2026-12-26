@@ -470,6 +470,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
                 name: "Status".to_owned(),
                 kind: "status".to_owned(),
                 format: None,
+                prefix: None,
                 options: vec![option("s1", Some("gray"), Some("todo")), option("s2", None, Some("done"))],
             },
             NewProperty {
@@ -477,6 +478,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
                 name: "Cost".to_owned(),
                 kind: "number".to_owned(),
                 format: Some("comma".to_owned()),
+                prefix: None,
                 options: Vec::new(),
             },
             NewProperty {
@@ -484,6 +486,15 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
                 name: String::new(),
                 kind: "text".to_owned(),
                 format: None,
+                prefix: None,
+                options: Vec::new(),
+            },
+            NewProperty {
+                id: "key".to_owned(),
+                name: "ID".to_owned(),
+                kind: "row_number".to_owned(),
+                format: None,
+                prefix: Some("TASK".to_owned()),
                 options: Vec::new(),
             },
         ],
@@ -522,7 +533,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
         }
     };
     let mut keys: Vec<String> = Vec::new();
-    for (id, kind) in [("status", "status"), ("cost", "number"), ("note", "text")] {
+    for (id, kind) in [("status", "status"), ("cost", "number"), ("note", "text"), ("key", "row_number")] {
         let property = entry(&props, id)?;
         be::eq!(text_of(&property, "type").as_deref(), Some(kind), "{id}: its type")?;
         be::sure!(text_of(&property, "name").is_some(), "{id}: a name, even empty")?;
@@ -536,6 +547,9 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let cost = entry(&props, "cost")?;
     be::eq!(text_of(&cost, "format").as_deref(), Some("comma"), "a number keeps its format")?;
     be::sure!(cost.get(&txn, "options").is_none(), "a property with no options has no options map")?;
+    be::eq!(text_of(&cost, "prefix"), None, "no prefix where none is given")?;
+    let key = entry(&props, "key")?;
+    be::eq!(text_of(&key, "prefix").as_deref(), Some("TASK"), "a row number keeps its prefix")?;
     let status = entry(&props, "status")?;
     let options = entry(&status, "options")?;
     let first = entry(&options, "s1")?;

@@ -410,6 +410,7 @@ pub async fn create_within(
         .bind(by.0)
         .execute(&mut *tx)
         .await?;
+    databases::number_rows(&mut tx, parent, &[id]).await?;
     let row = select_page(&mut *tx, id).await?;
     tx.commit().await?;
     // The row the insert just wrote answers under the same transaction, so its absence would be the database
@@ -474,6 +475,11 @@ pub async fn move_within(
     .bind(&position)
     .execute(&mut *tx)
     .await?;
+    // A row moved within its own database keeps its number; one that comes in takes the number it had there, or the
+    // next one (D-058).
+    if stands_under != parent {
+        databases::number_rows(&mut tx, parent, &[id]).await?;
+    }
     tx.commit().await?;
     Ok(stands_under)
 }
