@@ -3216,6 +3216,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/seed/src/database_tests.rs › a_view_is_written_as_the_client_reads_it: a chart left out, or a form counted as written.
 - frontend/src/lib/database/automations.test.ts › reads an automation: its name, off, its when, its sets in the properties order: sets read in the order written rather than the properties', `off` or the name dropped, `to` lost.
 - frontend/src/lib/database/automations.test.ts › says each fault in its place and keeps the automation whole: a fault dropping the automation (offidia's way) or its sets, a fault not found, or the wrong one said.
+- frontend/src/lib/database/automations.test.ts › is at fault for a `to` it cannot read, rather than acting on any value: a `to` of no known shape read as absent, so the automation acts on every change.
 - frontend/src/lib/database/automations.test.ts › says a set of a value its property no longer takes: a value of another kind than the property's type taken as fitting, or *Today* allowed on a text.
 - frontend/src/lib/database/automations.test.ts › leaves out a deleted one and keeps the limits: a deleted automation still read, or the limits of 50 automations and 20 sets not kept.
 - frontend/src/lib/database/automations.test.ts › acts on a change of its property alone, and only when the value changes: an automation of a row added set off by an edit, one of an edit not set off by its property, or set off when nothing changed.

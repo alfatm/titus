@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { AUTOMATIONS_MAX, SETS_MAX, acting, addedValues, readAutomations, withAutomations } from './automations';
+import { AUTOMATIONS, AUTOMATIONS_MAX, SETS_MAX, acting, addedValues, readAutomations, withAutomations } from './automations';
 import type { Acting } from './automations';
 import { DatabaseEdit, databaseUndo } from './edit';
 import { readDatabase } from './read';
@@ -96,6 +96,16 @@ describe('reading', () => {
 		expect(by.get(gone)?.sets).toEqual([{ prop: ids.check, to: { value: { check: true } } }]);
 		expect(by.size).toBe(6);
 		expect(acting(read(doc).autos)).toBe(0);
+	});
+
+	// Mutation: a `to` of no known shape read as absent, so the automation acts on every change.
+	it('is at fault for a `to` it cannot read, rather than acting on any value', () => {
+		const { doc, edit, ids, done } = fresh();
+		const a = edit.addAutomation('', ids.date, { today: true }) ?? '';
+		edit.setTrigger(a, { prop: ids.status, to: done });
+		(doc.getMap<Y.Map<unknown>>(AUTOMATIONS).get(a) as Y.Map<unknown>).set('to', 7);
+		expect(read(doc).autos[0].fault).toEqual({ where: 'when', prop: ids.status, why: 'option' });
+		expect(act(doc, [['r', ids.status, { options: [done] }]])).toHaveLength(1);
 	});
 
 	// Mutation: a value of another kind than the property's type taken as fitting, or *Today* allowed on a text.

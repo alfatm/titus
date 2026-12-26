@@ -74,14 +74,15 @@ export function settable(field: Field): boolean {
 	return field.type !== 'title' && SETTABLE.has(field.type) && !isComputed(field);
 }
 
-/** What a stored *when* reads as; undefined for a malformed one, which names nothing. */
+/** What a stored *when* reads as; undefined for a malformed one, which names nothing. A `to` no shape allows reads as the
+ * empty id, which no option bears: at fault, never as any value. */
 function readTrigger(map: Y.Map<unknown>): Trigger | null | undefined {
 	if (map.get('on') !== 'edit') return null;
 	const prop = map.get('prop');
 	if (!validId(prop)) return undefined;
 	const to = map.get('to');
-	if ((typeof to === 'string' && validId(to)) || typeof to === 'boolean') return { prop, to };
-	return { prop };
+	if (to === undefined) return { prop };
+	return { prop, to: typeof to === 'boolean' || validId(to) ? to : '' };
 }
 
 /** A stored set as its shape allows it; undefined for anything else. */
