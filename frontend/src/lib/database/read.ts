@@ -303,11 +303,11 @@ export function viewsOf(database: Database, set?: string): Database {
 	return { ...database, views: [defaultView(defaultViewId(database.viewIds ?? new Set<string>(), set), database.properties, set)] };
 }
 
-/** Call `cb` once after each transaction that changed the database's properties or views, whoever made it. Returns
- * the unsubscribe. */
+/** Call `cb` once after each transaction that changed the database's properties, views or automations (D-069),
+ * whoever made it. Returns the unsubscribe. */
 export function observeDatabase(doc: Y.Doc, cb: () => void): () => void {
 	// a change deep inside a root lists the root among the transaction's changed parents
-	const roots = new Set<unknown>([doc.getMap('props'), doc.getMap('views')]);
+	const roots = new Set<unknown>([doc.getMap('props'), doc.getMap('views'), doc.getMap('automations')]);
 	const onAfter = (tr: Y.Transaction): void => {
 		const touched = [...tr.changedParentTypes.keys()].some((t) => roots.has(t));
 		if (touched) cb();

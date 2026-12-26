@@ -18,6 +18,8 @@ import { drawKeys, rekeyed } from '#lib/editor/model/order';
 import type { Keyed } from '#lib/editor/model/order';
 import { LOCAL } from '#lib/editor/model/page';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
+import { AUTOMATIONS, AUTOMATIONS_MAX, SETS_MAX, storedSet } from './automations';
+import type { SetTo, Trigger } from './automations';
 import { calcsFor } from './calc';
 import { chartValueFits } from './chart';
 import type { ChartKey, ChartStored } from './chart';
@@ -864,14 +866,116 @@ export class DatabaseEdit {
 		}, ROW_TEMPLATE);
 		return true;
 	}
+
+	// ---- automations (D-069) ----
+
+	/** The root of the automations, an entry each, kept and deleted as views are. */
+	private get automations(): Y.Map<unknown> {
+		return this.doc.getMap(AUTOMATIONS);
+	}
+
+	/** A new automation named `name`, last, acting when a row is added and setting `prop` to `to`; its map of sets is made
+	 * with it, so two members setting two properties of it at once keep both. Its id; null past `AUTOMATIONS_MAX` or for
+	 * an id in no shape. */
+	addAutomation(name: string, prop: string, to: SetTo): string | null {
+		const entries = liveEntries(this.automations);
+		if (entries.length >= AUTOMATIONS_MAX || !validId(prop)) return null;
+		return this.write(() => {
+			const key = keyAfter(entries, undefined, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+			const id = newId();
+			const made = new Y.Map<unknown>();
+			this.automations.set(id, made);
+			made.set('name', cut(name));
+			made.set('pos', key);
+			const sets = new Y.Map<unknown>();
+			made.set('sets', sets);
+			sets.set(prop, storedSet(to));
+			return id;
+		});
+	}
+
+	/** Rename automation `id`. */
+	renameAutomation(id: string, name: string): boolean {
+		const entry = this.live(this.automations, id);
+		const next = cut(name);
+		if (entry === undefined || (entry.get('name') ?? '') === next) return false;
+		return this.write(() => put(entry, 'name', next));
+	}
+
+	/** Turn automation `id` off, or on again. */
+	setAutomationOff(id: string, off: boolean): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined || (entry.get('off') === true) === off) return false;
+		return this.write(() => put(entry, 'off', off ? true : undefined));
+	}
+
+	/** When automation `id` acts: as `on` says, or null for a row added. A value to change to is kept only for a type
+	 * that names one (`triggersTo`). */
+	setTrigger(id: string, on: Trigger | null): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined || (on !== null && !validId(on.prop))) return false;
+		const next: Array<[string, unknown]> = [
+			['on', on === null ? undefined : 'edit'],
+			['prop', on?.prop],
+			['to', on?.to]
+		];
+		if (next.every(([key, value]) => entry.get(key) === value)) return false;
+		return this.write(() => {
+			for (const [key, value] of next) put(entry, key, value);
+			return true;
+		});
+	}
+
+	/** Set what automation `id` writes into `prop`: `to`, or nothing (null). False past `SETS_MAX` properties, or for
+	 * what it holds already. */
+	setAutomationSet(id: string, prop: string, to: SetTo | null): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined || !validId(prop)) return false;
+		const sets = entry.get('sets');
+		const was = sets instanceof Y.Map ? (sets as YEntry).get(prop) : undefined;
+		if (to === null) {
+			if (was === undefined || !(sets instanceof Y.Map)) return false;
+			return this.write(() => {
+				sets.delete(prop);
+				return true;
+			});
+		}
+		const stored = storedSet(to);
+		if (sameJson(was, stored)) return false;
+		if (was === undefined && sets instanceof Y.Map && sets.size >= SETS_MAX) return false;
+		return this.write(() => {
+			child(entry, 'sets').set(prop, stored);
+			return true;
+		});
+	}
+
+	/** Automation `id` sets `prop` to `to` in place of what it set into `from`: one step. False when it sets `prop`
+	 * already, or sets nothing into `from`. */
+	retargetAutomationSet(id: string, from: string, prop: string, to: SetTo): boolean {
+		const entry = this.live(this.automations, id);
+		const sets = entry?.get('sets');
+		if (!(sets instanceof Y.Map) || !validId(prop) || !sets.has(from) || sets.has(prop)) return false;
+		return this.write(() => {
+			sets.delete(from);
+			sets.set(prop, storedSet(to));
+			return true;
+		});
+	}
+
+	/** Delete automation `id`: marked, as a view is, so that *Undo* brings it back whole. */
+	deleteAutomation(id: string): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined) return false;
+		return this.write(() => put(entry, 'deleted', true));
+	}
 }
 
-/** The undo of a database's properties, views and default row template: this member's own changes only (D-006), each
- * its own step. The map `page` holds the page's look and lock too, which are the title's to take back: of it, only a
+/** The undo of a database's properties, views, automations (D-069) and default row template: this member's own changes
+ * only (D-006), each its own step. The map `page` holds the page's look and lock too, which are the title's to take back: of it, only a
  * change of the default is taken. */
 export function databaseUndo(doc: Y.Doc): Y.UndoManager {
 	const page = doc.getMap('page');
-	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page], {
+	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page, doc.getMap(AUTOMATIONS)], {
 		trackedOrigins: new Set<unknown>([LOCAL, ROW_TEMPLATE]),
 		// an undo's own transaction is taken, so that it can be redone
 		captureTransaction: (tr) => tr.origin !== LOCAL || ![...tr.changed.keys()].some((type) => (type as unknown) === page),
