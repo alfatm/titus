@@ -7,7 +7,7 @@ searched through `PagesService`, and opened as `/p/<id>`. A database holds at mo
 page that would stand under one past that is refused as `database_full`, wherever it comes from, but a restore never is.
 """
 type DatabasesService @service @version(n: 1) @auth(require: session) {
-    "A new database under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the siblings when it is absent, as `PagesService.create` places a page: its title, icon, properties and views written as one first edit by the caller in the transaction that makes the page. Under a database it is a row of it. `id` is drawn by the caller, so that a request sent again after a lost answer makes nothing: a database of the caller's that already stands under that id is answered as it is. An id another member's page holds, or one of the caller's pages that is no database, is refused as `page_exists`, one of the caller's in the trash as `page_trashed`. Properties and views are checked against the stored shape: an id of 1 to 64 letters, digits, `_` or `-`, each once among its kind (`title` names the title column and is no property's), names of at most 200 characters (each run of control characters becomes one space), at most 100 properties, 500 options a property and 50 views; a format only on a number, options only on a select, a multi-select or a status, a group only on a status's option, a colour one of the editor's; a view's `group` naming a property given. Anything else is `database_invalid`. No view stands for a table over every property. All or nothing: a refusal leaves no page."
+    "A new database under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the siblings when it is absent, as `PagesService.create` places a page: its title, icon, properties and views written as one first edit by the caller in the transaction that makes the page. Under a database it is a row of it. `id` is drawn by the caller, so that a request sent again after a lost answer makes nothing: a database of the caller's that already stands under that id is answered as it is. An id another member's page holds, or one of the caller's pages that is no database, is refused as `page_exists`, one of the caller's in the trash as `page_trashed`. Properties and views are checked against the stored shape: an id of 1 to 64 letters, digits, `_` or `-`, each once among its kind (`title` names the title column and is no property's; `titleName` names that column, checked as a name), names of at most 200 characters (each run of control characters becomes one space), at most 100 properties, 500 options a property and 50 views; a format only on a number, options only on a select, a multi-select or a status, a group only on a status's option, a colour one of the editor's; a view's `group` naming a property given. Anything else is `database_invalid`. No view stands for a table over every property. All or nothing: a refusal leaves no page."
     create(input: DatabaseCreateInput!): Page!
         @mutation
         @rpc(path: "/api/databases/database/create")
@@ -101,6 +101,8 @@ input DatabaseCreateInput {
     title: String!
     "The icon, as the editor stores one; absent or empty, none."
     icon: String
+    "The name of the title's column, at most 200 characters; absent or empty shows the title's word."
+    titleName: String
     "The properties, in order."
     properties: [DatabasePropertyInput!]!
     "The views, in order; none shows a table over every property."

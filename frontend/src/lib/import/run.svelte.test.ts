@@ -19,7 +19,8 @@ import { pasteTooLarge, PASTE_MAX_BYTES } from '#lib/editor/paste-blocks';
 import type { NewBlock } from '#lib/editor/model/schema';
 import { fileRef, mentionHtml, pageRef } from './links';
 import type { ImportOutcome, RunDeps } from './run';
-import { BODY_MAX_BYTES, RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
+import { BODY_MAX_BYTES } from '#lib/database/rows-api';
+import { RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
 import type { ImportFile, ImportPage, ImportPlan, ImportRow } from './types';
 
 const page = (key: string, parent: string | null, blocks: NewBlock[] = [], title = key): ImportPage => ({
@@ -387,14 +388,15 @@ describe('runImport: a table as a database', () => {
 	it('makes the database, then its rows in order: calls of rows between the rows that are pages, each after the last row made', async () => {
 		// catches: rows made before their database, or a row's page before the rows ahead of it; a call of rows not placed
 		// after the last row made (the server puts it first); more than 200 rows a call; a row's values not set, or set
-		// before its page is made; the database made with views or tags the server refuses; rows not counted as pages
+		// before its page is made; the database made with views or tags the server refuses, or without its title column's
+		// name; rows not counted as pages
 		const s = server();
 		const pages = [table('T', [...rows(250), row('P', 'T/P'), ...rows(3, 250)]), page('T/P', 'T'), page('T/P/sub', 'T/P')];
 		const out = await runImport(options(plan(pages)), s.deps);
 		expect(kinds(s.calls)).toEqual(['database', 'rows 200', 'rows 50', 'page T/P', 'values id-2', 'rows 3', 'page T/P/sub']);
 		const [database, first, second, made, values, third, sub] = s.calls;
 		expect(database).toEqual({
-			database: { id: 'id-1', parent_id: 'dest', after_id: 'last-child', title: 'T', icon: null, properties: [{ id: 'p1', name: 'Kind', type: 'select', options: [{ id: 'o1', name: 'A', color: 'red' }] }], views: [] }
+			database: { id: 'id-1', parent_id: 'dest', after_id: 'last-child', title: 'T', icon: null, title_name: 'Name', properties: [{ id: 'p1', name: 'Kind', type: 'select', options: [{ id: 'o1', name: 'A', color: 'red' }] }], views: [] }
 		});
 		expect(first).toMatchObject({ rows: { database_id: 'id-1', after_id: null } });
 		expect(second).toMatchObject({ rows: { database_id: 'id-1', after_id: 'id-203' } });

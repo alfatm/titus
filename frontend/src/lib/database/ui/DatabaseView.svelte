@@ -14,7 +14,7 @@
 	(`?v=`); a tab chosen goes into the address. Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y take back and make again this member's
 	last change here, a cell's or a property's or a view's (D-006), when no field is being typed in; a property, an
 	option or a view deleted says so with *Undo*, which brings back exactly that. A row opens as a page, in a new tab
-	with Ctrl or a middle press. In the trash (`readonly`) nothing is written: rows open, and that is all.
+	with Ctrl or a middle press. In the trash (`readonly`) nothing is written: rows open and the view exports as a CSV, and that is all.
 -->
 <script lang="ts" module>
 	import { DatabaseRows } from '../rows.svelte';
@@ -146,6 +146,11 @@
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { download } from '#lib/export/download';
+	import { pickFile } from '#lib/editor/media/pick';
+	import { csvFileName, groupedOnce, toCsv } from '../csv';
+	import { csvInto, readCsvFile, writeInto } from '../csv-into';
+	import type { CsvInto } from '../csv-into';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
 	import { groupRows, presetValues } from '../group';
@@ -156,15 +161,16 @@
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
 	import { fieldOf, TITLE } from '../types';
-	import type { Row, Sort } from '../types';
+	import type { Database, Row, Sort } from '../types';
 	import { DatabaseUndo } from '../undo';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
+	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
 	import { filterBy } from './filter-edit';
-	import { wordsOf } from './labels';
+	import { fieldName, kindLabel, wordsOf } from './labels';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
@@ -518,6 +524,52 @@
 		openChips('filter', undefined);
 	}
 
+	// ---- CSV ----------------------------------------------------------------------------------------------------------
+
+	/** *Export as CSV*: the rows as this member sees them now (their search, filter and sorts, a group's order), the
+	 * view's shown columns under the names they show; read from nothing but this tab, so what is typed and not stored
+	 * is in it. */
+	function exportCsv(): void {
+		const named: Database = {
+			...database,
+			titleName: fieldName({ id: TITLE, name: database.titleName, type: 'title', options: [] }),
+			properties: database.properties.map((p) => ({ ...p, name: fieldName(p) }))
+		};
+		const text = toCsv(grouped ? groupedOnce(groups) : list, view, named, words);
+		const viewName = view.name.trim() === '' ? kindLabel(view.kind) : view.name;
+		download(new Blob([text], { type: 'text/csv;charset=utf-8' }), csvFileName(source.getText('title').toString(), viewName, words.untitled));
+	}
+
+	/** The file *Import CSV…* read, while its dialog asks. */
+	let csvFile = $state.raw<{ name: string; table: string[][] } | null>(null);
+	/** How many rows the database holds. */
+	const rowCount = $derived(all.length);
+	/** What the file comes to in the database as it stands now: a property another member adds, renames or deletes, a lock
+	 * and rows made meanwhile show in the dialog, and *Import* makes what it shows. */
+	const csvIn = $derived(csvFile === null ? null : csvInto(csvFile.name, csvFile.table, database, rowCount, words, edit === null));
+
+	/** *Import CSV…*: a file picked and read as an import reads one; a file past the limit, unreadable or empty is said
+	 * and nothing follows; else the dialog asks. A locked database takes no new property or option. */
+	async function importCsv(): Promise<void> {
+		const file = await pickFile('.csv,.tsv');
+		if (file === null) return;
+		const read = await readCsvFile(file);
+		if ('fault' in read) {
+			const said = { name: file.name };
+			toast(read.fault === 'too_large' ? m.db_csv_too_large(said) : read.fault === 'unreadable' ? m.db_csv_unreadable(said) : m.db_csv_empty(said));
+			return;
+		}
+		csvFile = { name: file.name, table: read.table };
+	}
+
+	/** *Import* in its dialog: the new properties and options in one step of undo, then the rows after the last row;
+	 * what follows (a refusal, *Try again*, the page unsaved until stored) is the store's. */
+	function importRows(into: CsvInto): void {
+		csvFile = null;
+		const made = store.create(all.at(-1)?.id ?? null, writeInto(into, edit, source));
+		toast(m.db_csv_added({ n: made.length }));
+	}
+
 	// ---- Keys ---------------------------------------------------------------------------------------------------------
 
 	/** Whether `target` takes typing: there the browser's own undo stands. */
@@ -749,7 +801,12 @@
 </div>
 
 {#if settingsAt !== null}
-	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} />
+	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly || !store.loaded ? undefined : () => void importCsv()} />
+{/if}
+
+{#if csvIn !== null}
+	{@const into = csvIn}
+	<CsvIntoDatabase {into} {database} onimport={() => importRows(into)} oncancel={() => (csvFile = null)} />
 {/if}
 
 <style>

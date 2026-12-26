@@ -248,6 +248,9 @@ pub struct DatabaseCreateInput {
     /// The icon, as the editor stores one; absent or empty, none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The name of the title's column, at most 200 characters; absent or empty shows the title's word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_name: Option<String>,
     /// The properties, in order.
     #[validate(nested)]
     pub properties: Vec<DatabasePropertyInput>,

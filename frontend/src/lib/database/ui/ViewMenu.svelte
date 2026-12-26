@@ -1,13 +1,13 @@
 <!--
 	A view's settings (offidia's `openViewSettings`, first wave): its name, its kind, the property it groups by and whether
 	empty groups hide, every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
-	duplicate, delete (not the last view), and the CSV export when the owner offers it. Everything here is shared at once
+	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
 	gone the menu closes.
 -->
 <script lang="ts">
-	import { Copy, Download, GripVertical, Trash2 } from '@lucide/svelte';
+	import { Copy, Download, GripVertical, Trash2, Upload } from '@lucide/svelte';
 	import { tick, untrack } from 'svelte';
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 
@@ -27,6 +27,7 @@
 		onclose,
 		ondeleted,
 		oncsv,
+		oncsvin,
 		onopen
 	}: {
 		database: Database;
@@ -39,6 +40,8 @@
 		ondeleted?: (name: string) => void;
 		/** *Export as CSV*, when the owner offers it. */
 		oncsv?: () => void;
+		/** *Import CSV…*, when the owner offers it. */
+		oncsvin?: () => void;
 		/** A view was made here (a copy): the owner may show it. */
 		onopen?: (viewId: string) => void;
 	} = $props();
@@ -238,6 +241,18 @@
 							}}
 						>
 							<Download size={14} aria-hidden="true" /><span class="lb">{m.db_view_csv()}</span>
+						</button>
+					{/if}
+					{#if oncsvin !== undefined}
+						<button
+							type="button"
+							class="pb"
+							onclick={() => {
+								shut();
+								oncsvin?.();
+							}}
+						>
+							<Upload size={14} aria-hidden="true" /><span class="lb">{m.db_view_csv_import()}</span>
 						</button>
 					{/if}
 				</div>
