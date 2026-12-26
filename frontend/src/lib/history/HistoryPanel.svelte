@@ -41,6 +41,8 @@
 		restoreLocked = false,
 		nameOnOpen = false,
 		saved = () => Promise.resolve(true),
+		row = null,
+		database = false,
 		onClose
 	}: {
 		/** The page's id. */
@@ -56,6 +58,10 @@
 		nameOnOpen?: boolean;
 		/** Whether this tab's own edits are stored, once they are (`LivePage.saved`); absent: none to wait on. */
 		saved?: () => Promise<boolean>;
+		/** The database the page is a row of (its versions show its properties, D-073); null: none. */
+		row?: string | null;
+		/** The page is a database (its versions show its properties and views, D-073). */
+		database?: boolean;
 		/** Runs once the dialog has finished closing; the owner unmounts the panel then. */
 		onClose: () => void;
 	} = $props();
@@ -435,7 +441,7 @@
 					</div>
 					<div class="hist-prev" data-hist-prev>
 						{#key chosen.seq}
-							<VersionView {id} seq={chosen.seq} base={baseSeq(chosen)} {api} />
+							<VersionView {id} seq={chosen.seq} base={baseSeq(chosen)} {api} {row} {database} />
 						{/key}
 					</div>
 				{/if}

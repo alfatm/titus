@@ -42,6 +42,7 @@ copies in one request.
 | A page moved under a database | becomes its row; a row moved out becomes an ordinary page and keeps its values, shown again if it returns |
 | The database in the trash | its rows go out of sight and come back with it (D-012) |
 | Restoring a version | of a row: its values with its text; of the database: its properties and views, never the rows' values |
+| Reading a version | of a row: its values under its title, read with the database as it stands; of the database: its properties and views as two lists, never its rows (D-073) |
 | Duplicate, a template made from it | the rows with it, within a copy's limits (D-030): past 200 pages, refused whole |
 | The lock (D-039) | on the database: its properties and shared views; on a row: its values and its text |
 | Search | finds a row by its title, its body and the text of its values, a deleted property's among them: the row still holds them |
@@ -114,6 +115,7 @@ Where the database's page differs from offidia, as a member meets it:
 | A property, an option or a view deleted | a toast with *Undo* that brings back exactly that | Ctrl+Z may already have moved past it |
 | A row opened | in a panel beside the database (`/p/<database>?row=<row>`), with *Open as page* in its bar and the row's menu; with Ctrl or a middle press, in a new tab; as a page where the window is under 760 wide | the table stays in sight while a row is read or filled |
 | The panel and Back | opening a row from a closed panel is a step of the history, going from row to row in it is not, so Back closes the panel | Back walking every row looked at would take a dozen presses to leave the database |
+| A version in the history | a row's shows its properties under its title, read with today's database, what it changed marked as blocks are; the database's shows its properties and views, not its rows (D-073) | offidia's history has no rows of its own to show |
 | The panel's shape | one side panel, the same for every view; no centred window and no choice per view | one way to open a row is learnt once; offidia's other two wait until someone misses them |
 | Previous and next row | Ctrl+Shift+K and Ctrl+Shift+J, taken only while the key is the panel's | offidia's keys; outside the panel they stay the browser's (its console in Chrome, in Firefox) |
 | Leaving a row in the panel | an edit not yet stored is waited for up to two seconds, then the question is asked; one navigation asks one question for both views | a step between rows should not ask while the save is merely on its way |
@@ -963,3 +965,63 @@ the member who presses it, which reads everything the steps need first and refus
   member, and an undo that cannot take its writes back.
 - A press half done (offidia's: skip what finds nothing, run the rest): the member cannot tell from the outcome which
   steps acted.
+
+## D-073. A version of a row reads its values with the database as it stands; a database shown in a page exports its view (2026-12-27)
+
+**Problem:** a change of a row's cells is a version of its page (D-052), but the history panel drew only the page's
+text, so such a version showed no change at all. A version of a database showed its title and nothing of the
+properties and views it changed. And a database shown in another page (D-056) went out of *Export…* (D-037) as a link
+under its title, so a page built around a table of tasks exported without the tasks.
+
+**Decision:** a version shows what it holds of a database's shape through today's database; an export writes the
+block's first view as a table.
+
+| What | The contract |
+|---|---|
+| A version of a row | under its title the properties it held then, read only, drawn as a row's page draws them, with today's properties, names, options and layout; nothing written, no room joined for it |
+| A property deleted since | its value is not shown; one line counts such values |
+| An option deleted since | read as a cell reads it now |
+| Worked-out values | formulas, rollups, the ID, a page's facts, the other side of a relation: not shown, since they would be of today |
+| *Show changes* | a value differing from the version before is marked as a changed block is, the old value struck beside the new; one set or cleared marked as added or removed; a list (options, people, relations, files) by what came and went; they count in the panel's number of changes |
+| A version of a database | its properties (name, type, options) and its views (name, kind) as two lists, what was added, removed, renamed or retyped marked; a change of a view's own settings says *settings changed*; a property added is no change of the views; its rows are not shown, a line says each has its own history |
+| The database not read (no right, offline) | the version shows its text, and one line in the properties' place with *Try again* |
+| Restore | as before (D-052) |
+
+A database shown in a page, in an export:
+
+| What | The contract |
+|---|---|
+| What goes out | the title as a link, as before, and under it the table of the block's first view: its shown columns in their order, its saved filter and sorts (nobody's own, D-054), its groups as its CSV orders them, each row once; a row's title leads to its page when the export holds it, else to its address |
+| At most | 1,000 rows, then a line *N more rows* leading to the database |
+| Kinds of view | each as a table; a form: the link alone; a place with no view standing: its table of every property, as the block shows it |
+| Where | Markdown, HTML, the archive, the PDF; a database the export holds already is read once |
+| Read | with the member's rights, four reads at a time as the export's other reads; one that cannot be read is named among what the export could not read, and nothing downloads (D-037); one deleted for good leaves its link alone |
+| Worked-out values | as the database's own table in an export writes them |
+| Its CSV | beside it only when the database itself is in the export, as before |
+| Read back by the import | the link as a link to the page, the table as a plain table: never a second database |
+| The history, the trash, a template's preview | keep the link: today's rows under an old text would mislead |
+
+**Why:**
+- Today's database is already what a row's page reads its values with, and the values keep their own kind (D-052),
+  so a value written under a property's old type still reads as that property reads it now.
+- One read more per version opened, the database's newest stored edit, read as an export reads a page (D-037),
+  beside the version's own two.
+- Worked-out values come from other rows and other databases as they stand; shown beside an old value they would pass
+  for what the row held then.
+- The cost: a property renamed or retyped since shows the old value under the new name and type; a value of a property
+  deleted since is only counted; a database in the trash still reads through its history, as the trash view reads a
+  page; the titles of a relation's rows are read as they stand.
+- The block's first view, not the database's whole table: it is what the page showed its reader, and the database's
+  own export, when it is in the archive, still holds every row and its CSV.
+- A database that cannot be read fails the export as a page would (D-037): a link where a table stood looks complete.
+- The cost: each database shown in a page and not in the export is two reads more (its document, its rows); a view's
+  sub-items mode and a member's own filter are not applied.
+
+**Rejected:**
+- The database as it was then, read from its own version of that moment: two histories to line up for each step
+  through the panel, and a row's version would show properties a member can no longer find.
+- A value-by-value list in place of the row's properties: a second way of drawing values, which would drift from the
+  row's page.
+- Every row of the database under the block: a view's filter is what the page's author chose to show.
+- The link left where the database cannot be read, with a note in the dialog: the file would pass for whole once
+  saved.

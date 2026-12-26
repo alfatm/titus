@@ -1313,7 +1313,7 @@
 		failed={commentsFailed}
 	/>
 
-	<PageHistory {id} {live} />
+	<PageHistory {id} {live} row={rowOf ?? null} database={isDatabase === true} />
 {/if}
 
 <style>

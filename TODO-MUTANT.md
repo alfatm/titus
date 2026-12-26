@@ -3355,3 +3355,34 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/seed/src/database_tests.rs › a_view_is_written_as_the_client_reads_it: a button step Titus cannot carry left out uncounted, or a button's column dropped from a view or the timeline's table.
 - backend/crates/seed/src/database_tests.rs › a_chart_is_written_with_its_settings: a button written as a chart's axis now that it is a property Titus keeps.
 - backend/crates/seed/src/seed_db_tests.rs › the_demos_tasks_stand_as_a_database: the demo's button left out, or its step's set written in offidia's words.
+- frontend/src/lib/history/row-compare.test.ts › marks each kind of value set where nothing stood, and counts them: a set value marked changed or not marked; the counts not kept.
+- frontend/src/lib/history/row-compare.test.ts › marks a cleared value with what it held: a cleared value's old value dropped.
+- frontend/src/lib/history/row-compare.test.ts › marks a value replaced whole with the old value beside it: a select taken as a list; a date's end ignored.
+- frontend/src/lib/history/row-compare.test.ts › marks a list partly changed by what came and went, what stayed kept: a list replaced whole; came and went swapped; a file compared by reference.
+- frontend/src/lib/history/row-compare.test.ts › reads the same list in another order as one change, and an equal value as none: a reordered list marked with nothing come or gone; an unchanged value marked.
+- frontend/src/lib/history/row-compare.test.ts › reads values as today’s types read them: an option deleted since is no value: values compared raw.
+- frontend/src/lib/history/row-compare.test.ts › marks everything as set on the row’s first version: a null base read as no comparison.
+- frontend/src/lib/history/row-compare.test.ts › leaves out every worked-out value: a formula, rollup, ID, page fact or other side of a relation shown.
+- frontend/src/lib/history/row-compare.test.ts › counts the values of properties deleted since: such values shown or not counted.
+- frontend/src/lib/history/row-compare.test.ts › marks properties added, removed, renamed and retyped, a removed one where it stood: a removed property dropped or put last; a rename or retype not kept; options' changes unmarked.
+- frontend/src/lib/history/row-compare.test.ts › marks views added, removed, renamed or rekinded, and a change of their own settings: a filter or sort change not said; a rekinded view not kept as it was.
+- frontend/src/lib/history/row-compare.test.ts › marks everything added on the first version, and nothing without a comparison: null and undefined bases confused.
+- frontend/src/lib/history/row-compare.test.ts › says a view’s settings changed for its own columns, not for a column every view gains with a property: every view marked when a property is added.
+- frontend/src/lib/history/version-doc.svelte.test.ts › reads the newest version through the history, with its properties and layout, and frees the document: an older version read; the document left alive; a database with no edit throwing.
+- frontend/src/lib/history/VersionView.browser.test.ts › shows the row’s properties under its title, what changed marked and counted, and off the values alone: no properties in a version; the old value or what came and went not shown; the changes not counted; marks left with *Show changes* off; a deleted property's value shown.
+- frontend/src/lib/history/VersionView.browser.test.ts › a database that cannot be read leaves the text and one line with Try again, which reads it again: a refused database failing the version; *Try again* not reading it again.
+- frontend/src/lib/history/VersionView.browser.test.ts › a version of a database lists its properties and views, what changed marked, and says its rows are elsewhere: nothing of its shape shown; a view's settings change not said; the changes not counted; a database read beside its own version.
+- frontend/src/lib/export/database.test.ts › as its first view: its shown columns in order, its saved filter and sorts: the filter or the sort not applied; a hidden column written; the columns in the properties' order.
+- frontend/src/lib/export/database.test.ts › reads the block’s own place, grouped as its CSV orders it, each row once: the database's own view read for a block's place; the groups' order lost; a row in two groups written twice.
+- frontend/src/lib/export/database.test.ts › stops at 1,000 rows and says how many more, leading to the database: every row written past the limit; the rest unsaid or not linked to the database.
+- frontend/src/lib/export/database.test.ts › writes no table for a form, and the place’s table for a place with no view standing: a form written as a table; a place with no view writing nothing.
+- frontend/src/lib/export/database.test.ts › in HTML: the shared cells, options as pills, the title a link: a cell written apart from the database's own table.
+- frontend/src/lib/export/archive.svelte.test.ts › in an archive holding the database: its link, its first view’s table with rows linked inside, read once: the database read twice; its table left out; a row the archive holds linked to the workspace; the filter not applied.
+- frontend/src/lib/export/archive.svelte.test.ts › without it: the database read apart, its rows linked to the workspace, no CSV beside the page: a database outside the export left as a link alone; rows linked into an archive that lacks them; a CSV written for it.
+- frontend/src/lib/export/archive.svelte.test.ts › in HTML: the table after the link: the HTML export writing the link alone.
+- frontend/src/lib/export/archive.svelte.test.ts › one that cannot be read is named among what could not be read, and nothing downloads: a page written with the link alone, unsaid; the failure named as another page.
+- frontend/src/lib/export/print.svelte.test.ts › writes a database shown in a page as its table under its link, with the set’s links (D-073): the hook not handed into each page's links in the print; a row of the set linked to the workspace.
+- frontend/src/lib/export/database-import.browser.test.ts › a page showing a database comes back with its link and a plain table, never a second database (D-073): the page's table read back as a database of its own; the link lost.
+- frontend/src/lib/export/export-dialog.browser.test.ts › a page showing a database writes its table under the link; one whose rows cannot be read is named (D-073): the database written as its link alone; its rows not read; a failed read leaving a file without its table, unsaid.
+- frontend/src/lib/export/database.test.ts › leaves a button out, which holds nothing: a button's column written into an export, empty in every row.
+- frontend/src/lib/export/archive.svelte.test.ts › one deleted for good leaves its link, and the page still downloads: a database deleted for good named as one that could not be read, so the page showing it never exports again.

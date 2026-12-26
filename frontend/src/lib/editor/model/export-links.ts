@@ -27,6 +27,10 @@ export interface ExportLinks {
 	 * leads to (`linkedBlocks`), so the file stays clean. A table of contents leads to each heading at its `#<id>`.
 	 * Absent: no block carries one (the clipboard; Markdown, which has no anchors). */
 	anchors?: ReadonlyMap<string, string>;
+	/** A database shown in a page (block `type: 'database'`, D-056) written under its link as the table of the block's
+	 * place `set`, in `format`, its rows' links through `links` (D-073); absent, or undefined for one: the link alone
+	 * (the clipboard, a view nothing read the database for). */
+	table?(database: string, set: string | undefined, format: 'md' | 'html', links: ExportLinks): string | undefined;
 }
 
 /** The ids the blocks of `linked` carry, by page and then by block: `name(pageId, blockId)` for each. */
