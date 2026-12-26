@@ -824,9 +824,9 @@ fn a_database_value_the_copy_cannot_carry_refuses_it() -> erris::Result<()> {
 }
 
 /// A database block opens its database as a sub-page block opens its page: a database of the copied set is named by
-/// its copy, one outside it keeps its id.
+/// its copy, one outside it keeps its id; its place among the database's views (D-056) goes with it as it is.
 /// Mutation this catches: the re-pointing of `page` limited to the type `page`, leaving a copied page's database
-/// block opening the original database.
+/// block opening the original database; the block's `set` left behind, so the copy shows the database's own views.
 #[test]
 fn a_database_block_names_the_databases_copy() -> erris::Result<()> {
     let inside = Uuid::from_u128(0xd1);
@@ -835,6 +835,7 @@ fn a_database_block_names_the_databases_copy() -> erris::Result<()> {
     let remap = HashMap::from([(inside, inside_copy)]);
     let mut copied_db = src("da", "a0", "database", "");
     copied_db.fields.push(("page", Any::from(inside.to_string())));
+    copied_db.fields.push(("set", Any::from("Ab3_-xYz09Qw")));
     let mut other_db = src("db", "a1", "database", "");
     other_db.fields.push(("page", Any::from(outside.to_string())));
     let state = source("", None, &[copied_db, other_db]);
@@ -850,5 +851,7 @@ fn a_database_block_names_the_databases_copy() -> erris::Result<()> {
         &vec![Some(&Any::from(inside_copy.to_string())), Some(&Any::from(outside.to_string()))],
         "the database of the set is named by its copy; the other keeps its id"
     )?;
+    let sets: Vec<Option<&Any>> = copy.blocks.iter().map(|block| block.fields.get("set")).collect();
+    be::eq!(&sets, &vec![Some(&Any::from("Ab3_-xYz09Qw")), None], "the place goes with its block")?;
     Ok(())
 }

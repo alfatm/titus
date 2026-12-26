@@ -19,6 +19,7 @@ export type BlockType =
 	| 'image'
 	| 'file'
 	| 'page'
+	| 'database'
 	| 'table'
 	| 'toc'
 	| 'breadcrumb'
@@ -31,7 +32,7 @@ export type BlockType =
 
 /** Every value of `BlockType`, to check a type read from a peer's data. */
 export const BLOCK_TYPES: ReadonlySet<string> = new Set<BlockType>([
-	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page', 'table', 'toc', 'breadcrumb',
+	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page', 'database', 'table', 'toc', 'breadcrumb',
 	'equation', 'video', 'audio', 'pdf', 'bookmark', 'embed'
 ]);
 
@@ -78,6 +79,12 @@ export type DiagramView = 'code' | 'split' | 'preview';
 /** A stored `mview` as the editor reads it: one of the three views, anything else absent. */
 export function mviewOf(value: unknown): DiagramView | undefined {
 	return value === 'code' || value === 'split' || value === 'preview' ? value : undefined;
+}
+
+/** A database block's place among its database's views (D-056): an id's shape, as a view's own id; anything else
+ * absent, and the block shows the database's own views. */
+export function viewSetOf(value: unknown): string | undefined {
+	return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : undefined;
 }
 
 /** The colour names of offidia's core-sanitize.js:4. `x` is a text colour, `x_bg` a background one. */
@@ -181,6 +188,9 @@ export interface BlockView {
 	/** The block's side; absent means centred. */
 	align?: 'left' | 'right';
 	page?: string;
+	/** A database block's place among the database's views (D-056): it shows the views whose `set` is this; absent, the
+	 * database's own. */
+	set?: string;
 	/** A PDF's or an embed's height in px, `BLOCK_MIN_HEIGHT` to `BLOCK_MAX_HEIGHT`; absent means the default. */
 	height?: number;
 	/** A bookmark's description of the page it names. */

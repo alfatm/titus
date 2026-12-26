@@ -17,6 +17,7 @@ const DATA_FIELDS = [
 	'name',
 	'align',
 	'page',
+	'set',
 	'size',
 	'width',
 	'color',

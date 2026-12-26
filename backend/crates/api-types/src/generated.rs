@@ -767,6 +767,9 @@ pub struct PageBlockInput {
     /// The id of the page a page block opens, or of the database a database block shows: required for a database block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<uuid::Uuid>,
+    /// A database block's place among its database's views: it shows the views kept under this key, an id's shape of 1 to 64 characters of `A-Za-z0-9_-`; anything else, or one on another type, is refused. Absent: the database's own views.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

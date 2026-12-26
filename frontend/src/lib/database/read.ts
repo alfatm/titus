@@ -2,8 +2,9 @@
 // that is malformed is skipped and nothing is thrown; a property or an option or a view marked `deleted` reads as
 // absent; ties of order fall to the id. What a view points at that is gone (a property deleted, an option deleted, a
 // type no longer grouped by or filtered so) is left out of what is read and stays in the document, so an undo of the
-// deletion brings the view back whole. A database with no view that stands reads one table over every property, under
-// the id a first change of it writes (`defaultViewId`).
+// deletion brings the view back whole. Every view belongs to a place (D-056): the database's own, shown on its page and
+// by a block without a `set`, or one block's, under the `set` it carries; `viewsOf` chooses one place's. A place with
+// no view that stands reads one table over every property, under the id a first change of it writes (`defaultViewId`).
 
 import * as Y from 'yjs';
 
@@ -21,6 +22,7 @@ import {
 	PROPERTY_TYPES,
 	STATUS_GROUPS,
 	TITLE,
+	VIEWS_ALL_MAX,
 	VIEWS_MAX,
 	VIEW_KINDS,
 	WIDTH_MAX,
@@ -87,13 +89,28 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 	return out;
 }
 
-/** The id a database's first view is written under, and its table read under while none stands: `default`, else the
- * first of `default-1`, `default-2`… no entry holds. Two members writing it at once write the same entry. */
-export function defaultViewId(views: Y.Map<unknown>): string {
-	if (!views.has('default')) return 'default';
+/** The id a place's first view is written under, and its table read under while none stands: `default` for the
+ * database's own (`<set>` for a block's), else the first of `default-1`, `default-2`… no entry holds. Two members writing
+ * it at once write the same entry. */
+export function defaultViewId(taken: { has(id: string): boolean }, set?: string): string {
+	const base = set ?? 'default';
+	if (!taken.has(base)) return base;
 	let n = 1;
-	while (views.has(`default-${n}`)) n++;
-	return `default-${n}`;
+	while (taken.has(`${base}-${n}`)) n++;
+	return `${base}-${n}`;
+}
+
+/** The place a stored view belongs to: its `set` when it is an id's shape, undefined for the database's own; null for
+ * one that names a place in no shape, which no place shows. */
+function setOf(map: YEntry): string | undefined | null {
+	const set = map.get('set');
+	if (set === undefined) return undefined;
+	return validId(set) ? set : null;
+}
+
+/** The live entries of a `views` root that belong to place `set` (undefined: the database's own), in order. */
+export function placeEntries(root: unknown, set: string | undefined): ReturnType<typeof liveEntries> {
+	return liveEntries(root).filter((e) => setOf(e.map) === set);
 }
 
 /** The columns of a view: the title and every live property, each with this view's settings, in this view's order
@@ -148,8 +165,18 @@ export function readDatabase(doc: Y.Doc): Database {
 	const properties: Property[] = placed.map(({ pos: _pos, ...p }) => p);
 	const database: Database = { titleName, properties, views: [] };
 	const fields = fieldMap(database);
-	const views: View[] = liveEntries(viewsRoot)
-		.slice(0, VIEWS_MAX)
+	// at most `VIEWS_MAX` a place and `VIEWS_ALL_MAX` in all, the first in order kept
+	const perPlace = new Map<string | undefined, number>();
+	const kept = liveEntries(viewsRoot).filter(({ map }) => {
+		const set = setOf(map);
+		if (set === null) return false;
+		const n = perPlace.get(set) ?? 0;
+		if (n >= VIEWS_MAX) return false;
+		perPlace.set(set, n + 1);
+		return true;
+	});
+	const views: View[] = kept
+		.slice(0, VIEWS_ALL_MAX)
 		.map(({ id, map }) => {
 			const kindRaw = map.get('kind');
 			const kind: ViewKind = VIEW_KINDS.includes(kindRaw as ViewKind) ? (kindRaw as ViewKind) : 'table';
@@ -166,21 +193,31 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (group !== undefined) view.group = group;
 			const date = dateOf(map.get('date'), properties);
 			if (date !== undefined) view.date = date;
+			const set = setOf(map);
+			if (typeof set === 'string') view.set = set;
 			return view;
 		});
-	if (views.length === 0) {
-		views.push({
-			id: defaultViewId(viewsRoot),
-			name: '',
-			kind: 'table',
-			columns: readColumns(undefined, placed),
-			hideEmpty: false,
-			filter: null,
-			sorts: []
-		});
-	}
+	const viewIds = new Set(viewsRoot.keys());
+	if (!views.some((v) => v.set === undefined)) views.unshift(defaultView(defaultViewId(viewIds), properties));
 	database.views = views;
+	database.viewIds = viewIds;
 	return database;
+}
+
+/** The table a place shows while no view of its own stands: the title and every property, in their order. */
+function defaultView(id: string, properties: readonly Property[], set?: string): View {
+	const columns: Column[] = [TITLE, ...properties.map((p) => p.id)].map((prop) => ({ prop, hidden: false, wrap: false }));
+	const view: View = { id, name: '', kind: 'table', columns, hideEmpty: false, filter: null, sorts: [] };
+	if (set !== undefined) view.set = set;
+	return view;
+}
+
+/** The database as place `set` shows it (D-056): its views alone, the database's own for undefined; a place with none
+ * standing shows its table, under the id its first change writes. */
+export function viewsOf(database: Database, set?: string): Database {
+	const views = database.views.filter((v) => v.set === set);
+	if (views.length > 0) return { ...database, views };
+	return { ...database, views: [defaultView(defaultViewId(database.viewIds ?? new Set<string>(), set), database.properties, set)] };
 }
 
 /** Call `cb` once after each transaction that changed the database's properties or views, whoever made it. Returns

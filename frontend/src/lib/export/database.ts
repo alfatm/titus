@@ -4,6 +4,7 @@
 // A cell reads as the app shows it (`shown`): a value its property cannot read is empty, a deleted option is gone.
 
 import { toCsv } from '#lib/database/csv';
+import { viewsOf } from '#lib/database/read';
 import { fieldName } from '#lib/database/ui/labels';
 import { TITLE, fieldOf } from '#lib/database/types';
 import type { Database, Field, Row, View, Words } from '#lib/database/types';
@@ -16,10 +17,10 @@ import { iconText } from '#lib/ui/page-icon';
 /** A database with no document to read: the title alone. */
 export const NO_DATABASE: Database = { titleName: '', properties: [], views: [] };
 
-/** The columns of a database's export: the title first, then every property in the columns' order of its first view,
- * the ones it hides after the ones it shows. */
+/** The columns of a database's export: the title first, then every property in the columns' order of its own first view
+ * (never a view of a block's, D-056), the ones it hides after the ones it shows. */
 export function exportFields(database: Database): Field[] {
-	const columns = (database.views[0]?.columns ?? []).filter((column) => column.prop !== TITLE);
+	const columns = (viewsOf(database).views[0]?.columns ?? []).filter((column) => column.prop !== TITLE);
 	const ordered = [...columns.filter((column) => !column.hidden), ...columns.filter((column) => column.hidden)];
 	const fields = ordered.map((column) => fieldOf(database, column.prop)).filter((field) => field !== undefined);
 	const title: Field = { id: TITLE, name: database.titleName, type: 'title', options: [] };
