@@ -6,6 +6,7 @@
 //! A block whose type Titus has none for, and a sub-page block pointing at a page the seed does not write,
 //! are skipped and counted rather than guessed at: what the editor cannot show, the seed does not write.
 
+use crate::database::{self, DatabaseOut};
 use crate::dataset::{ASSET, Block, English, OffidiaPage, translate};
 use erris::prelude::*;
 use model::id::PageId;
@@ -21,7 +22,7 @@ const HREF: &str = "href=\"";
 /// The block types Titus's editor knows — `BLOCK_TYPES` of
 /// `frontend/src/lib/editor/model/schema.ts`. A block of any other type offidia's demo carries waits for
 /// the wave that ports it.
-const BLOCK_TYPES: [&str; 24] = [
+const BLOCK_TYPES: [&str; 25] = [
     "p",
     "h1",
     "h2",
@@ -37,6 +38,7 @@ const BLOCK_TYPES: [&str; 24] = [
     "image",
     "file",
     "page",
+    "database",
     "table",
     "toc",
     "breadcrumb",
@@ -67,8 +69,9 @@ enum Shape {
 }
 
 /// The fields the seed copies through: `page.ts`'s `COPY_KEYS` without `pos`, which the seed draws itself,
-/// and without `html`, which it translates, `thumb`, which only ever names a file of offidia's, and `set`, which only a
-/// database block holds, and the seed writes none. Nothing else of an offidia block reaches a Titus document.
+/// and without `html`, which it translates, `thumb`, which only ever names a file of offidia's, and `set`, which is no
+/// field of offidia's: a database block holding views of its own is a place, named by the block's id. Nothing else
+/// of an offidia block reaches a Titus document.
 const COPY: [(&str, Shape); 22] = [
     ("type", Shape::Text),
     ("indent", Shape::Number),
@@ -262,7 +265,7 @@ impl Reading<'_> {
     /// A block's source: an `asset:` reference answered with the English picture the dictionary carries,
     /// else with the document's own; a plain source as it stands; nothing when neither place holds the
     /// asset — a block of a picture nobody has is no block to show.
-    fn source(&self, src: &str) -> Option<String> {
+    pub fn source(&self, src: &str) -> Option<String> {
         let Some(id) = src.strip_prefix(ASSET) else {
             return Some(src.to_string());
         };
@@ -279,9 +282,10 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
         return Ok(Converted::Skip(Skipped::Kind(kind.to_string())));
     }
     // A sub-page block names a page of the document: its offidia id gives way to the Titus id of the page the
-    // seed wrote, and a block pointing at a page the seed left out goes the way of the databases.
+    // seed wrote, as a database block names its database; one naming a page the run did not make is no block to show.
     let mut subpage: Option<PageId> = None;
-    if let Some(target) = text(block, "page") {
+    let target = if kind == "database" { text(block, "db") } else { text(block, "page") };
+    if let Some(target) = target {
         let mapped = reading.pages.get(target).copied();
         let Some(mapped) = mapped else {
             return Ok(Converted::Skip(Skipped::SubPage(target.to_string())));
@@ -317,6 +321,9 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
             continue;
         };
         fields.push((key.to_string(), value));
+    }
+    if kind == "database" && block.contains_key("views") {
+        fields.push(("set".to_string(), Any::from(id)));
     }
     // What `createBlock` does: the light bulb for a callout made without an icon, and no icon for any other
     // type that was not given one.
@@ -419,15 +426,23 @@ pub fn page_look(page: &OffidiaPage) -> Vec<(String, Any)> {
     look
 }
 
+/// What a page's document holds of databases (D-052): a database's properties and views, a row's values by property id.
+#[derive(Debug, Default)]
+pub struct Records {
+    pub database: Option<DatabaseOut>,
+    pub values: Vec<(String, serde_json::Value)>,
+}
+
 /// The whole page document as one Yjs update, v1 encoding: the root `title` text, the root map `page` with
 /// its key `icon` when the page has a mark and the fields of its `look` (and nothing under `page` when it has
 /// neither), and one nested `Map` per block under `blocks`, each holding its `pos` — the keys chained in order — and
-/// its `html` text.
+/// its `html` text; for a database its `records`' properties and views, for a row its values.
 pub fn page_update(
     title: &str,
     icon: Option<&str>,
     look: &[(String, Any)],
     blocks: &[BlockOut],
+    records: &Records,
 ) -> erris::Result<Vec<u8>> {
     // The roots are taken before the transaction opens: `Doc::get_or_insert_*` takes its own write
     // transaction and would deadlock beside a live one.
@@ -435,7 +450,17 @@ pub fn page_update(
     let title_text = doc.get_or_insert_text("title");
     let page_root = doc.get_or_insert_map("page");
     let blocks_map = doc.get_or_insert_map("blocks");
+    let props = doc.get_or_insert_map("props");
+    let views = doc.get_or_insert_map("views");
+    let values = doc.get_or_insert_map("values");
     let mut txn = doc.transact_mut();
+    if let Some(database) = &records.database {
+        database::write_entries(&mut txn, &props, &database.props);
+        database::write_entries(&mut txn, &views, &database.views);
+    }
+    for (property, value) in &records.values {
+        values.insert(&mut txn, property.as_str(), database::any_of(value));
+    }
     title_text.push(&mut txn, title);
     if let Some(icon) = icon {
         page_root.insert(&mut txn, "icon", icon);

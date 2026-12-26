@@ -2650,6 +2650,7 @@ name = "seed"
 version = "0.1.0"
 dependencies = [
  "auth",
+ "base64 0.23.1",
  "db",
  "erris",
  "journal",
@@ -2661,6 +2662,7 @@ dependencies = [
  "serde_json",
  "server",
  "sqlx",
+ "svc",
  "testkit",
  "tokio",
  "yrs",

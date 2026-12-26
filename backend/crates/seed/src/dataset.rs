@@ -7,12 +7,11 @@
 //! commit `dc03ad6`. The seed writes the pages, icons and blocks offidia's demo shows, in the words offidia
 //! itself translates them into; offidia ships no Russian dictionary.
 //!
-//! offidia's format carries more than Titus has a place for: a page that is a database (`db`), a row of one
-//! (`props`) and every page below either wait for the databases wave, and so does a block of a type Titus has
-//! no block for. [`plan`] draws that line once, so a run writes what it can and counts what it left behind.
-//! A document that means nothing — an id twice, a parent that names no page, a child standing before its
-//! parent, a trash entry without its root, the marker page in the trash — is refused here, at the parse, so
-//! a run either writes a workspace or writes nothing at all.
+//! offidia's format carries more than Titus has a place for: a block of a type Titus has no block for, a view it
+//! does not draw. A run writes what it can and counts what it left behind. A document that means nothing — an id
+//! twice, a parent that names no page, a child standing before its parent, a trash entry without its root, the
+//! marker page in the trash — is refused here, at the parse, so a run either writes a workspace or writes nothing at
+//! all.
 
 use erris::prelude::*;
 use serde::Deserialize;
@@ -67,12 +66,120 @@ pub struct OffidiaPage {
     pub tags: Option<serde_json::Value>,
     #[serde(default)]
     pub blocks: Vec<Block>,
-    /// A page that is a database: its columns and views. Left for the databases wave.
+    /// A page that is a database: its properties and views.
     #[serde(default)]
-    pub db: Option<serde_json::Value>,
-    /// A row of a database. Left for the databases wave.
+    pub db: Option<DatabaseIn>,
+    /// The values of a database's row, by property id.
     #[serde(default)]
-    pub props: Option<serde_json::Value>,
+    pub props: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Set to `true` on a row that is a template of its database's rows.
+    #[serde(default)]
+    pub tpl: Option<serde_json::Value>,
+}
+
+/// offidia's database, as far as the seed reads it.
+#[derive(Debug, Default, Deserialize)]
+pub struct DatabaseIn {
+    #[serde(default)]
+    pub props: Vec<PropertyIn>,
+    #[serde(default)]
+    pub views: Vec<ViewIn>,
+    #[serde(default)]
+    pub automations: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub subitems: Option<serde_json::Value>,
+    #[serde(default)]
+    pub deps: Option<serde_json::Value>,
+}
+
+/// A property of offidia's database: its type and what each type sets beside it.
+#[derive(Debug, Deserialize)]
+pub struct PropertyIn {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<OptionIn>,
+    #[serde(default)]
+    pub format: Option<String>,
+    /// A formula's text, naming properties by their names.
+    #[serde(default)]
+    pub expr: Option<String>,
+    #[serde(default)]
+    pub prefix: Option<String>,
+    /// A relation's database, by its page.
+    #[serde(default)]
+    pub db: Option<String>,
+    /// A relation's other side, a property of the related database.
+    #[serde(default)]
+    pub pair: Option<String>,
+    /// A rollup's relation, the related property it reads, and what it works out.
+    #[serde(default)]
+    pub rel: Option<String>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub calc: Option<String>,
+}
+
+/// An option of a select, a multi-select or a status.
+#[derive(Debug, Deserialize)]
+pub struct OptionIn {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+/// A view of offidia's database.
+#[derive(Debug, Deserialize)]
+pub struct ViewIn {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub sorts: Vec<SortIn>,
+    /// Conditions and groups of them, all of which hold.
+    #[serde(default)]
+    pub filters: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub hidden: Vec<String>,
+    #[serde(default)]
+    pub widths: HashMap<String, serde_json::Value>,
+    #[serde(default)]
+    pub calc: HashMap<String, String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default, rename = "groupCfg")]
+    pub group_cfg: Option<GroupIn>,
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub card: Option<String>,
+}
+
+/// One sort of a view.
+#[derive(Debug, Deserialize)]
+pub struct SortIn {
+    pub prop: String,
+    #[serde(default)]
+    pub desc: bool,
+}
+
+/// How a view shows its groups.
+#[derive(Debug, Default, Deserialize)]
+pub struct GroupIn {
+    #[serde(default, rename = "hideEmpty")]
+    pub hide_empty: bool,
 }
 
 /// One entry of offidia's trash: a page that was deleted, with what was under it.
@@ -158,16 +265,13 @@ pub fn translate(english: &English, id: &str, s: &str) -> String {
     s.to_string()
 }
 
-/// What one run writes: the pages it creates, in the order it creates them, and the count of what waits for
-/// the databases wave.
+/// What one run writes: the pages it creates, in the order it creates them.
 #[derive(Debug)]
 pub struct Plan<'a> {
     /// The standing pages, in `pages` order — a parent always ahead of its children, siblings in order.
     pub standing: Vec<&'a OffidiaPage>,
     /// The trash, entry by entry.
     pub trash: Vec<Trash<'a>>,
-    /// Pages left out: every database, every row of one, and every descendant of either.
-    pub databases: usize,
 }
 
 /// One trash entry as the run writes it.
@@ -178,63 +282,21 @@ pub struct Trash<'a> {
     /// The root first, then what was under it: the order they are created in.
     pub pages: Vec<&'a OffidiaPage>,
     /// offidia's id of the parent the root came from — where it would stand restored, and where the seed
-    /// hangs it now. Top level when that page is not one the seed writes.
+    /// hangs it now; none at the top level.
     pub from: Option<&'a str>,
 }
 
-/// The line the seed draws through the document: everything except a database, a row of one and their
-/// descendants, in the order the run creates them.
+/// The pages of `demo` in the order the run creates them: the standing ones as the document lists them, which
+/// `validate` has read as parents before children, then each trash entry, its root first.
 pub fn plan(demo: &Demo) -> Plan<'_> {
-    // One pass in document order, which `validate` has read as parents-before-children: a page is written
-    // when it is neither a database nor a row itself, and when the page it hangs under is written too —
-    // which drops a database's whole subtree, rows included, without a walk.
-    let mut standing: Vec<&OffidiaPage> = Vec::with_capacity(demo.pages.len());
-    let mut seeded: HashSet<&str> = HashSet::with_capacity(demo.pages.len());
-    let mut databases = 0_usize;
-    for page in &demo.pages {
-        let under = page.parent.as_deref().is_none_or(|parent| seeded.contains(parent));
-        if under && !is_database(page) {
-            seeded.insert(page.id.as_str());
-            standing.push(page);
-        } else {
-            databases = databases.saturating_add(1);
-        }
-    }
-    let mut trash = Vec::with_capacity(demo.trash.len());
-    for entry in &demo.trash {
-        let mut root: Option<&OffidiaPage> = None;
-        let mut below: Vec<&OffidiaPage> = Vec::with_capacity(entry.pages.len());
-        let mut local: HashSet<&str> = HashSet::new();
-        for page in &entry.pages {
-            let under = page.parent.as_deref().is_none_or(|parent| local.contains(parent) || seeded.contains(parent));
-            if !under || is_database(page) {
-                databases = databases.saturating_add(1);
-                continue;
-            }
-            local.insert(page.id.as_str());
-            if page.id == entry.root {
-                root = Some(page);
-            } else {
-                below.push(page);
-            }
-        }
-        // The root heads its entry: `validate` read the entry as holding it and every page of the entry as
-        // hanging under a page written before it. A root left out for the databases wave leaves the whole
-        // entry unwritten — there would be nothing to mark.
-        let Some(root) = root else {
-            continue;
-        };
-        let mut pages = Vec::with_capacity(below.len().saturating_add(1));
-        pages.push(root);
-        pages.extend(below);
-        trash.push(Trash { root, pages, from: entry.from.as_deref() });
-    }
-    Plan { standing, trash, databases }
-}
-
-/// Whether a page is a database or a row of one — the two shapes Titus has nowhere to put yet.
-fn is_database(page: &OffidiaPage) -> bool {
-    page.db.is_some() || page.props.is_some()
+    let trash = demo.trash.iter().filter_map(|entry| {
+        // `validate` read every entry as holding its root.
+        let root = entry.pages.iter().find(|page| page.id == entry.root)?;
+        let below = entry.pages.iter().filter(|page| page.id != entry.root);
+        let pages: Vec<&OffidiaPage> = std::iter::once(root).chain(below).collect();
+        Some(Trash { root, pages, from: entry.from.as_deref() })
+    });
+    Plan { standing: demo.pages.iter().collect(), trash: trash.collect() }
 }
 
 /// The document's own verdicts, each naming what it refuses: an id standing twice, a parent that names no

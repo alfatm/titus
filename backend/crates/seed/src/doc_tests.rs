@@ -10,6 +10,7 @@ use crate::doc::{
     BlockOut,
     Converted,
     Reading,
+    Records,
     inline_dates,
     inline_formulas,
     page_look,
@@ -81,7 +82,7 @@ fn written(
 
 /// A page written and applied to a fresh doc, with the update's bytes beside it.
 fn applied(title: &str, blocks: &[BlockOut]) -> erris::Result<(Doc, Vec<u8>)> {
-    let update = page_update(title, None, &[], blocks)?;
+    let update = page_update(title, None, &[], blocks, &Records::default())?;
     let doc = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     let outcome = doc.transact_mut().apply_update(decoded);
@@ -447,7 +448,7 @@ fn a_pages_look_goes_through_and_its_lock_does_not() -> erris::Result<()> {
     }))?;
     be::eq!(&page_look(&pictured), &vec![("fullWidth".to_owned(), Any::from(true))], "a picture cover left out")?;
 
-    let update = page_update("T", None, &look, &[])?;
+    let update = page_update("T", None, &look, &[], &Records::default())?;
     let doc = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     be::ok!(doc.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;
@@ -632,8 +633,8 @@ fn offidias_links_are_answered_with_the_pages_the_seed_wrote() -> erris::Result<
 /// write is skipped and counted as a sub-page.
 ///
 /// Mutation this catches: offidia's id kept — the editor opens a page id that answers to nothing; the block
-/// written anyway — a link to a database that was never seeded; the block counted under a type — the report
-/// blames the editor for a page that waits for its own wave.
+/// written anyway — a link to a page that was never seeded; the block counted under a type — the report
+/// blames the editor for a page that is not there.
 #[test]
 fn a_page_block_stores_the_titus_id_of_the_page_it_names() -> erris::Result<()> {
     let kickoff = PageId::generate();
@@ -661,6 +662,33 @@ fn a_page_block_stores_the_titus_id_of_the_page_it_names() -> erris::Result<()> 
         }
         other => return Err(erris::report!("the block was refused for the wrong reason: {other:?}")),
     }
+    Ok(())
+}
+
+/// A database block names its database's page, as a sub-page block its page; one that keeps views of its own is a
+/// place, named by the block's id (D-056), and one that keeps none shows the database's own.
+///
+/// Mutations this catches: `db` not read — a block that shows nothing; the `set` left out — the block shows every view
+/// of the database's own; the `set` written on both — the plain one shows an empty place's table.
+#[test]
+fn a_database_block_names_its_database_and_its_place() -> erris::Result<()> {
+    let tasks = PageId::generate();
+    let blocks = written(
+        json!([
+            { "id": "b-1", "type": "database", "db": "p-dm-tasks" },
+            { "id": "b-2", "type": "database", "db": "p-dm-tasks", "views": [] }
+        ]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &titus_ids(&[("p-dm-tasks", tasks)]),
+    )?;
+    let page = Any::from(tasks.to_string());
+    let [own, place] = blocks.as_slice() else {
+        return Err(erris::report!("both blocks are written, not {}", blocks.len()));
+    };
+    be::eq!((field_of(own, "page"), field_of(own, "set")), (Some(&page), None), "the database's own views")?;
+    let set = Any::from("b-2");
+    be::eq!((field_of(place, "page"), field_of(place, "set")), (Some(&page), Some(&set)), "the block's own")?;
     Ok(())
 }
 
@@ -785,7 +813,7 @@ fn the_update_holds_the_title_and_one_map_per_block_in_the_order_of_its_keys() -
 /// holding nothing, and a page cannot tell "no mark" from "no document".
 #[test]
 fn the_icon_goes_into_the_page_root() -> erris::Result<()> {
-    let update = page_update("T", Some("🌿"), &[], &[])?;
+    let update = page_update("T", Some("🌿"), &[], &[], &Records::default())?;
     let doc = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     be::ok!(doc.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;
@@ -798,7 +826,7 @@ fn the_icon_goes_into_the_page_root() -> erris::Result<()> {
     be::eq!(icon.as_deref(), Some("🌿"), "and its `icon` is the mark")?;
     drop(txn);
 
-    let update = page_update("T", None, &[], &[])?;
+    let update = page_update("T", None, &[], &[], &Records::default())?;
     let plain = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     be::ok!(plain.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;

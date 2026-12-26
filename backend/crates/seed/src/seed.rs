@@ -1,23 +1,28 @@
 //! The run: the two members of the development dex first, each through the very upsert a sign-in is, so the
-//! dex user who later signs in is this same row. Then offidia's tree, in offidia's order — every page
-//! created before any content is written, so a `page` field or a link answers with a Titus id that exists —
-//! then each page's document through the journal, the title and icon copies riding the edit that carries
-//! them (D-014, D-021), and last of all the trash, each entry's root marked by the member whose page it is.
+//! dex user who later signs in is this same row. Then the files its rows hold, uploaded as a member's are, and
+//! offidia's tree, in offidia's order — every page, database, row and row template created before any content is
+//! written, so a `page` field, a link or a relation answers with a Titus id that exists — then each page's document
+//! through the journal, the copies of its title, icon and values riding the edit that carries them (D-014, D-021,
+//! D-052), and last of all the trash, each entry's root marked by the member whose page it is.
 //!
-//! Pages alternate between the two members in the order they are created — a page the seed leaves out takes
-//! no turn — and the trashed ones continue where the standing ones stopped, so the seeded tree reads as a
-//! workspace two people worked in.
+//! Pages alternate between the two members in the order they are created, and the trashed ones continue where the
+//! standing ones stopped, so the seeded tree reads as a workspace two people worked in.
 //!
 //! A standing top-level page already carrying the marker's title means the demo is here: a second run writes
 //! no page, and the members' upserts change nothing that was there.
 
+use crate::database::{self, Book};
 use crate::dataset::{self, Demo, English, OffidiaPage, translate};
-use crate::doc::{self, BlockOut, Converted, Reading, Skipped};
+use crate::doc::{self, BlockOut, Converted, Reading, Records, Skipped};
+use base64::Engine as _;
 use erris::prelude::*;
+use journal::ObjectStore;
 use model::icon::icon_copy;
 use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
 use model::title::title_copy;
+use pages::assets::AssetRow;
+use pages::filled::Drawn;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions as _, PgPool};
 use std::collections::{BTreeMap, HashMap};
@@ -69,8 +74,14 @@ pub struct Outcome {
     pub created: usize,
     /// Pages of those that the run marked in the trash. A marked root hides what stood under it.
     pub trashed: usize,
-    /// Pages left for the databases wave: every database, every row of one, and every descendant of either.
+    /// Pages of those that are databases, rows of one, and templates of one's rows.
     pub databases: usize,
+    pub rows: usize,
+    pub row_templates: usize,
+    /// Files of those rows, uploaded.
+    pub files: usize,
+    /// What the databases hold that Titus has none for, counted by its name.
+    pub left: BTreeMap<String, usize>,
     /// Blocks the seed could not write, counted under the block type Titus has none for.
     pub blocks: BTreeMap<String, usize>,
     /// Sub-page blocks skipped because the page they point at is not one the seed writes.
@@ -134,9 +145,10 @@ fn is_this_machine(host: &str) -> bool {
 
 /// Fill `pool` with `demo`, translated by `english`: its members, offidia's tree, every page's document and
 /// the trash. Idempotent by its marker: the marker page's title copy, standing at the top level.
-pub async fn run<J: Journal>(
+pub async fn run<J: Journal, S: ObjectStore>(
     pool: &PgPool,
     journal: &J,
+    store: &S,
     issuer: &str,
     demo: &Demo,
     english: &English,
@@ -164,79 +176,45 @@ pub async fn run<J: Journal>(
     }
 
     let plan = dataset::plan(demo);
-    let mut outcome = Outcome { members, databases: plan.databases, ..Outcome::default() };
+    let book = Book::read(demo)?;
+    let mut outcome = Outcome { members, ..Outcome::default() };
+    // The files before any page: a store that does not answer leaves no half of a demo behind.
+    let files = upload(pool, store, author_of(&authors, 0)?, demo, english).await?;
+    outcome.files = files.len();
 
     // Pass 1: every standing page, in the order the plan created them in — a parent ahead of its children, a
-    // sibling after the one before it — so pass 2 finds a Titus id for every `page` field and every link.
-    let mut ids: BTreeMap<String, PageId> = BTreeMap::new();
-    let mut last_in_row: HashMap<Option<PageId>, PageId> = HashMap::new();
+    // sibling after the one before it — so pass 2 finds a Titus id for every `page` field, link and relation.
+    let mut making = Making { pool, book: &book, ids: BTreeMap::new(), last_in_row: HashMap::new() };
     let mut made: Vec<Written<'_>> = Vec::with_capacity(plan.standing.len());
     for (index, page) in plan.standing.iter().copied().enumerate() {
         let author = author_of(&authors, index)?;
-        let parent = seeded_parent(&ids, page.parent.as_deref())?;
-        let after = last_in_row.get(&parent).copied();
-        let row = pages::create(pool, author, parent, after).await?;
-        last_in_row.insert(parent, row.id);
-        ids.insert(page.id.clone(), row.id);
-        made.push(Written { page, id: row.id, author });
+        let parent = making.seeded(page.parent.as_deref())?;
+        let id = making.make(page, author, parent, &mut outcome).await?;
+        made.push(Written { page, id, author });
     }
 
-    // Pass 2: each page's document, through the journal as one edit carrying its title and icon copies.
-    let reading = Reading { english, assets: &demo.assets, pages: &ids };
+    // Pass 2: each page's document, through the journal as one edit carrying its copies.
+    let reading = Reading { english, assets: &demo.assets, pages: &making.ids };
     for written in &made {
-        let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
-        let icon = page_icon(written.page, &mut outcome);
-        let look = doc::page_look(written.page);
-        let update = doc::page_update(&title, icon, &look, &blocks)?;
-        let copy = title_copy(&title);
-        let copy_of_icon = icon.and_then(icon_copy);
-        let meta = EditMeta {
-            title: Some(&copy),
-            icon: Some(copy_of_icon.as_deref()),
-            values: None,
-            restored_from: None,
-            forwards: &[],
-            comment: None,
-        };
-        journal.append(written.id, written.author, &update, meta).await?;
+        write(journal, written, &book, &reading, &files, &mut outcome).await?;
     }
     outcome.created = made.len();
 
-    // The trash, last of all: the entry's pages under the parent it came from — the top level when the seed
-    // did not write that page — their content, and then the root marked by the member whose page it is.
+    // The trash, last of all: the entry's pages under the parent it came from, their content, and then the root
+    // marked by the member whose page it is.
     for entry in &plan.trash {
-        let came_from = entry.from.and_then(|from| ids.get(from).copied());
         let mut below: Vec<Written<'_>> = Vec::with_capacity(entry.pages.len());
         for (index, page) in entry.pages.iter().copied().enumerate() {
             let author = author_of(&authors, made.len().saturating_add(index))?;
-            let parent = match page.id == entry.root.id {
-                true => came_from,
-                false => seeded_parent(&ids, page.parent.as_deref())?,
-            };
-            let after = last_in_row.get(&parent).copied();
-            let row = pages::create(pool, author, parent, after).await?;
-            last_in_row.insert(parent, row.id);
-            ids.insert(page.id.clone(), row.id);
-            below.push(Written { page, id: row.id, author });
+            let parent = if page.id == entry.root.id { entry.from } else { page.parent.as_deref() };
+            let parent = making.seeded(parent)?;
+            let id = making.make(page, author, parent, &mut outcome).await?;
+            below.push(Written { page, id, author });
         }
         // The pages of this entry are seeded now, so their ids answer a link too.
-        let reading = Reading { english, assets: &demo.assets, pages: &ids };
+        let reading = Reading { english, assets: &demo.assets, pages: &making.ids };
         for written in &below {
-            let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
-            let icon = page_icon(written.page, &mut outcome);
-            let look = doc::page_look(written.page);
-            let update = doc::page_update(&title, icon, &look, &blocks)?;
-            let copy = title_copy(&title);
-            let copy_of_icon = icon.and_then(icon_copy);
-            let meta = EditMeta {
-                title: Some(&copy),
-                icon: Some(copy_of_icon.as_deref()),
-                values: None,
-                restored_from: None,
-                forwards: &[],
-                comment: None,
-            };
-            journal.append(written.id, written.author, &update, meta).await?;
+            write(journal, written, &book, &reading, &files, &mut outcome).await?;
         }
         let root = below.first();
         let Some(root) = root else {
@@ -247,6 +225,131 @@ pub async fn run<J: Journal>(
         outcome.trashed = outcome.trashed.saturating_add(1);
     }
     Ok(outcome)
+}
+
+/// The files the demo's rows hold, uploaded by `member` as the app uploads one, by offidia's asset id: the English
+/// picture where offidia's dictionary carries one.
+async fn upload<S: ObjectStore>(
+    pool: &PgPool,
+    store: &S,
+    member: UserId,
+    demo: &Demo,
+    english: &English,
+) -> erris::Result<HashMap<String, AssetRow>> {
+    let mut files: HashMap<String, AssetRow> = HashMap::new();
+    for asset in database::row_files(demo) {
+        let url = english.assets.get(asset).or_else(|| demo.assets.get(asset));
+        let url =
+            url.ok_or_report(format_args!("a row holds the file `{asset}`, which the document does not carry"))?;
+        let parts = url.strip_prefix("data:").and_then(|rest| rest.split_once(";base64,"));
+        let (claimed, encoded) = parts.ok_or_report(format_args!("the asset `{asset}` is no base64 data URL"))?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .wrap_report(format_args!("decoding the asset `{asset}`"))?;
+        let row = svc::asset_store::keep(pool, store, member, claimed, bytes).await?;
+        files.insert(asset.to_string(), row);
+    }
+    Ok(files)
+}
+
+/// The pages a run makes, as it makes them.
+struct Making<'a> {
+    pool: &'a PgPool,
+    book: &'a Book<'a>,
+    /// offidia's page id to the Titus page made for it.
+    ids: BTreeMap<String, PageId>,
+    /// The page made last under each parent: what the next one stands after.
+    last_in_row: HashMap<Option<PageId>, PageId>,
+}
+
+impl Making<'_> {
+    /// The Titus page made for offidia's `parent`: none at the top level. The run creates a parent before its
+    /// children, so its id is already here.
+    fn seeded(&self, parent: Option<&str>) -> erris::Result<Option<PageId>> {
+        let Some(parent) = parent else {
+            return Ok(None);
+        };
+        let under = self.ids.get(parent).copied();
+        let under = under.ok_or_report(format_args!("a page hangs under `{parent}`: the run made no such page"))?;
+        Ok(Some(under))
+    }
+
+    /// Make `page`, still empty, by `author` under `parent`: a database, a template of a database's rows (D-060:
+    /// under no parent, naming its database), or a page, which under a database is a row and gets its number there.
+    async fn make(
+        &mut self,
+        page: &OffidiaPage,
+        author: UserId,
+        parent: Option<PageId>,
+        outcome: &mut Outcome,
+    ) -> erris::Result<PageId> {
+        let row = self.book.over(page).is_some();
+        let template = row && page.tpl.as_ref().and_then(serde_json::Value::as_bool) == Some(true);
+        let after = self.last_in_row.get(&parent).copied();
+        let id = match (template, parent) {
+            (true, Some(database)) => {
+                let id = PageId::generate();
+                let mut tx = self.pool.begin().await?;
+                pages::copy::place_row_template(&mut tx, author, id, database).await?;
+                tx.commit().await?;
+                outcome.row_templates = outcome.row_templates.saturating_add(1);
+                id
+            }
+            _page if page.db.is_some() => {
+                let id = PageId::generate();
+                let mut tx = self.pool.begin().await?;
+                pages::filled::place_drawn(&mut tx, author, id, parent, after, Drawn::DATABASE).await?;
+                tx.commit().await?;
+                outcome.databases = outcome.databases.saturating_add(1);
+                self.last_in_row.insert(parent, id);
+                id
+            }
+            _page => {
+                let made = pages::create(self.pool, author, parent, after).await?;
+                outcome.rows = outcome.rows.saturating_add(usize::from(row));
+                self.last_in_row.insert(parent, made.id);
+                made.id
+            }
+        };
+        self.ids.insert(page.id.clone(), id);
+        Ok(id)
+    }
+}
+
+/// Write one page's document as its first edit, with the copies of its title, its icon and, for a row, its values.
+async fn write<J: Journal>(
+    journal: &J,
+    written: &Written<'_>,
+    book: &Book<'_>,
+    reading: &Reading<'_>,
+    files: &HashMap<String, AssetRow>,
+    outcome: &mut Outcome,
+) -> erris::Result<()> {
+    let page = written.page;
+    let (title, blocks) = document_of(page, reading, outcome)?;
+    let icon = page_icon(page, outcome);
+    let look = doc::page_look(page);
+    let values = match book.over(page) {
+        Some(database) => database::values_of(page, database, book, reading, files)?,
+        None => Vec::new(),
+    };
+    let records = Records { database: database::database_of(page, book, reading)?, values };
+    for (what, many) in database::left_out(page, book) {
+        let held = outcome.left.entry(what).or_insert(0);
+        *held = held.saturating_add(many);
+    }
+    let update = doc::page_update(&title, icon, &look, &blocks, &records)?;
+    let copy = title_copy(&title);
+    let copy_of_icon = icon.and_then(icon_copy);
+    let values = model::values::copy(records.values.iter().map(|(property, value)| (property.as_str(), value)));
+    let meta = EditMeta {
+        title: Some(&copy),
+        icon: Some(copy_of_icon.as_deref()),
+        values: values.as_ref().map(Some),
+        ..EditMeta::default()
+    };
+    journal.append(written.id, written.author, &update, meta).await?;
+    Ok(())
 }
 
 /// The marker's title, copied the way the tree keeps a title: what a second run looks for among the standing
@@ -261,17 +364,6 @@ fn author_of(authors: &[UserId], index: usize) -> erris::Result<UserId> {
     let author = authors.iter().cycle().nth(index).copied();
     let author = author.ok_or_report("the seed has no member left to write a page under: its members are none")?;
     Ok(author)
-}
-
-/// The Titus page a seeded page hangs under: none at the top level. The plan writes a page only under a page
-/// it writes itself, and creates them in that order, so its parent's id is already there.
-fn seeded_parent(ids: &BTreeMap<String, PageId>, parent: Option<&str>) -> erris::Result<Option<PageId>> {
-    let Some(parent) = parent else {
-        return Ok(None);
-    };
-    let under = ids.get(parent).copied();
-    let under = under.ok_or_report(format_args!("a page hangs under `{parent}`: the run made no such page"))?;
-    Ok(Some(under))
 }
 
 /// One page's icon as offidia marks it, for its document: a mark as it stands; none for a page marked with

@@ -1,8 +1,8 @@
 //! The seed against a real PostgreSQL: a full run on an empty database — offidia's tree standing in English
 //! with its title copies, its icons, its trash and every page's content through the journal, and the counts
 //! the run answers with; a second run that changes nothing; and a member who signed in before the seed keeps
-//! their account. The journal runs over a store that answers an error for every put and get — appending and
-//! loading touch only PostgreSQL, and a seed that reached the store would fail loudly. They carry
+//! their account. The journal runs over a store that takes a row's files and answers an error for anything else —
+//! appending and loading touch only PostgreSQL, and a seed that wrote a segment would fail loudly. They carry
 //! `#[ignore = "database"]` and run under `just test-db`.
 
 use crate::{dataset, seed};
@@ -23,11 +23,14 @@ const ISSUER: &str = "http://issuer.test";
 /// offidia's start page, translated: the marker a second run finds.
 const MARKER: &str = "Getting started";
 
-/// The store a seed must never reach: every answer is an error.
-struct FailingStore;
+/// The store a seed reaches with a row's files alone: any other put, and every get, is an error.
+struct FilesStore;
 
-impl ObjectStore for FailingStore {
+impl ObjectStore for FilesStore {
     async fn put(&self, key: &str, _bytes: Vec<u8>) -> erris::Result<()> {
+        if key.starts_with("assets/") {
+            return Ok(());
+        }
         Err(erris::report!("the seed reached the object store at `{key}`: it writes no segment"))
     }
 
@@ -37,8 +40,8 @@ impl ObjectStore for FailingStore {
 }
 
 /// The journal of a run: PostgreSQL only, as the contract says appending is.
-fn journal(pool: &PgPool) -> PgJournal<FailingStore> {
-    PgJournal::new(pool.clone(), Arc::new(FailingStore), SealLimits::default())
+fn journal(pool: &PgPool) -> PgJournal<FilesStore> {
+    PgJournal::new(pool.clone(), Arc::new(FilesStore), SealLimits::default())
 }
 
 /// Every stored update of a page, applied to a fresh doc.
@@ -90,20 +93,39 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     let pool = database.pool();
     let (demo, english) = dataset::demo()?;
     let journal = journal(pool);
-    let outcome =
-        be::ok!(seed::run(pool, &journal, ISSUER, &demo, &english).await, "the seed runs on the empty database")?;
+    let outcome = be::ok!(
+        seed::run(pool, &journal, &FilesStore, ISSUER, &demo, &english).await,
+        "the seed runs on the empty database"
+    )?;
 
     let keys: Vec<&str> = outcome.members.iter().map(|(key, _id)| key.as_str()).collect();
     be::eq!(keys.as_slice(), ["dev", "dev2"], "both development members, in the seed's order")?;
     be::eq!(outcome.already, None, "nothing stood before the run")?;
-    be::eq!(outcome.created, 11, "ten standing pages and one trashed")?;
+    be::eq!(outcome.created, 31, "offidia's thirty standing pages and one trashed")?;
     be::eq!(outcome.trashed, 1, "one of them marked in the trash")?;
-    be::eq!(outcome.databases, 20, "twenty pages wait for the databases wave")?;
+    let kinds = (outcome.databases, outcome.rows, outcome.row_templates);
+    be::eq!(kinds, (3, 16, 1), "the databases, their rows and the one row template among them")?;
+    be::eq!(outcome.files, 6, "the files their rows hold, uploaded")?;
+    let left: Vec<(&str, usize)> = outcome.left.iter().map(|(what, held)| (what.as_str(), *held)).collect();
+    be::eq!(
+        left.as_slice(),
+        [
+            ("automation", 2),
+            ("button property", 1),
+            ("chart view", 3),
+            ("dependencies", 1),
+            ("feed view", 1),
+            ("form view", 1),
+            ("sub-items", 1),
+            ("timeline view", 2)
+        ],
+        "and what the databases hold that Titus has none for"
+    )?;
     be::eq!(outcome.subpages, 0, "every sub-page block named a page that was written")?;
     be::eq!(outcome.icons, 1, "one page is marked with an `asset:` picture")?;
     let skipped: usize = outcome.blocks.values().sum();
-    be::eq!(skipped, 13, "blocks of types Titus has none for")?;
-    for kind in ["equation", "video", "audio", "pdf", "bookmark", "embed"] {
+    be::eq!(skipped, 9, "blocks of types Titus has none for")?;
+    for kind in ["database", "equation", "video", "audio", "pdf", "bookmark", "embed"] {
         be::eq!(outcome.blocks.get(kind), None, "{kind} blocks are written now")?;
     }
     be::eq!(outcome.blocks.get("table"), None, "tables are written now")?;
@@ -123,7 +145,7 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     be::eq!(accounts.as_slice(), wanted.as_slice(), "two users, the dex's subjects, under the given issuer")?;
 
     let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
-    be::eq!(tree.len(), 10, "ten pages stand — the trashed one is absent")?;
+    be::eq!(tree.len(), 13, "ten pages and three databases stand — no row, nor the trashed page")?;
     let top: Vec<&str> = tree.iter().filter(|page| page.parent_id.is_none()).map(|page| page.title.as_str()).collect();
     be::eq!(top.as_slice(), [MARKER], "offidia's start page is the only one at the top")?;
     let marker = standing(&tree, MARKER)?;
@@ -140,7 +162,8 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
             ]
             .as_slice(),
         ),
-        ("Demo: Website redesign", ["Kickoff meeting notes"].as_slice()),
+        ("Demo: Website redesign", ["Kickoff meeting notes", "Tasks", "Team members"].as_slice()),
+        ("Databases", ["Example: This week’s to-dos"].as_slice()),
         ("Page features", ["Letter — serif font", "Full width · mono · small text", "Locked page"].as_slice()),
     ] {
         let row_parent = standing(&tree, parent)?;
@@ -192,6 +215,79 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     Ok(())
 }
 
+/// The demo's task database as the app reads it: its rows in offidia's order with offidia's numbers, a row's values
+/// through the copy PostgreSQL holds — its options, its date and end, the related row a person of the other
+/// database, its file an upload that stands — the row template beside the rows and not among them, and the page of
+/// offidia's that shows the database with views of its own: its block naming the database and its place, the views
+/// in the database's document.
+///
+/// Mutations this catches: the template created as a row — ten rows, or a number skipped; the values' copy not passed
+/// with the append — a row answers without values; the mirrored side's values written too; a file's asset left as
+/// offidia's; the placed views left without their `set`, or out of the database's document.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_demos_tasks_stand_as_a_database() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let (demo, english) = dataset::demo()?;
+    let journal = journal(pool);
+    be::ok!(seed::run(pool, &journal, &FilesStore, ISSUER, &demo, &english).await, "the seed runs")?;
+    let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
+    let tasks = standing(&tree, "Tasks")?;
+    let team = standing(&tree, "Team members")?;
+    be::sure!(tasks.database && team.database, "both are databases")?;
+
+    let rows = be::ok!(pages::databases::rows(pool, tasks.id, None).await, "the tasks answer")?;
+    let numbers: Vec<i64> = rows.iter().map(|row| row.number).collect();
+    be::eq!(numbers.as_slice(), [1, 2, 3, 4, 5, 6, 7, 8, 9], "nine rows, numbered as offidia numbers them")?;
+    let people = be::ok!(pages::databases::rows(pool, team.id, None).await, "the people answer")?;
+    let haneul = be::some!(people.iter().find(|row| row.title == "Haneul Kim"), "the designer is a row")?;
+    let first = be::some!(rows.first(), "the first task")?;
+    let copy = be::some!(first.values.as_deref(), "it holds values")?;
+    let copy: serde_json::Value = serde_json::from_str(copy).wrap_report("the copy is JSON")?;
+    for (property, wanted) in [
+        ("c-dm-st", serde_json::json!({ "options": ["o-dm-done"] })),
+        ("c-dm-date", serde_json::json!({ "date": "2026-12-01", "end": "2026-12-09" })),
+        ("c-dm-who", serde_json::json!({ "rows": [haneul.id.to_string()] })),
+        ("c-dm-ok", serde_json::json!({ "check": true })),
+    ] {
+        be::eq!(copy.get(property), Some(&wanted), "the value of `{property}`")?;
+    }
+    be::eq!(copy.get("c-dm-children"), None, "the side read backwards holds nothing")?;
+    let src = copy.pointer("/c-dm-file/files/0/src").and_then(serde_json::Value::as_str);
+    let asset = be::some!(src.and_then(model::values::asset_of), "its file is an upload: {src:?}")?;
+    be::some!(pages::assets::find(pool, asset).await?, "and the upload stands")?;
+
+    let templates = be::ok!(pages::databases::row_templates(pool, tasks.id).await, "the templates answer")?;
+    let titles: Vec<&str> = templates.iter().map(|page| page.title.as_str()).collect();
+    be::eq!(titles.as_slice(), ["Bug report"], "the one row template stands beside the rows")?;
+
+    let doc = doc_of(&be::ok!(journal.load(tasks.id).await, "the database's journal answers")?)?;
+    let views = doc.get_or_insert_map("views");
+    let txn = doc.transact();
+    let set_of = |view: &str| {
+        match views.get(&txn, view) {
+            Some(Out::YMap(view)) => view.get(&txn, "set").map(|set| set.to_string(&txn)),
+            _other => None,
+        }
+    };
+    be::eq!(set_of("v-dm-lk-board").as_deref(), Some("b-dm-p13"), "a view kept by a page's block belongs to it")?;
+    be::eq!(set_of("v-dm-board"), None, "and the database's own to no place")?;
+    let project = standing(&tree, "Demo: Website redesign")?;
+    let doc = doc_of(&be::ok!(journal.load(project.id).await, "the page's journal answers")?)?;
+    let blocks = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+    let block = match blocks.get(&txn, "b-dm-p13") {
+        Some(Out::YMap(block)) => Some(block),
+        _other => None,
+    };
+    let block = be::some!(block, "the page shows the database a second time")?;
+    let named = |key: &str| block.get(&txn, key).map(|value| value.to_string(&txn));
+    be::eq!(named("page"), Some(tasks.id.to_string()), "by its page")?;
+    be::eq!(named("set").as_deref(), Some("b-dm-p13"), "under its own place")?;
+    Ok(())
+}
+
 /// A second run answers the marker and changes nothing: no page made, the tree standing as it stood, the
 /// edits and the users rows none the wiser.
 ///
@@ -204,13 +300,14 @@ async fn a_second_run_finds_the_demo_and_changes_nothing() -> erris::Result<()> 
     let pool = database.pool();
     let (demo, english) = dataset::demo()?;
     let journal = journal(pool);
-    be::ok!(seed::run(pool, &journal, ISSUER, &demo, &english).await, "the first run fills the database")?;
+    be::ok!(seed::run(pool, &journal, &FilesStore, ISSUER, &demo, &english).await, "the first run fills the database")?;
     let before = be::ok!(pages::tree(pool).await, "the tree answers")?;
     let marker = standing(&before, MARKER)?;
     let edits_before = rows(pool, "edits").await?;
     let users_before = rows(pool, "users").await?;
 
-    let second = be::ok!(seed::run(pool, &journal, ISSUER, &demo, &english).await, "the second run answers")?;
+    let second =
+        be::ok!(seed::run(pool, &journal, &FilesStore, ISSUER, &demo, &english).await, "the second run answers")?;
     be::eq!(second.already, Some(marker.id), "the marker is offidia's start page")?;
     be::eq!(second.created, 0, "no page was made")?;
     be::eq!(second.trashed, 0, "nothing went to the trash")?;
@@ -246,7 +343,7 @@ async fn a_member_signed_in_before_the_seed_keeps_their_account() -> erris::Resu
         be::ok!(auth::sign_in::sign_in(pool, ISSUER, &profile).await, "the dev user signed in once before the seed")?;
 
     let journal = journal(pool);
-    let outcome = be::ok!(seed::run(pool, &journal, ISSUER, &demo, &english).await, "the seed runs")?;
+    let outcome = be::ok!(seed::run(pool, &journal, &FilesStore, ISSUER, &demo, &english).await, "the seed runs")?;
     be::eq!(outcome.members.first().map(|(_key, id)| *id), Some(before), "the seed's upsert answered the standing id")?;
 
     let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
