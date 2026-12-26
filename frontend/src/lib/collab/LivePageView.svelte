@@ -35,6 +35,10 @@
 	A page of a template (D-050) reads its last edit and the pages around it from `templates`, says above its title that
 	it is a template, with *Use*, and offers no *Save as template*; any other page offers it in the ⋯. A blank page shows
 	the templates' hint under its line while it is live, unlocked and no template's.
+	A row template (D-060) is read from `places`: above its title it says whose template it is, the database a link, and it
+	shows the database's properties under its title as a row does, the other sides of relations and the *ID* left out; it
+	offers no *Save as template* and no hint, nor does a page under it. A row's own ⋯ offers *Save as template* as a template
+	of its database's rows, and a blank row's hint offers that database's templates, none when it has none.
 	A database's page (D-052) draws its view where the blocks would stand, full width, and nothing there until the tree,
 	the templates or `places` tell what the page is; a failed read says so and is tried again. Its rows are kept here,
 	not in the view, so a lock that remakes the editor loses nothing typed in a cell: the leave question, the session's
@@ -115,6 +119,8 @@
 	import TemplateHint from '#lib/templates/TemplateHint.svelte';
 	import { withTemplatePages } from '#lib/templates/template-ops';
 	import { isBlank, templateOf } from '#lib/templates/templates';
+	import { rowTemplateIn } from '#lib/database/row-templates';
+	import { makeRowTemplate, templateName } from '#lib/database/ui/row-template-acts';
 	import { copyText } from '#lib/ui/clipboard';
 	import { emojiFavicon, pageFavicon } from '#lib/ui/favicon';
 	import { parseIcon } from '#lib/ui/page-icon';
@@ -355,13 +361,21 @@
 		const parent = here?.above.at(-1);
 		return parent !== undefined && parent.database ? parent.id : null;
 	});
+	/** The row template this page is or stands under (D-060), and its database; null for none, and while nothing tells. */
+	const inRowTemplate = $derived(here === undefined || here === null ? null : rowTemplateIn(here.page, here.above));
+	/** This page is a row template itself: its database's properties stand under its title. */
+	const ownRowTemplate = $derived(inRowTemplate !== null && inRowTemplate.template.id === id ? inRowTemplate : null);
+	/** The database whose properties this page shows under its title: a row's, or a row template's; undefined while unknown. */
+	const propsOf = $derived(ownRowTemplate !== null ? ownRowTemplate.database : rowOf);
+	/** The database a row template is for, where it stands: its name for the line above the title. */
+	const templateDb = $derived(ownRowTemplate === null ? undefined : whereIs(ownRowTemplate.database, tree.data, templates.data));
 	/** The database's document beside a row's page, made once the page is known to be its row and kept while it stays
 	 * one: the editor and the row's head in it are made afresh at each lock and unlock. */
 	let rowDb = $state.raw<RowDatabase | null>(null);
 	/** Databases the row was moved out of while they held an edit of this tab: still joined, unseen, until the page closes. */
 	const leftDbs: RowDatabase[] = [];
 	$effect(() => {
-		const dbId = rowOf;
+		const dbId = propsOf;
 		if (dbId === undefined) return;
 		untrack(() => {
 			const was = rowDb;
@@ -703,10 +717,22 @@
 	}
 
 	/** The ⋯'s *Save as template* (offidia's `saveAsTemplate`): a copy of the page and what stands under it as a template
-	 * (D-050). Not on a template's page, nor before the templates answered, which tells whether it is one. */
+	 * (D-050). Not on a template's page, nor before the templates answered, which tells whether it is one. On a row, a
+	 * template of its database's rows instead (D-060), unless that database is locked; none on a row template. */
 	function templateEntries(): MenuEntry[] {
-		if (templates.data === undefined || template !== null) return [];
-		return [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(client, id) }];
+		if (templates.data === undefined || template !== null || here === undefined || inRowTemplate !== null) return [];
+		const database = rowOf;
+		if (database === undefined || database === null) {
+			return [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(client, id) }];
+		}
+		if (rowDb?.live.look.locked === true) return [];
+		return [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveRowAsTemplate(database) }];
+	}
+
+	/** *Save as template* on a row: a copy of it, a template of `database`'s rows, titled as the row. */
+	async function saveRowAsTemplate(database: string): Promise<void> {
+		const made = await makeRowTemplate(client, database, id);
+		if (made !== null) toast(m.db_tpl_saved({ name: templateName(made) }));
 	}
 
 	/** Whether the page's blocks are blank (offidia's `isBlankPage`): read at once and again at each change of them. */
@@ -723,7 +749,15 @@
 	 * answered whether it is one. Their answer, not the query's state: a read under way with no answer yet stands
 	 * pending, and the hint, which reads the templates too, would come and go with each read. */
 	const showHint = $derived(
-		live.ready && isDatabase === false && blank && !locked && live.status.kind !== 'gone' && templates.data !== undefined && template === null
+		live.ready &&
+			isDatabase === false &&
+			blank &&
+			!locked &&
+			live.status.kind !== 'gone' &&
+			templates.data !== undefined &&
+			template === null &&
+			here !== undefined &&
+			inRowTemplate === null
 	);
 	/** *Use* on a template's page: a new page from the template, at the top level, opened. */
 	let using = $state(false);
@@ -1200,7 +1234,7 @@
 {#snippet headEnd()}
 	{#if rowDb !== null}
 		{#key rowDb}
-			<RowHead bind:this={rowHead} {live} db={rowDb} page={here?.page} locked={drawnLocked} {today} />
+			<RowHead bind:this={rowHead} {live} db={rowDb} page={here?.page} locked={drawnLocked} {today} template={ownRowTemplate !== null} />
 		{/key}
 	{/if}
 	<BacklinksList {id} />
@@ -1210,7 +1244,7 @@
 	{#if rowDb !== null && trashedView?.kind === 'version'}
 		{@const model = trashedView.model}
 		{#key rowDb}
-			<RowHead live={{ id, doc: model.doc, undo: null, title: model.title(), icon: model.icon() }} db={rowDb} page={here?.page} locked {today} readonly />
+			<RowHead live={{ id, doc: model.doc, undo: null, title: model.title(), icon: model.icon() }} db={rowDb} page={here?.page} locked {today} readonly template={ownRowTemplate !== null} />
 		{/key}
 	{/if}
 	<PageDiscussion threads={ownThreads} {me} ops={null} {drafts} composing={false} />
@@ -1223,6 +1257,14 @@
 		<LayoutTemplate size={14} aria-hidden="true" />
 		<span>{held.id === id ? m.tpl_line() : m.tpl_line_under({ name: held.title === '' ? m.tpl_untitled() : held.title })}</span>
 		<button class="reconnect" type="button" disabled={using} onclick={() => void useTemplate(held.id)}>{m.tpl_use()}</button>
+	</div>
+{:else if ownRowTemplate !== null}
+	{@const dbTitle = templateDb?.page.title ?? ''}
+	{@const [before, after] = m.db_tpl_banner({ db: '\u0000' }).split('\u0000')}
+	<!-- A row template's page says whose it is (D-060): the database named in the sentence, as a link to it. -->
+	<div class="template-line" class:wide={live.look.fullWidth === true} data-row-template-line>
+		<LayoutTemplate size={14} aria-hidden="true" />
+		<span>{before}<a class="template-db" href="/p/{encodeURIComponent(ownRowTemplate.database)}">{dbTitle === '' ? m.editor_ph_title() : dbTitle}</a>{after}</span>
 	</div>
 {/if}
 
@@ -1245,7 +1287,7 @@
 			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} databases={pageDbs} />
 		{/key}
 		{#if showHint && entryEl !== null}
-			<TemplateHint pageId={id} entry={entryEl} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
+			<TemplateHint pageId={id} entry={entryEl} database={rowOf ?? undefined} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
 		{/if}
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
@@ -1328,6 +1370,11 @@
 		color: var(--muted);
 		font-size: 13.5px;
 		font-family: var(--font);
+	}
+
+	.template-db {
+		color: var(--fg);
+		font-weight: 600;
 	}
 
 	@media (min-width: 761px) {

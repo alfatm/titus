@@ -6,8 +6,9 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055 to D-059, D-061): a database also shows inside another page, as a
-block made or linked from the slash menu, and a rollup shows what a row's related rows come to.
+database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
+or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
+database's templates, and a rollup shows what a row's related rows come to.
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -99,8 +100,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List* and *Calendar* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
-| A new database's first shape | the same from the sidebar and the slash menu: a table or a list with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar* and *Gallery* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -127,13 +128,16 @@ Where the database's page differs from offidia, as a member meets it:
 | Rows past 10 000 with those the database holds | named by their count and not made | the server would refuse their whole call |
 | A calendar's month | this member's own, kept for the view while the page stands, opening on today's; never stored | one member turning the month would turn it under the team |
 | A calendar's crowded day | five lines, then *+N more*, which opens its week whole; a range is one bar a week, above the single days | offidia draws every event, so one busy day stretches its whole week off the screen |
+| A gallery's picture that does not load | the card shows the page's text in its place, or an empty box; offidia shows a broken picture | a link elsewhere may stop answering, and the card still says something of its page |
+| A gallery from the keyboard | one Tab stop, the arrows walking the cards as they are laid out, across and down; Enter opens; Alt+arrows move a card a place; offidia's cards take no keys | a card is reached as a row of a list is |
+| A gallery's empty view | *No rows yet* or *No rows match*, with *+ New* after it; offidia shows *+ New* alone while editing | the same words as every other view |
 | A range of cells copied | tab-separated text and an HTML table, a cell holding a tab or a line break quoted as spreadsheets quote it; offidia turns them into spaces | what is copied comes back whole, here or in a spreadsheet |
 | A range pasted | every cell read before one is written; what cannot be read, a computed column and columns past the last named in one message, the rest written; offidia writes each cell as it converts, one that does not (a word in a number, a day that does not exist) written empty, unsaid | nothing is lost silently, nothing half read is written |
 | A paste longer than the table | the rows past the last made after it, in one creation, with the filter's and the group's values; offidia stops at the last row | a spreadsheet's rows land whole |
 | A paste of one value, or of a table that fits a whole number of times | fills the range, or repeats the table over it, as spreadsheets do | |
 | Delete or a cut over a range | the title and computed cells are left, said when nothing else was there | a row's title is its page's name: a range swept by Delete should not leave a column of *Untitled* |
 | A paste's Ctrl+Z | the cells and the options it made, one step; the rows it made past the last are not taken back, each goes to the trash on its own | the rows are pages made on the server, as an import's are |
-| Rows ticked | in a table and a list: a checkbox before the row, shown on hover, on the focused row and while any is ticked, Shift with a press for the run between, the header's for all shown, Shift+Space from the keys; Escape clears; this tab's own, kept while the view stands; a board and a calendar tick nothing | offidia ticks rows of every view, the board's and the calendar's too |
+| Rows ticked | in a table, a list and a gallery: a checkbox before the row (at a card's corner), shown on hover, on the focused row and while any is ticked, Shift with a press for the run between, the header's for all shown, Shift+Space from the keys; Escape clears; this tab's own, kept while the view stands; a board and a calendar tick nothing | offidia ticks rows of every view, the board's and the calendar's too |
 | A ticked row the filter or the search hides | stays ticked and is counted apart (*Selected: 5, hidden by the filter: 2*); every act touches only the rows shown, its button saying how many | offidia acts on every row ticked, seen or not: a filter changed under the ticks would trash rows nobody sees |
 | A range and ticks | never at once: a tick drops the range of cells, a range of more than one cell clears the ticks | the bar acting on rows while cells stand marked would leave it unclear what Delete or a paste touches |
 | The bar over ticked rows | *Select all shown*, *Set a property* (its editor as a cell's; a checkbox ticked or not), *Duplicate*, *Copy links*, *Move to trash*, ✕; reached by Tab, ← → between its buttons; in the trash *Copy links* alone | offidia's bar has no *Copy links*: a row is a page here, and a list of their links is what is sent on |
@@ -166,6 +170,10 @@ Where the database's page differs from offidia, as a member meets it:
 | A rollup's result | a column of its result's type: a count, a figure or a share a number (a share in percent), a day a date, options as a multi-select's pills in the related colours, each once, people as people, files as files, anything else a text joined by `, `; offidia shows every *Show original* as a text, options alone as pills | a rollup filters, sorts, groups and exports as the values it shows |
 | What a rollup does not read | another rollup, a relation of the related database, and a formula there reading relations, or leaning on one that does: a fault in the header and the cells; offidia reads them all through its one document | the databases they name are not read here (D-061) |
 | A rollup over nothing that fits | its relation or property deleted or retyped, or a calculation its property's type no longer takes: a quiet mark with the sentence, and *Undo* brings it back; over no related row a count is 0 and a share, a sum, a mean or a day is none; offidia shows an empty cell, and 0 for a sum of related rows holding no number | an empty cell would read as nothing related |
+| A row template | a page template that names its database, outside the rows (D-060); offidia keeps it as a marked row among them | no reader of rows has to skip it |
+| A template moved to the trash | from its ⋯, with *Undo*, restored from the trash; offidia deletes it and the pages under it for good | a template is a page, and a page is trashed, never deleted at a press |
+| A row made from a template | shown at once, the view's values over the template's; refused when the template is gone meanwhile, with *Try again* and *Empty row* | it is a copy made on the server, which can refuse it; offidia, with one document, cannot be refused |
+| *Save as template* | in a row's ⋯ and its page's: a copy of the row with the pages under it becomes a template of its database; offidia's row saves only as a page template | a row's values mean nothing outside its database |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -404,6 +412,59 @@ elsewhere by their address. The bytes stay where uploads stay; the value names t
 - Files in a table of their own on the server: a second store beside the document to keep in step through undo,
   versions, copies and offline edits (D-052 keeps all of a row in its document for this).
 
+## D-060. A row template is a page template that names its database (2026-12-26)
+
+**Problem:** a team makes the same kind of row again and again (a bug with its steps to reproduce, a meeting with its
+agenda) and wants each to start with its values and its text filled in. offidia keeps a database's templates as
+marked rows among its rows, in its one document. In Titus every row is a page of its own (D-052), and a page template
+already is a page outside the tree (D-050).
+
+**Decision:** a row template is a page template that names the database it is for. It is no row: it stands at no
+parent, has no number, and is in no view, no search, no export of the rows and no calculation. Everything a page has
+(the editor, co-editing, history, comments, the trash) it has.
+
+| What | The contract |
+|---|---|
+| Its values | in its own document, under the database's property ids, as a row's; its page shows the properties under its title, edited the same way, save the other side of a relation (D-055) and the *ID*, which a template does not hold |
+| The list | ▾ beside the bar's *New*: each template with its icon, its title and *Default*, a ⋯ of its own; *Empty row*; *New template*; with none, a sentence saying what a template is. Read again each time it opens |
+| The default | one of them or none, everyone's, kept in the database's document; one that names no standing template of this database is none; set and cleared from a template's ⋯, one step of the view's Ctrl+Z |
+| From the default | *New*, a table's *+ New*, a board's, a list's, a gallery's and a calendar's *+*, without asking |
+| Not from the default | a paste (its rows past the last too), a CSV, a duplicate, the rows a new database starts with, *Create «title»* in a relation's picker, a row made through the API's `createRows` |
+| Made | *New template*: empty, opened beside the database, its title to type. *Save as template* in a row's ⋯ and its page's ⋯: a copy of the row with the pages under it, titled as the row; the toast's *Edit* opens it |
+| Used | the row has the template's icon, text, pages under it and values; **not** its title: the row starts untitled. The values the view gives (a filter's, a group's, a calendar's day) stand over the template's. The row shows at once, as an empty one does |
+| Used, on the server | one transaction: the copy of the template with the pages under it (D-030's limits, links re-pointed, unlocked), placed as a row with its number (D-058), the view's values and the empty title in its first edit, made by the caller; a caller-drawn id, so a call sent again makes one row |
+| Its template gone meanwhile | the row's line says so, with *Try again* and *Empty row*; the row is made empty only when asked |
+| A relation in a template | the row is related to the same rows |
+| A template's ⋯ | *Edit* (opened beside the database), *Duplicate*, *Set as default* or *Not the default*, *Move to trash* with *Undo* |
+| A template's page | above its title: *A template of «database»…*, the name a link; the breadcrumbs lead through the database; no ☆, no *Save as template*, no blank-page hint |
+| An empty row's page | the blank-page hint (D-050) offers this database's templates, not the page templates; a pick fills the text and the values the row has not; with none, no hint |
+| The trash | a template restored comes back a template of its database; the trash says *Template* |
+| The database trashed, purged, copied | its templates are not listed while it is in the trash; purged with it; copied with it, counted in the copy's limits, the default naming the copy's own |
+| Moved under a page | an ordinary page there; under its own database, a row |
+| *Page templates* (D-050) | its dialog, the blank page's hint on a page that is no row, and its list leave row templates out |
+| The database's lock (D-039) | no template made, no default changed; using one works, as adding a row does |
+| Export | a database's export, and a page's with its sub-pages, leaves them out: they stand under no page |
+
+**Why:**
+- A page template already is everything a row template needs: an editor for the text, live co-editing, history,
+  comments, the trash, and a copy (D-030) that makes the row whole or not at all.
+- `template_of` names the database instead of the template standing under it, so no reader of a database's rows
+  (views, counts, calculations, numbers, the CSV, relations, the export) has to know of templates; they are not there.
+- The default is the team's, kept beside the views in the database's document, so a member's change reaches everyone
+  at once and Ctrl+Z takes it back as it takes back a view's change.
+- A row made from a template shows at once and waits for the server as any new row does, so a template costs no wait
+  before typing; its title is left empty because a template's title is its name, not the row's.
+- The cost: a template is found only through the list, its page and the trash; the list is not told when another
+  member makes, renames or trashes a template, and shows it at its next opening; a row from a template is a copy on the
+  server, slower to land than an empty row; a template saved from a row does not follow the row.
+
+**Rejected:**
+- offidia's marked row among the rows: every reader of rows would have to skip it, and one that forgot would count,
+  number, export or relate a template as a row.
+- The values and the blocks kept in the database's document: a second editor and a second history for what a page
+  already is, and a database's document, read by every view in every browser, growing with each template.
+- A template as a child page of the database: it would stand among the rows wherever rows are read by their parent.
+
 ## D-061. A rollup is worked out in each reader's browser from the related rows it has read (2026-12-26)
 
 **Problem:** a project's row should say what its tasks come to: how many, how many done, the sum of their hours, the
@@ -453,3 +514,41 @@ reader's browser works it out over the related rows it has already read for the 
   it (the cost D-055 refused for relations).
 - A rollup of a rollup at first: it needs the related database's own related databases read, and a ring of rollups over
   two databases has to be caught; taken up when a team misses it.
+
+## D-062. A gallery's card previews its row's page, read by the server for the cards drawn (2026-12-26)
+
+**Problem:** products, places, designs and people are read by their picture: a team wants its rows as cards, each with
+a picture or a few lines of its page. offidia draws a card from the row's blocks, which it holds in its one document.
+In Titus each row's page is a document of its own (D-052), and a view is drawn from the copies of the rows' values
+alone: no browser holds the rows' pages.
+
+**Decision:** a view of kind *Gallery* lays its rows as cards. What a card previews of its page is read by the server
+from the row's document when the card is drawn; nothing of it is kept in the rows.
+
+| What | The contract |
+|---|---|
+| The kind | *Gallery*, among a view's layouts, the slash menu's *Database* rows, and a new database's shapes, which starts as a list: three empty rows |
+| The preview, in the view's settings | *Page cover and content* (the default): the page's own; a files property: its first picture, a link's or an upload's; *None*: cards without a preview. A property deleted or no longer files reads as the default |
+| The card size | *Small*, *Medium* (the default), *Large*: offidia's sizes; as many cards a line as fit, one when two do not |
+| The page's own preview | its cover as its page shows it, its position kept; else its first picture block's picture; else its first four texts as small text, at most 300 characters; else an empty box |
+| A picture | an upload or an `http(s)` address; a picture pasted into a page as `data:` is no preview |
+| A picture that does not load | the page's text in its place, or the empty box; never a broken picture |
+| The card | the title with its icon, then the properties shown that hold something, as a board's card; the files property used as the preview is not repeated |
+| What a card does | opens, ticks, has its ⋯, and is grouped, folded, dragged and refused as a list's row; *+ New* is the last card of each group, or of all |
+| Many rows | only the lines of cards near the window are drawn, and only their previews are read, at most 100 a request |
+| A preview read | shown at once as the empty box, never waited for; read again once its row's last edit moves, the old one shown meanwhile; a failed read shows the box and is tried again with the next cards drawn |
+| A locked database, one in the trash, a phone | as the other views |
+
+**Why:**
+- A page's cover, pictures and text live in its document only (D-008), and a card needs just a few of them: reading them
+  for the cards drawn costs a few documents a scroll, never ten thousand.
+- The document stays the only truth (D-052): a preview read when asked never falls out of step with the page.
+- The cost: each request of 100 previews replays 100 histories (about 0.1 s on the test database, more once a history
+  is sealed into the object store); a preview follows a row's last edit as search reads it, so a cover changed shows
+  late; the same previews are read again in every tab that opens the gallery.
+
+**Rejected:**
+- Each row's document opened in the browser: a socket and a whole history a card, and a gallery of a thousand rows
+  would open a thousand pages to show twenty.
+- A preview column in PostgreSQL beside the copy of the values: every edit of every page would write it, for the few
+  databases shown as galleries, and it is a second truth beside the document (D-052).

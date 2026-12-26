@@ -26,6 +26,9 @@ mod links_tests;
 pub mod people;
 #[cfg(test)]
 mod people_tests;
+pub mod preview;
+#[cfg(test)]
+mod preview_tests;
 pub mod query;
 #[cfg(test)]
 mod query_db_tests;

@@ -19,6 +19,12 @@ type DatabasesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/databases/rows")
         @throws(codes: ["not_found", "limit_out_of_range"])
 
+    "What the cards of a gallery show of the rows `ids` of the database `databaseId` (D-062), 1 to 100 of them: each row's cover, first picture and first texts, read from its document. The rows of a database in the trash are answered too. An id that is no row of the database outside the trash is left out, and so is a row whose document cannot be read now, said on the server's log: a card then shows what it shows for a row with nothing to preview. A page that is no database is `not_found`; no id, or more than 100, `limit_out_of_range`. Answers in the order asked."
+    rowPreviews(input: RowPreviewsInput!): [RowPreview!]!
+        @query
+        @rpc(path: "/api/databases/rows/previews")
+        @throws(codes: ["not_found", "limit_out_of_range"])
+
     "1 to 200 new rows of the database `databaseId`, standing after its row `afterId`, or first when it is absent, in the order given, each with its title, icon and values written as its first edit by the caller; all in one transaction, or none. Ids are drawn by the caller: a row of the caller's already standing under its id in this database is answered as it is, so a request sent again makes nothing; an id another member's page holds, one of the caller's pages anywhere else, or an id named twice, is `page_exists`, one of the caller's rows in the trash `page_trashed`. Each title and icon is checked as `PagesService.createFilled` checks them, each value as `setValues` checks it. Rows that would bring the database past 10 000 outside the trash are refused whole as `database_full`. A database in the trash is `page_trashed`, a page that is no database `not_found`. Answers the rows asked, in order."
     createRows(input: DatabaseRowsCreateInput!): [DatabaseRow!]!
         @mutation
@@ -81,6 +87,24 @@ type DatabaseRow {
 
     "Its values by property, in the order of their ids."
     values: [RowValue!]!
+}
+
+"""What a gallery's card shows of a row (D-062), each part named as the row's document names it."""
+type RowPreview {
+    "The row's page id."
+    id: UUID!
+
+    "Its page's cover: `asset:` and an upload's 64 lower-case hex digits, an `http(s)` address, or `preset:` and a preset's name; absent when it holds none of these."
+    cover: String
+
+    "Where a picture cover stands, 0 at its top to 100 at its bottom, as stored; absent beside a preset, and when none is stored: the middle."
+    coverPos: Float
+
+    "The source of its first picture block in the page's order, among those whose source is an upload's `asset:` or an `http(s)` address; absent when there is none."
+    image: String
+
+    "Its first four blocks that show text, as search reads them, joined by line breaks and cut at 300 characters; empty when none shows any."
+    text: String!
 }
 
 """One value of a row: the fields of its kind set, every other absent."""
@@ -219,6 +243,14 @@ input DatabaseRowInput {
     icon: String
     "Its values; absent: none. A value that clears is no value."
     values: [RowValueInput!]
+}
+
+"Whose previews to read."
+input RowPreviewsInput {
+    "The database."
+    databaseId: UUID!
+    "Its rows, 1 to 100."
+    ids: [UUID!]!
 }
 
 "Whose row templates to read."
@@ -366,4 +398,6 @@ enum ViewKind {
     list
     "A month of days, each row on its date: the first date property."
     calendar
+    "Cards in rows across, each with a picture or a few lines of its page (D-062)."
+    gallery
 }

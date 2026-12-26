@@ -23,6 +23,14 @@ describe('firstShape', () => {
 		expect(shape.rows).toBe(3);
 	});
 
+	it('a gallery writes its one gallery view and starts with three empty rows, as a list', () => {
+		// Mutation caught: the gallery opening as a table or a list, or written with rows of none.
+		const shape = firstShape('gallery', NAMES);
+		expect(shape.views).toEqual([{ id: expect.stringMatching(/^[A-Za-z0-9_-]{12}$/), name: '', kind: 'gallery' }]);
+		expect(shape.properties).toEqual([]);
+		expect(shape.rows).toBe(3);
+	});
+
 	it('a board has a Status of three groups to group by, its view grouped by it, and no row', () => {
 		// Mutation caught: a board made with no status (it opens on nothing to group by), its options out of the groups'
 		// order or without their colours, the view grouped by nothing, or empty rows made under it.

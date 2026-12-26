@@ -404,6 +404,7 @@ function databaseSection(databases: (row: SlashDatabase) => void): SlashSection 
 			row('board', () => kindLabel('board'), m.slash_db_board_hint, kindIcon('board'), 'board kanban доска канбан'),
 			row('list', () => kindLabel('list'), m.slash_db_list_hint, kindIcon('list'), 'list список'),
 			row('calendar', () => kindLabel('calendar'), m.slash_db_calendar_hint, kindIcon('calendar'), 'calendar month календарь месяц'),
+			row('gallery', () => kindLabel('gallery'), m.slash_db_gallery_hint, kindIcon('gallery'), 'gallery cards pictures галерея карточки картинки'),
 			row('linked', m.slash_db_linked, m.slash_db_linked_hint, DatabaseZap, 'linked view link связанное представление ссылка')
 		]
 	};

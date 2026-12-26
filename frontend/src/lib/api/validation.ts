@@ -54,7 +54,7 @@ export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select'
 export const StatusGroupSchema = z.enum(['todo', 'doing', 'done'])
 
 /** How a view shows the rows. */
-export const ViewKindSchema = z.enum(['table', 'board', 'list', 'calendar'])
+export const ViewKindSchema = z.enum(['table', 'board', 'list', 'calendar', 'gallery'])
 
 /** An upload. */
 export const AssetCreateInputSchema = z.object({
@@ -580,6 +580,14 @@ export const RowFromTemplateCreateInputSchema = z.object({
   values: z.array(z.lazy(() => RowValueInputSchema)).nullish(),
 })
 
+/** Whose previews to read. */
+export const RowPreviewsInputSchema = z.object({
+  /** The database. */
+  database_id: UUIDSchema,
+  /** Its rows, 1 to 100. */
+  ids: z.array(UUIDSchema),
+})
+
 /** How to make a row template. */
 export const RowTemplateCreateInputSchema = z.object({
   /** The template's id, drawn by the caller. */
@@ -665,6 +673,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/databases/row-template/row/create': RowFromTemplateCreateInputSchema,
   '/v1/api/databases/row-template/create': RowTemplateCreateInputSchema,
   '/v1/api/databases/rows/create': DatabaseRowsCreateInputSchema,
+  '/v1/api/databases/rows/previews': RowPreviewsInputSchema,
   '/v1/api/databases/row-templates': RowTemplatesInputSchema,
   '/v1/api/databases/rows': DatabaseRowsInputSchema,
   '/v1/api/databases/row/values/set': RowValuesSetInputSchema,

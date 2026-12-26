@@ -9,7 +9,8 @@
 	a quiet line says the properties are being read, and a room that refused or lost the database says they cannot be
 	shown now. The row's text never waits for it. A locked database makes and changes no property, a locked row writes
 	no value. In the trash (`readonly`) nothing is written, and a database that does not answer draws nothing and says
-	nothing.
+	nothing. On a row template (`template`, D-060) the same values are kept and edited, save what no template holds: the
+	other side of a relation, which holds nothing, and the *ID*, which a row gets as it comes to stand.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '#lib/database/file-uploads.svelte';
@@ -102,7 +103,8 @@
 		page,
 		locked,
 		today,
-		readonly = false
+		readonly = false,
+		template = false
 	}: {
 		/** The row's page: its live one, or the trash's version (with no undo, `readonly`). */
 		live: { id: string; doc: Y.Doc; undo: PageUndo | null; title: string; icon: string | null };
@@ -116,6 +118,8 @@
 		today: Date;
 		/** The trash's version: nothing is written, and a database that does not answer is not mentioned. */
 		readonly?: boolean;
+		/** The page is a row template of the database (D-060): no other side and no *ID*. */
+		template?: boolean;
 	} = $props();
 
 	// Bound to the initial documents: the page remakes this head for another row or another database.
@@ -135,7 +139,7 @@
 
 	/** The row's number (D-058): its page does not carry it, so the server is asked for it, and only while a property
 	 * shows it. None is shown until it answers. */
-	const numbered = $derived(rowDb.database.properties.some((p) => p.type === 'row_number'));
+	const numbered = $derived(!template && rowDb.database.properties.some((p) => p.type === 'row_number'));
 	const numberQuery = createQuery(() => ({
 		...api.databasesservice.rows.queryOptions({ database_id: rowDb.id, ids: [live.id] }),
 		enabled: numbered
@@ -179,6 +183,10 @@
 		})
 	);
 	const row = $derived(worked.rows[0] ?? held);
+	/** The properties shown: on a template, neither the other side of a relation nor the *ID*. */
+	const shownDatabase = $derived(
+		template ? { ...worked.database, properties: worked.database.properties.filter((p) => p.mirror === undefined && p.type !== 'row_number') } : worked.database
+	);
 	const words = $derived(withFaults(worked.words, worked.columns, rowDb.database));
 
 	const dbEdit = new DatabaseEdit(rowDb.live.doc);
@@ -287,7 +295,7 @@
 {#if rowDb.live.ready}
 	<RowProperties
 		bind:this={list}
-		database={worked.database}
+		database={shownDatabase}
 		{row}
 		{words}
 		{members}

@@ -155,6 +155,9 @@ export interface RowsCalls {
 	setTitle(row: string, title: string): Promise<string>;
 	/** The caller keeps to one call's rows and bytes (`rowCalls`). */
 	create(after: string | null, rows: readonly NewRow[]): Promise<Row[]>;
+	/** One row made from the row template `template` (D-060), its `values` over the template's; its title and icon are
+	 * the template's business, never sent. Absent: no row is made from a template, and each such creation is refused. */
+	createFromTemplate?(after: string | null, row: NewRow, template: string): Promise<Row>;
 	trash(row: string): Promise<void>;
 	restore(row: string): Promise<void>;
 	/** The copy's id. */
@@ -188,6 +191,16 @@ export function rowsCalls(database: string): RowsCalls {
 				rows: rows.map(rowInput)
 			});
 			return wire.map(rowOf);
+		},
+		createFromTemplate: async (after, row, template) => {
+			const wire = await api.databasesservice.createRowFromTemplate.call({
+				id: row.id,
+				database_id: database,
+				template_id: template,
+				after_id: after ?? undefined,
+				values: [...row.values].map(([prop, value]) => valueInput(prop, value))
+			});
+			return rowOf(wire);
 		},
 		trash: async (row) => {
 			await api.pagesservice.delete.call({ id: row });

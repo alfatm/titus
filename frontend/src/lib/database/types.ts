@@ -83,8 +83,15 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery'];
+
+/** A gallery's card size (D-062); absent: medium. */
+export type CardSize = 'small' | 'large';
+export const CARD_SIZES: readonly CardSize[] = ['small', 'large'];
+
+/** A gallery's cards shown without a preview (D-062). */
+export const NO_COVER = 'none';
 
 /** A number's format; absent: plain. */
 export type NumberFormat = 'comma' | 'percent';
@@ -261,6 +268,11 @@ export interface View {
 	sorts: Sort[];
 	/** The date property a calendar lays its days by: its own when it stands and is a date, else the first date. */
 	date?: string;
+	/** What a gallery's cards preview (D-062): absent, each row's page; a files property's id, its first picture;
+	 * `NO_COVER`, nothing. A property gone or no longer files reads as absent. */
+	cover?: string;
+	/** A gallery's card size; absent: medium. */
+	card?: CardSize;
 	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
 	 * database's own, shown on its page and by a block without a `set`. */
 	set?: string;

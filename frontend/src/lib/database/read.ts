@@ -20,8 +20,10 @@ import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { readPrefix, validPageId } from './values';
 import {
+	CARD_SIZES,
 	NAME_MAX,
 	NUMBER_FORMATS,
+	NO_COVER,
 	OPTIONS_MAX,
 	OPTION_TYPES,
 	PROPERTIES_MAX,
@@ -38,7 +40,7 @@ import {
 	fieldMap,
 	validId
 } from './types';
-import type { Calc, Column, Database, NumberFormat, Option, Property, PropertyType, RollupCalc, StatusGroup, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, NumberFormat, Option, Property, PropertyType, RollupCalc, StatusGroup, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -185,6 +187,17 @@ function dateOf(stored: unknown, properties: readonly Property[]): string | unde
 	return (own ?? properties.find((p) => p.type === 'date'))?.id;
 }
 
+/** What a gallery's cards preview: `NO_COVER`, or a live files property's id; anything else reads as the page's own. */
+function cardCoverOf(stored: unknown, properties: readonly Property[]): string | undefined {
+	if (stored === NO_COVER) return NO_COVER;
+	return properties.find((p) => p.id === stored && p.type === 'files')?.id;
+}
+
+/** A gallery's card size: one of `CARD_SIZES`; anything else reads as medium. */
+function cardSizeOf(stored: unknown): CardSize | undefined {
+	return CARD_SIZES.find((size) => size === stored);
+}
+
 /** A database's document as the client shows it. */
 export function readDatabase(doc: Y.Doc): Database {
 	const props = doc.getMap<unknown>('props');
@@ -225,6 +238,10 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (group !== undefined) view.group = group;
 			const date = dateOf(map.get('date'), properties);
 			if (date !== undefined) view.date = date;
+			const cover = cardCoverOf(map.get('cover'), properties);
+			if (cover !== undefined) view.cover = cover;
+			const card = cardSizeOf(map.get('card'));
+			if (card !== undefined) view.card = card;
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
 			return view;

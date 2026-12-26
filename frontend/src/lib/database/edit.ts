@@ -8,7 +8,8 @@
 // own, or those of the block whose `set` it was made with; at most `VIEWS_MAX` a place, `VIEWS_ALL_MAX` in all, and the
 // last view of a place is never deleted. A relation is made by `addRelation` alone, since it needs the database it
 // points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057); a
-// rollup's settings name properties by id too (D-061).
+// rollup's settings name properties by id too (D-061). The default row template (D-060) is written beside
+// them, as one step of the same undo.
 
 import * as Y from 'yjs';
 
@@ -21,9 +22,11 @@ import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
+import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
 import { cleanPrefix, validPageId } from './values';
 import {
 	NAME_MAX,
+	NO_COVER,
 	OPTIONS_MAX,
 	OPTION_TYPES,
 	PROPERTIES_MAX,
@@ -39,7 +42,7 @@ import {
 	newId,
 	validId
 } from './types';
-import type { Calc, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -625,6 +628,28 @@ export class DatabaseEdit {
 		});
 	}
 
+	/** What view `viewId`'s cards preview (D-062): `NO_COVER`, a files property's id, or null for each row's page. Kept
+	 * whatever kind the view is turned into. */
+	setCover(viewId: string, cover: string | null): boolean {
+		const shown = this.shown(viewId);
+		const fits = cover === null || cover === NO_COVER || shown?.database.properties.some((p) => p.id === cover && p.type === 'files') === true;
+		if (shown === undefined || !fits || (shown.view.cover ?? null) === cover) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'cover', cover ?? undefined);
+		});
+	}
+
+	/** View `viewId`'s card size; null: medium. */
+	setCard(viewId: string, card: CardSize | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.card ?? null) === card) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'card', card ?? undefined);
+		});
+	}
+
 	setHideEmpty(viewId: string, hideEmpty: boolean): boolean {
 		const shown = this.shown(viewId);
 		if (shown === undefined || shown.view.hideEmpty === hideEmpty) return false;
@@ -655,12 +680,32 @@ export class DatabaseEdit {
 			return true;
 		});
 	}
+
+	// ---- the default row template ----
+
+	/** The template every *New* starts from (D-060), or none; false when it already is so, or `id` is no page's id. Written
+	 * under its own origin: one step of the view's Ctrl+Z, none of the title's. */
+	setRowTemplate(id: string | null): boolean {
+		if (id !== null && !validPageId(id)) return false;
+		const page = this.doc.getMap('page');
+		if (id === null ? !page.has(ROW_TEMPLATE_KEY) : page.get(ROW_TEMPLATE_KEY) === id) return false;
+		this.doc.transact(() => {
+			if (id === null) page.delete(ROW_TEMPLATE_KEY);
+			else page.set(ROW_TEMPLATE_KEY, id);
+		}, ROW_TEMPLATE);
+		return true;
+	}
 }
 
-/** The undo of a database's properties and views: this member's own changes only (D-006), each its own step. */
+/** The undo of a database's properties, views and default row template: this member's own changes only (D-006), each
+ * its own step. The map `page` holds the page's look and lock too, which are the title's to take back: of it, only a
+ * change of the default is taken. */
 export function databaseUndo(doc: Y.Doc): Y.UndoManager {
-	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views')], {
-		trackedOrigins: new Set<unknown>([LOCAL]),
+	const page = doc.getMap('page');
+	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page], {
+		trackedOrigins: new Set<unknown>([LOCAL, ROW_TEMPLATE]),
+		// an undo's own transaction is taken, so that it can be redone
+		captureTransaction: (tr) => tr.origin !== LOCAL || ![...tr.changed.keys()].some((type) => (type as unknown) === page),
 		captureTimeout: 0
 	});
 }

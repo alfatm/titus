@@ -73,11 +73,18 @@
 		return what === 'trash' ? msg.db_refused_trash_many(said) : what === 'restore' ? msg.db_refused_restore_many(said) : msg.db_refused_copy_many(said);
 	}
 
-	/** Rows whose creation was refused: what was typed into them lives only in `again`. */
+	/** Rows whose creation was refused: what was typed into them lives only in `again`; `plain`, for a row whose template
+	 * is gone (D-060), makes it empty instead. */
 	export interface Refusal {
 		id: number;
 		fault: Fault;
 		again: () => void;
+		plain?: () => void;
+	}
+
+	/** What a refused creation says: a template gone in words of its own. */
+	export function refusalText(refusal: Pick<Refusal, 'fault' | 'plain'>): string {
+		return refusal.plain === undefined ? msg.db_refused_create({ fault: faultText(refusal.fault) }) : msg.db_tpl_gone();
 	}
 
 	/**
@@ -96,7 +103,7 @@
 		#next = 0;
 
 		constructor(database: string, calls: RowsCalls = rowsCalls(database)) {
-			this.store = new DatabaseRows({ ...calls, refused: (what, fault, again) => this.refuse(what, fault, again) });
+			this.store = new DatabaseRows({ ...calls, refused: (what, fault, again, plain) => this.refuse(what, fault, again, plain) });
 		}
 
 		/** The creations refused and not yet tried again or given up. */
@@ -141,6 +148,14 @@
 			});
 		}
 
+		/** Make the refused rows `id` empty, with all that was typed into them: their template is gone. */
+		plain(id: number): void {
+			const one = this.#refusals.find((r) => r.id === id);
+			if (one?.plain === undefined) return;
+			this.#refusals = this.#refusals.filter((r) => r.id !== id);
+			one.plain();
+		}
+
 		/** Give up the refused rows `id`, and what was typed into them. */
 		giveUp(id: number): void {
 			this.#refusals = this.#refusals.filter((r) => r.id !== id);
@@ -157,23 +172,24 @@
 			toast(refusedManyText(what, refused), { action: { label: msg.db_cell_retry(), run: () => again(ids) } });
 		}
 
-		private refuse(what: Act, fault: Fault, again: () => void): void {
+		private refuse(what: Act, fault: Fault, again: () => void, plain?: () => void): void {
 			const said = refusedText(what, fault);
 			if (what !== 'create') {
 				toast(said, { action: { label: msg.db_cell_retry(), run: again } });
 				return;
 			}
 			const id = ++this.#next;
-			this.#refusals = [...this.#refusals, { id, fault, again }];
-			toast(said);
+			const refusal: Refusal = { id, fault, again, plain };
+			this.#refusals = [...this.#refusals, refusal];
+			toast(refusalText(refusal));
 		}
 	}
 </script>
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, Copy, Ellipsis, Link, ListFilter, PanelRight, Search, Settings2, Trash2 } from '@lucide/svelte';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Trash2 } from '@lucide/svelte';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import type * as Y from 'yjs';
@@ -201,7 +217,9 @@
 	import { groupRows, presetValues } from '../group';
 	import type { Group } from '../group';
 	import { OwnView } from '../own-view.svelte';
+	import { RowPreviews } from '../previews.svelte';
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
+	import { defaultOf, observeRowTemplate, readRowTemplate, rowTemplatesOptions, templateActs } from '../row-templates';
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
@@ -220,6 +238,7 @@
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseCalendar from './DatabaseCalendar.svelte';
+	import DatabaseGallery from './DatabaseGallery.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
@@ -231,6 +250,8 @@
 	import { withFaults } from './formula-words';
 	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
 	import RowsBar from './RowsBar.svelte';
+	import { duplicateRowTemplate, makeRowTemplate, templateName, trashRowTemplate } from './row-template-acts';
+	import RowTemplatesMenu from './RowTemplatesMenu.svelte';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import ViewTabs from './ViewTabs.svelte';
@@ -299,6 +320,64 @@
 	const memberId = member.member?.id ?? '';
 	// svelte-ignore state_referenced_locally
 	const own = new OwnView(memberId, id);
+
+	// ---- Row templates (D-060) ----------------------------------------------------------------------------------------
+
+	const client = useQueryClient();
+	/** The default as the database's document names it, standing or not. */
+	let namedTemplate = $state(readRowTemplate(source));
+	const stopTemplate = observeRowTemplate(source, () => {
+		namedTemplate = readRowTemplate(source);
+	});
+	/** The list was asked for: it is read from then on, and again each time it is shown. */
+	let templatesWanted = $state(false);
+	/** The database's templates that stand: read while a default is named, which may no longer stand, or once the list was
+	 * asked for. */
+	// svelte-ignore state_referenced_locally
+	const templatesQuery = createQuery(() => ({ ...rowTemplatesOptions(id), enabled: !readonly && (namedTemplate !== null || templatesWanted) }));
+	/** The default that stands: every *New* starts from it. */
+	const defaultTemplate = $derived(defaultOf(namedTemplate, templatesQuery.data));
+	/** Where the list beside *New* stands open; null while closed. */
+	let templatesAt = $state<HTMLElement | null>(null);
+
+	/** The list beside *New*, read again as it opens. */
+	function openTemplates(anchor: HTMLElement): void {
+		templatesWanted = true;
+		void client.invalidateQueries({ queryKey: api.databasesservice.rowTemplates.queryKey({ database_id: id }) });
+		templatesAt = anchor;
+	}
+
+	/** *New template*: an empty one, opened beside the database with its title to be typed. */
+	async function newTemplate(): Promise<void> {
+		const made = await makeRowTemplate(client, id);
+		if (made !== null) openRow(made.id, 'panel', true);
+	}
+
+	/** *Save as template* on a row: a copy of it with what stands under it, titled as the row; the toast opens it. */
+	async function saveAsTemplate(row: string): Promise<void> {
+		const made = await makeRowTemplate(client, id, row);
+		if (made === null) return;
+		toast(m.db_tpl_saved({ name: templateName(made) }), { action: { label: m.tpl_edit(), run: () => openRow(made.id, 'panel') } });
+	}
+
+	/** A template's ⋯: *Edit*, *Duplicate*, *Set as default* or *Not the default*, *Move to trash*; under the lock only what
+	 * makes no template and changes no default. */
+	function templateMenu(template: Page, at: DOMRectReadOnly): void {
+		const entries: MenuEntry[] = [];
+		for (const act of templateActs(edit === null)) {
+			if (act === 'edit') entries.push({ label: m.tpl_edit(), icon: Pencil, action: () => openRow(template.id, 'panel') });
+			else if (act === 'duplicate') entries.push({ label: m.tree_duplicate(), icon: Copy, action: () => void duplicateRowTemplate(client, id, template) });
+			else if (act === 'default') {
+				const isDefault = template.id === defaultTemplate;
+				entries.push(
+					isDefault
+						? { label: m.db_tpl_not_default(), icon: Star, action: () => edit?.setRowTemplate(null) }
+						: { label: m.db_tpl_set_default(), hint: m.db_tpl_set_default_hint(), icon: Star, action: () => edit?.setRowTemplate(template.id) }
+				);
+			} else entries.push({ label: m.tree_move_to_trash(), icon: Trash2, danger: true, action: () => void trashRowTemplate(client, id, template) });
+		}
+		openMenu(at, entries);
+	}
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
@@ -499,8 +578,9 @@
 	const mirrors = $derived(mirrorsOf(database.properties));
 
 	/** A new row with what the filter shown and its group say, and on a calendar its `day`: after the group's last row,
-	 * after the last row, or first from the bar. Its id; null when none is made. */
-	function addRow(group: Group | null, first: boolean, day?: string): string | null {
+	 * after the last row, or first from the bar; made from the row template `from` (the default unless said), those values
+	 * standing over the template's (D-060). Its id; null when none is made. */
+	function addRow(group: Group | null, first: boolean, day?: string, from: string | null = defaultTemplate): string | null {
 		if (readonly) return null;
 		const groupBy = view.group;
 		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
@@ -509,8 +589,9 @@
 		if (day !== undefined && dated !== undefined && !isComputed(dated)) values.set(dated.id, { date: day });
 		let after: string | null = null;
 		if (!first) after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
-		const [row] = store.create(after, [{ title: '', icon: null, values }]);
-		if (row === undefined) return null;
+		const icon = from === null ? null : (templatesQuery.data?.find((one) => one.id === from)?.icon ?? null);
+		const row = from === null ? store.create(after, [{ title: '', icon: null, values }])[0] : store.createFrom(from, after, { title: '', icon, values });
+		if (row === undefined || row === null) return null;
 		made.add(row);
 		return row;
 	}
@@ -542,17 +623,18 @@
 		});
 	});
 
-	/** *New* in the bar: a row first; the table edits its title, a list focuses its line, a board opens it, and a
-	 * calendar opens it on today in its month, else on the first day of the month shown. */
-	function newFromBar(): void {
-		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined);
+	/** *New* in the bar: a row first, from the default template or `from` (null: empty); the table edits its title, a list
+	 * focuses its line, a gallery its card, a board opens it, and a calendar opens it on today in its month, else on the first
+	 * day of the month shown. */
+	function newFromBar(from: string | null = defaultTemplate): void {
+		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined, from);
 		if (row === null) return;
 		if (view.kind === 'board' || view.kind === 'calendar') {
 			opening = row;
 			return;
 		}
-		if (view.kind === 'list') {
-			void tick().then(() => listView?.focusRow(row));
+		if (view.kind === 'list' || view.kind === 'gallery') {
+			void tick().then(() => (view.kind === 'list' ? listView : galleryView)?.focusRow(row));
 			return;
 		}
 		void tick().then(() => {
@@ -669,6 +751,8 @@
 					});
 				}
 			},
+			// a template is made of a row the server holds, and under the lock none is made (D-060)
+			...(edit === null || !store.made(row) ? [] : [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(row) }]),
 			{
 				label: m.tree_move_to_trash(),
 				icon: Trash2,
@@ -830,7 +914,7 @@
 	let ticked = $state.raw<ReadonlySet<string>>(new Set());
 	/** The row the last tick without Shift was on: a tick with Shift runs from it. */
 	let tickFrom: string | null = null;
-	const ticking = $derived(view.kind === 'table' || view.kind === 'list');
+	const ticking = $derived(view.kind === 'table' || view.kind === 'list' || view.kind === 'gallery');
 	/** The ticked rows shown, in their order: what every act touches. */
 	const tickedShown = $derived(ticked.size === 0 ? [] : list.filter((row) => ticked.has(row.id)).map((row) => row.id));
 	/** The ticked rows the filter or the search hides, those gone left out. */
@@ -968,6 +1052,10 @@
 
 	let table = $state<DatabaseTable | undefined>(undefined);
 	let listView = $state<DatabaseList | undefined>(undefined);
+	let galleryView = $state<DatabaseGallery | undefined>(undefined);
+	// What a gallery's cards show of their rows' pages (D-062), read by the server for the cards drawn.
+	// svelte-ignore state_referenced_locally
+	const previews = new RowPreviews(() => id, (database, ids) => api.databasesservice.rowPreviews.call({ database_id: database, ids }));
 	let calendar = $state<DatabaseCalendar | undefined>(undefined);
 	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
 	const months = new SvelteMap<string, string>();
@@ -1012,6 +1100,7 @@
 	function focusRow(row: string): boolean {
 		if (view.kind === 'board') return focusCard(row);
 		if (view.kind === 'list') return listView?.focusRow(row) === true;
+		if (view.kind === 'gallery') return galleryView?.focusRow(row) === true;
 		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
@@ -1073,6 +1162,7 @@
 
 	onDestroy(() => {
 		stopDatabase();
+		stopTemplate();
 		deletions.destroy();
 		undo?.destroy();
 		own.close();
@@ -1137,7 +1227,24 @@
 				onclick={(event) => openMore(event.currentTarget)}><Ellipsis size={15} aria-hidden="true" /></button
 			>
 			{#if !readonly}
-				<button type="button" class="db-new" onclick={newFromBar}>{m.db_new()}</button>
+				{@const from = defaultTemplate === null ? undefined : templatesQuery.data?.find((one) => one.id === defaultTemplate)}
+				<button
+					type="button"
+					class="db-new"
+					title={from === undefined ? undefined : m.db_tpl_new_from_default({ name: templateName(from) })}
+					onclick={() => newFromBar()}
+					data-new>{m.db_new()}</button
+				>
+				<button
+					type="button"
+					class="db-new-more"
+					title={m.db_tpl_list()}
+					aria-label={m.db_tpl_list()}
+					aria-haspopup="menu"
+					aria-expanded={templatesAt !== null}
+					onclick={(event) => openTemplates(event.currentTarget)}
+					data-new-more><ChevronDown size={14} aria-hidden="true" /></button
+				>
 			{/if}
 		</div>
 	</div>
@@ -1148,8 +1255,11 @@
 
 	{#each rows.refusals as refusal (refusal.id)}
 		<p class="db-line" role="alert" data-refused>
-			<span>{m.db_refused_create({ fault: faultText(refusal.fault) })}</span>
+			<span>{refusalText(refusal)}</span>
 			<button type="button" onclick={() => rows.retry(refusal.id)}>{m.db_cell_retry()}</button>
+			{#if refusal.plain !== undefined}
+				<button type="button" onclick={() => rows.plain(refusal.id)} data-refused-plain>{m.db_tpl_empty_row()}</button>
+			{/if}
 			<button type="button" onclick={() => rows.giveUp(refusal.id)}>{m.db_cell_giveup()}</button>
 		</p>
 	{/each}
@@ -1230,6 +1340,33 @@
 			onretry={retryCell}
 			ongiveup={giveUpCell}
 		/>
+	{:else if view.kind === 'gallery'}
+		<DatabaseGallery
+			bind:this={galleryView}
+			{database}
+			{view}
+			rows={list}
+			{groups}
+			total={all.length}
+			{words}
+			{readonly}
+			{unstored}
+			{folded}
+			onfold={fold}
+			onset={set}
+			onplace={(row, after) => store.place(row, after)}
+			sorted={shown.sorts.length > 0}
+			onadd={(group) => addRow(group, false)}
+			{onopen}
+			{rowEntries}
+			onretry={retryCell}
+			ongiveup={giveUpCell}
+			onhold={hold}
+			preview={(row) => previews.get(row)}
+			onwant={(wanted) => previews.want(wanted)}
+			{ticked}
+			ontick={tickRow}
+		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList
 			bind:this={listView}
@@ -1298,6 +1435,21 @@
 	{/if}
 </div>
 
+{#if templatesAt !== null}
+	<RowTemplatesMenu
+		anchor={templatesAt}
+		templates={templatesQuery.data}
+		failed={templatesQuery.isError}
+		defaultId={defaultTemplate}
+		locked={edit === null}
+		onpick={(template) => newFromBar(template.id)}
+		onempty={() => newFromBar(null)}
+		onnew={() => void newTemplate()}
+		onmore={templateMenu}
+		onclose={() => (templatesAt = null)}
+	/>
+{/if}
+
 {#if settingsAt !== null}
 	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly ? undefined : () => void importCsv()} />
 {/if}
@@ -1362,7 +1514,8 @@
 	}
 
 	.db-tool:focus-visible,
-	.db-new:focus-visible {
+	.db-new:focus-visible,
+	.db-new-more:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 1px;
 	}
@@ -1415,6 +1568,7 @@
 	}
 
 	.db-new {
+		height: 28px;
 		margin-left: 4px;
 		padding: 4px 10px;
 		border: 0;
@@ -1426,8 +1580,27 @@
 		cursor: pointer;
 	}
 
-	.db-new:hover {
+	.db-new:hover,
+	.db-new-more:hover {
 		filter: brightness(1.08);
+	}
+
+	/* offidia's pair (db-linked-templates-csv.css `.db-new-more`): *New* and its ▾ as one button cut in two. */
+	.db-new:has(+ .db-new-more) {
+		border-radius: 5px 0 0 5px;
+	}
+
+	.db-new-more {
+		display: grid;
+		place-items: center;
+		height: 28px;
+		margin-left: 1px;
+		padding: 0 6px;
+		border: 0;
+		border-radius: 0 5px 5px 0;
+		background: var(--accent);
+		color: #fff;
+		cursor: pointer;
 	}
 
 	.chips {

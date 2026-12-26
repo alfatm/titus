@@ -945,6 +945,28 @@ export interface RowFromTemplateCreateInput {
   values?: RowValueInput[] | null
 }
 
+/** What a gallery's card shows of a row (D-062), each part named as the row's document names it. */
+export interface RowPreview {
+  /** The row's page id. */
+  id: string
+  /** Its page's cover: `asset:` and an upload's 64 lower-case hex digits, an `http(s)` address, or `preset:` and a preset's name; absent when it holds none of these. */
+  cover?: string | null
+  /** Where a picture cover stands, 0 at its top to 100 at its bottom, as stored; absent beside a preset, and when none is stored: the middle. */
+  cover_pos?: number | null
+  /** The source of its first picture block in the page's order, among those whose source is an upload's `asset:` or an `http(s)` address; absent when there is none. */
+  image?: string | null
+  /** Its first four blocks that show text, as search reads them, joined by line breaks and cut at 300 characters; empty when none shows any. */
+  text: string
+}
+
+/** Whose previews to read. */
+export interface RowPreviewsInput {
+  /** The database. */
+  database_id: string
+  /** Its rows, 1 to 100. */
+  ids: string[]
+}
+
 /** How to make a row template. */
 export interface RowTemplateCreateInput {
   /** The template's id, drawn by the caller. */
@@ -1101,7 +1123,7 @@ export interface TrashedPage {
 }
 
 /** How a view shows the rows. */
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar'
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery'
 
 /** Every code this API can return, declared or emitted by the runtime. */
 export type RpcErrorCode = ErrorCode
@@ -1836,6 +1858,9 @@ export function createDatabasesServiceOperations(client: RpcClient) {
     /** 1 to 200 new rows of the database `databaseId`, standing after its row `afterId`, or first when it is absent, in the order given, each with its title, icon and values written as its first edit by the caller; all in one transaction, or none. Ids are drawn by the caller: a row of the caller's already standing under its id in this database is answered as it is, so a request sent again makes nothing; an id another member's page holds, one of the caller's pages anywhere else, or an id named twice, is `page_exists`, one of the caller's rows in the trash `page_trashed`. Each title and icon is checked as `PagesService.createFilled` checks them, each value as `setValues` checks it. Rows that would bring the database past 10 000 outside the trash are refused whole as `database_full`. A database in the trash is `page_trashed`, a page that is no database `not_found`. Answers the rows asked, in order. */
     createRows: (input: DatabaseRowsCreateInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow[]> =>
       client.call<DatabaseRow[]>('/v1/api/databases/rows/create', input, options),
+    /** What the cards of a gallery show of the rows `ids` of the database `databaseId` (D-062), 1 to 100 of them: each row's cover, first picture and first texts, read from its document. The rows of a database in the trash are answered too. An id that is no row of the database outside the trash is left out, and so is a row whose document cannot be read now, said on the server's log: a card then shows what it shows for a row with nothing to preview. A page that is no database is `not_found`; no id, or more than 100, `limit_out_of_range`. Answers in the order asked. */
+    rowPreviews: (input: RowPreviewsInput, options?: RpcCallOptions): globalThis.Promise<RowPreview[]> =>
+      client.call<RowPreview[]>('/v1/api/databases/rows/previews', input, options),
     /** The row templates of the database `databaseId` that stand (D-060), in the order they were made. A row template is a page template that names a database: it stands outside the tree and outside the database, so it has no number and shows in no view, no search and no list of pages; its values live in its own document under the database's property ids, as a row's. While the database is in the trash, none. A page that is no database is `not_found`. Whoever has the database open is not told when a template is made, renamed or trashed: read this again when the list is shown. */
     rowTemplates: (input: RowTemplatesInput, options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/databases/row-templates', input, options),
@@ -2145,6 +2170,7 @@ export function createApi(client: RpcClient) {
       createRowFromTemplate: (input: RowFromTemplateCreateInput) => queryKey('databasesservice', 'createRowFromTemplate', input),
       createRowTemplate: (input: RowTemplateCreateInput) => queryKey('databasesservice', 'createRowTemplate', input),
       createRows: (input: DatabaseRowsCreateInput) => queryKey('databasesservice', 'createRows', input),
+      rowPreviews: (input: RowPreviewsInput) => queryKey('databasesservice', 'rowPreviews', input),
       rowTemplates: (input: RowTemplatesInput) => queryKey('databasesservice', 'rowTemplates', input),
       rows: (input: DatabaseRowsInput) => queryKey('databasesservice', 'rows', input),
       setValues: (input: RowValuesSetInput) => queryKey('databasesservice', 'setValues', input),
@@ -2303,6 +2329,14 @@ export function createApi(client: RpcClient) {
         mutationOptions: (): MutationOptionsResult<DatabaseRowsCreateInput, DatabaseRow[]> => ({
           mutationKey: ['databasesservice', 'createRows'],
           mutationFn: (input: DatabaseRowsCreateInput) => ops.databasesservice.createRows(input),
+        }),
+      },
+      rowPreviews: {
+        call: ops.databasesservice.rowPreviews,
+        queryKey: keys.databasesservice.rowPreviews,
+        queryOptions: (input: RowPreviewsInput): QueryOptionsResult<RowPreview[]> => ({
+          queryKey: keys.databasesservice.rowPreviews(input),
+          queryFn: ({ signal }) => ops.databasesservice.rowPreviews(input, { signal }),
         }),
       },
       rowTemplates: {
@@ -2701,6 +2735,7 @@ export const operationKeys = {
     createRowFromTemplate: ['databasesservice', 'createRowFromTemplate'] as const,
     createRowTemplate: ['databasesservice', 'createRowTemplate'] as const,
     createRows: ['databasesservice', 'createRows'] as const,
+    rowPreviews: ['databasesservice', 'rowPreviews'] as const,
     rowTemplates: ['databasesservice', 'rowTemplates'] as const,
     rows: ['databasesservice', 'rows'] as const,
     setValues: ['databasesservice', 'setValues'] as const,
