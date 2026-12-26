@@ -1,6 +1,6 @@
 /**
- * The demo's seed writes sub-items, dependencies, automations and the layout of rows' pages as this client reads them
- * (D-064, D-065, D-069, D-070): the seed's own test holds `seed-plan-case.json` to what the seed writes, and the readers
+ * The demo's seed writes sub-items, dependencies, automations, the layout of rows' pages and how a view groups as this
+ * client reads them (D-064, D-065, D-069, D-070, D-072): the seed's own test holds `seed-plan-case.json` to what the seed writes, and the readers
  * here read that very document. Each test names the mutation it catches.
  */
 
@@ -65,6 +65,22 @@ describe('the seed as this client reads it', () => {
 			{ prop: 'ok', to: { clear: true } },
 			{ prop: 'note', to: { value: { text: '새' } } }
 		]);
+	});
+
+	// Mutation: a level's setting under offidia's name, a step written as text, a hidden group's key in offidia's words,
+	// or the second level's settings mixed with the first's: each reads as the default.
+	it('groups each view by the settings of both levels', () => {
+		const views = new Map(seeded().database.views.map((v) => [v.id, v]));
+		expect(views.get('v1')).toMatchObject({
+			group: 'when',
+			grouping: { by: 'relative' },
+			subgroup: 'st',
+			subgrouping: { by: 'group', sort: 'desc', hidden: ['g:done'] }
+		});
+		expect(views.get('v2')).toMatchObject({ group: 'num', grouping: { step: 10, sort: 'asc', hidden: ['', '20'] } });
+		expect(views.get('v3')?.group).toBe('when');
+		expect(views.get('v3')?.grouping).toBeUndefined();
+		expect(views.get('v6')).toMatchObject({ group: 'note', grouping: { by: 'alpha' } });
 	});
 
 	// Mutation: a place, an order key or a hide written under another key or shape, so the page shows the database's
