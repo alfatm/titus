@@ -170,6 +170,11 @@
 		return formula?.settle() !== false;
 	}
 
+	/** *Back* from a formula's editor, which keeps a draft that cannot be stored, as closing the menu does. */
+	function leaveFormula(): void {
+		if (settle()) panel = null;
+	}
+
 	/** Whether a formula's draft stands that is not stored. */
 	export function holding(): boolean {
 		return formula?.holding() === true;
@@ -299,7 +304,7 @@
 					</div>
 				{:else if panel === 'formula'}
 					<div class="top">
-						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={() => (panel = null)}>
+						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={leaveFormula}>
 							<ArrowLeft size={15} aria-hidden="true" />
 						</button>
 						<span class="hd">{fieldName(field)}</span>

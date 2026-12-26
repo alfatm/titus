@@ -183,7 +183,7 @@ describe('a formula in a view', () => {
 
 	it('says a fault while the last good formula stands, and marks a faulty column', async () => {
 		// Mutation: a draft that does not check stored (the column emptied), the fault not said, its press not selecting
-		// where it stands, the menu closed on a refused draft, or a faulty column shown with no mark.
+		// where it stands, the menu closed or left by *Back* on a refused draft, or a faulty column shown with no mark.
 		const t = tasks((cost) => `prop("#${cost}") * 2`);
 		const { calls } = fakeCalls(t.rows);
 		const v = mountView(t.doc, calls);
@@ -195,8 +195,10 @@ describe('a formula in a view', () => {
 		await userEvent.click(document.querySelector('[data-formula-line]') as HTMLElement);
 		expect(input()?.selectionStart).toBe(6);
 		await userEvent.keyboard('{Control>}{Enter}{/Control}');
-		await userEvent.click(document.body);
+		await userEvent.click(document.body, { position: { x: 2, y: 2 } }); // beside the menu
 		expect(document.querySelector('[data-property-menu]')).not.toBeNull();
+		await userEvent.click(document.querySelector('[data-property-menu] [aria-label="Back"]') as HTMLElement);
+		expect(input()?.value).toBe('Cost +');
 		expect(readDatabase(t.doc).properties[1].expr).toBe(`prop("#${t.cost}") * 2`);
 		expect([r1, r2, r3].map((r) => text(cellOf(v.container, r, t.twice)))).toEqual(['8', '42', '12']);
 		expect(toastStub).not.toHaveBeenCalled();

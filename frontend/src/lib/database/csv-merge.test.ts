@@ -264,6 +264,16 @@ describe('planCsv, matched by a key', () => {
 		expect(into.left).toEqual([{ why: 'locked', column: 'Kind', count: 1 }]);
 	});
 
+	it('offers no formula as a key, whose result no line can be read as', () => {
+		// Mutation: a worked-out text taken for a key, each line unreadable by it and added as a new row.
+		const of = database([prop('fx', 'text', { name: 'Sum', computed: true }), prop('n', 'text', { name: 'Notes' })]);
+		const rows = [row('r1', { fx: { text: 'x' } }, { title: 'A' })];
+		const into = plan([['Sum', 'Name', 'Notes'], ['x', 'A', 'b']], of, rows, merge('fx'));
+		expect(into.keys).toEqual([TITLE, 'n']);
+		expect(updates(into)).toEqual([['r1', [['n', { text: 'b' }]]]]);
+		expect(into.rows).toEqual([]);
+	});
+
 	it('leaves files alone where the cell says them as they stand, a link renamed here among them, and unreadable where it names an upload', () => {
 		// Mutation: a link's own name lost to the one its address gives, an upload dropped for the link beside it.
 		const of = database([prop('f', 'files', { name: 'Files' })]);
