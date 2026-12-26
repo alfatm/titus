@@ -99,4 +99,27 @@ describe('a paste read whole', () => {
 		expect(out.sets).toEqual([{ row: 'r2', field: kind, value: { options: [bug] } }]);
 		expect(s.field(s.ids.kind).options).toHaveLength(1);
 	});
+
+	// Mutation: a related row named by a title no row bears made, dropped in silence, or the cell's other titles written
+	// without it; the missing titles not named in what the paste says.
+	it('pastes related rows by title, and names the titles no row bears', () => {
+		const s = setup();
+		const target = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+		const alpha = '00000000-0000-4000-8000-000000000001';
+		const rel = s.edit.addRelation({ target, name: 'Parent' }) as string;
+		const field = s.field(rel);
+		const w = { ...words, rowNamed: (t: string, title: string) => (t === target && title.toLowerCase() === 'alpha' ? alpha : undefined) };
+		const read = readPaste(
+			[
+				{ row: 'r1', field, text: 'alpha', now: undefined },
+				{ row: 'r2', field, text: 'Alpha, Delta', now: undefined }
+			],
+			w,
+			false
+		);
+		const out = writePaste(read, s.edit);
+		expect(out.sets).toEqual([{ row: 'r1', field, value: { rows: [alpha] } }]);
+		expect(out.refused).toEqual([{ field, why: 'missing', text: 'Delta' }]);
+		expect(pasteSaid(out.pasted, out.refused, { cells: 0, columns: 0 })).toBe('Cells pasted: 1, not pasted: 1. Parent: no row titled Delta');
+	});
 });

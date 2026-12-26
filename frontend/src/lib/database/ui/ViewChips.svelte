@@ -15,6 +15,7 @@
 	import type { OwnView } from '../own-view.svelte';
 	import { fieldMap, isFilter } from '../types';
 	import type { Database, Filter, ReadWords, Sort, View } from '../types';
+	import type { RelatedPick } from './cell-ask';
 	import { conditionText, countConditions, filterIsAdvanced } from './filter-edit';
 	import FilterPopover from './FilterPopover.svelte';
 	import { fieldName } from './labels';
@@ -26,6 +27,7 @@
 		database,
 		words,
 		members,
+		related = null,
 		edit,
 		opened = $bindable(null),
 		anchor
@@ -35,6 +37,8 @@
 		database: Database;
 		words: ReadWords;
 		members: readonly { id: string; name: string }[];
+		/** A relation's rows to pick from in a filter, read by the owner; absent: none. */
+		related?: RelatedPick | null;
 		/** Null: a locked database, whose filters are still one's own but cannot be saved for everyone. */
 		edit: DatabaseEdit | null;
 		/** The popover standing open; the owner may set it. */
@@ -148,7 +152,7 @@
 				{#if opened === 'sort'}
 					<SortPopover sorts={shown.sorts} {database} onchange={setSorts} />
 				{:else}
-					<FilterPopover {filter} {database} {words} {members} onchange={setFilter} />
+					<FilterPopover {filter} {database} {words} {members} {related} onchange={setFilter} />
 				{/if}
 			</div>
 		</PopoverContent>

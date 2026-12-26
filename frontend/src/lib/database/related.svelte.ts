@@ -15,9 +15,12 @@ import type { CellChange } from './changes';
 import { DatabaseEdit } from './edit';
 import { observeDatabase, readDatabase } from './read';
 import { mirrorWrites } from './related';
+import type { RelatedPick, RelatedTarget, Relations } from './ui/cell-ask';
+import { unseenRows } from './values';
 import type { CellSet, DatabaseRows } from './rows.svelte';
 import type { Fault } from './rows-api';
-import type { Database, Field, Row, Value, Words } from './types';
+import type { Database, Field, RelatedShow, RelatedState, ReadWords, Row, Value } from './types';
+import type { MirrorFault } from './related';
 import type { UndoRows } from './undo';
 
 /** What a related database's page offers: `LivePage` has it. */
@@ -50,8 +53,10 @@ export interface RelatedDeps {
 	own?: { page: RelatedPage; rows?: RelatedRows };
 }
 
-/** Where a related database stands: being read, read, refused (cannot be read now), deleted, in the trash. */
-export type RelatedState = 'reading' | 'ready' | 'refused' | 'gone' | 'trashed';
+export type { RelatedState };
+
+/** How long making the other side of a relation waits for the related database's document. */
+const READ_WAIT_MS = 15_000;
 
 /** How often a database no property names any more looks whether what was typed into it is stored, to be left. */
 const LEAVE_LOOK_MS = 2000;
@@ -171,6 +176,50 @@ export class RelatedDatabases {
 		return joined.edit();
 	}
 
+	/** The properties of `target` as its document holds them; undefined while it is not here. */
+	database(target: string): Database | undefined {
+		const joined = this.#joined.get(target);
+		return joined === undefined || !joined.page.ready ? undefined : joined.database;
+	}
+
+	/** The edits of `target`'s properties once its document is here: null when it is locked, refused, deleted, or not
+	 * here within `ms` (a relation just made is joined once the page follows it). */
+	whenRead(target: string, ms = READ_WAIT_MS): Promise<{ edit: DatabaseEdit } | { why: 'locked' | 'refused' }> {
+		type Answer = { edit: DatabaseEdit } | { why: 'locked' | 'refused' };
+		const now = (): Answer | null => {
+			if (this.#destroyed) return { why: 'refused' };
+			const joined = this.#joined.get(target);
+			if (joined === undefined) return null;
+			const kind = joined.page.status.kind;
+			if (kind === 'gone' || kind === 'refused') return { why: 'refused' };
+			if (!joined.page.ready) return null;
+			if (joined.page.look.locked === true) return { why: 'locked' };
+			return { edit: joined.edit() };
+		};
+		const first = now();
+		if (first !== null) return Promise.resolve(first);
+		return new Promise((resolve) => {
+			let done = false;
+			let stop: (() => void) | null = null;
+			const finish = (answer: Answer): void => {
+				if (done) return;
+				done = true;
+				clearTimeout(timer);
+				// the watch is ended once it has run out, never from inside its own run
+				queueMicrotask(() => stop?.());
+				resolve(answer);
+			};
+			const timer = setTimeout(() => finish({ why: 'refused' }), ms);
+			stop = $effect.root(() => {
+				$effect(() => {
+					const answer = now();
+					if (answer !== null) finish(answer);
+				});
+			});
+			if (done) stop();
+		});
+	}
+
 	/** The rows' store of `target`; null while it is not joined. */
 	store(target: string): DatabaseRows | null {
 		return this.#joined.get(target)?.rows.store ?? null;
@@ -179,6 +228,13 @@ export class RelatedDatabases {
 	/** Every store joined, the page's own among them when a relation to itself joined it. */
 	stores(): DatabaseRows[] {
 		return [...this.#joined.values()].map((joined) => joined.rows.store);
+	}
+
+	/** Make a row titled `title` last in `target`, shown at once: its id; null while its rows are not read. */
+	create(target: string, title: string): string | null {
+		const store = this.#joined.get(target)?.rows.store;
+		if (this.#destroyed || store === undefined || !store.loaded) return null;
+		return store.create(store.rows.at(-1)?.id ?? null, [{ title, icon: null, values: new Map() }])[0] ?? null;
 	}
 
 	/** Where `target` stands. */
@@ -410,14 +466,44 @@ function rowsIn(value: Value | undefined): readonly string[] {
 	return value !== undefined && 'rows' in value ? value.rows : [];
 }
 
-/** `Words` whose related rows are those `related` knows. */
-export function withRows<W extends Words>(words: W, related: RelatedDatabases): W {
-	return { ...words, row: (target: string, id: string) => related.row(target, id) };
+/** Each title of `rows`, trimmed and in lower case, and the row bearing it; null for a title two rows bear. Made once
+ * for each list of rows a store answers. */
+const titleIndexes = new WeakMap<readonly Row[], ReadonlyMap<string, string | null>>();
+
+function titlesOf(rows: readonly Row[], locale: string): ReadonlyMap<string, string | null> {
+	let index = titleIndexes.get(rows);
+	if (index === undefined) {
+		const made = new Map<string, string | null>();
+		for (const row of rows) {
+			const key = row.title.trim().toLocaleLowerCase(locale);
+			if (key === '') continue;
+			made.set(key, made.has(key) ? null : row.id);
+		}
+		index = made;
+		titleIndexes.set(rows, index);
+	}
+	return index;
+}
+
+/** `Words` whose related rows are those `related` knows: each row as it shows, the row a title stands for, and what a
+ * relation's cell can show; an other side `faults` names `gone` (from `withRelated`) reads as unlinked. */
+export function withRows<W extends ReadWords>(words: W, related: RelatedDatabases, faults?: ReadonlyMap<string, MirrorFault>): W {
+	return {
+		...words,
+		row: (target: string, id: string) => related.row(target, id),
+		rowNamed: (target: string, title: string) => {
+			const source = related.source(target);
+			const key = title.trim().toLocaleLowerCase(words.locale);
+			if (source === undefined || key === '') return undefined;
+			return titlesOf(source.rows, words.locale).get(key) ?? undefined;
+		},
+		related: (field: Field): RelatedShow => (field.mirror !== undefined && faults?.get(field.id) === 'gone' ? 'unlinked' : related.state(field.target ?? ''))
+	};
 }
 
 /** A cell of the other side whose change is not stored in a holder: the first fault among its holders, null while every
  * one is on its way, and the holder it is at, of the database `target`. */
-export interface MirrorFault {
+export interface HolderFault {
 	fault: Fault | null;
 	target: string;
 	holder: string;
@@ -425,14 +511,14 @@ export interface MirrorFault {
 
 /** For each row, each other side among `mirrors` whose change is not stored in a holder, and where it stands: what a
  * view's cell and a row's page say behind such a cell, from one place. */
-export function mirrorFaults(related: RelatedDatabases, mirrors: readonly Field[]): ReadonlyMap<string, ReadonlyMap<string, MirrorFault>> {
-	const out = new Map<string, Map<string, MirrorFault>>();
+export function mirrorFaults(related: RelatedDatabases, mirrors: readonly Field[]): ReadonlyMap<string, ReadonlyMap<string, HolderFault>> {
+	const out = new Map<string, Map<string, HolderFault>>();
 	for (const field of mirrors) {
 		const target = field.target ?? '';
 		const cells = related.store(target)?.unstored;
 		for (const [row, behind] of mirrorUnstored(related, field)) {
 			const at = behind.holders.find((one) => cells?.get(one)?.get(field.mirror ?? '')?.fault === behind.fault) ?? behind.holders[0];
-			const said = out.get(row) ?? new Map<string, MirrorFault>();
+			const said = out.get(row) ?? new Map<string, HolderFault>();
 			said.set(field.id, { fault: behind.fault, target, holder: at });
 			out.set(row, said);
 		}
@@ -471,4 +557,59 @@ export function giveUpMirrors(related: RelatedDatabases, mirrors: readonly Field
 /** The other sides of relations among `fields`. */
 export function mirrorsOf(fields: readonly Field[]): Field[] {
 	return fields.filter((p) => p.type === 'relation' && p.mirror !== undefined);
+}
+
+/** What a relation's picker, its menu and *Relation* among the types are given (`Relations`) over `related`:
+ * `held(row, prop)` is what a row of the database it is of holds as stored, so the rows it keeps unseen are counted;
+ * `databases` those a relation may name, read by the owner. */
+export function relationsOf(
+	related: RelatedDatabases,
+	held: (row: string, prop: string) => Value | undefined,
+	databases: () => readonly RelatedTarget[] | undefined
+): Relations {
+	const self = related.id;
+	const otherSide = (target: string, relation: string): Field | null | undefined => {
+		const database = related.database(target);
+		if (database === undefined) return undefined;
+		return database.properties.find((p) => p.type === 'relation' && p.mirror === relation && p.target === self) ?? null;
+	};
+	return {
+		...relatedPick(related, held),
+		self,
+		databases,
+		otherSide,
+		sideOf: (field) => {
+			if (field.type !== 'relation' || field.mirror === undefined) return undefined;
+			return related.database(field.target ?? '')?.properties.find((p) => p.id === field.mirror && p.type === 'relation' && p.mirror === undefined && p.target === self);
+		},
+		showOther: async (target, relation, name) => {
+			const read = await related.whenRead(target);
+			if ('why' in read) return read.why;
+			if (otherSide(target, relation) != null) return 'made';
+			return read.edit.addRelation({ target: self, name, mirror: relation }) === null ? 'refused' : 'made';
+		},
+		hideOther: (target, other) => {
+			const edit = related.edit(target);
+			if (edit === null || !edit.deleteProperty(other)) return null;
+			return () => void edit.restoreProperty(other);
+		}
+	};
+}
+
+/** What a relation's picker is given (`RelatedPick`) over `related`: `held(row, prop)` is what a row of the database it
+ * is of holds as stored, so the rows it keeps unseen are counted. */
+function relatedPick(related: RelatedDatabases, held: (row: string, prop: string) => Value | undefined): RelatedPick {
+	return {
+		rows: (target) => {
+			const store = related.store(target);
+			return store !== null && store.loaded ? store.rows : undefined;
+		},
+		state: (target) => related.state(target),
+		create: (target, title) => related.create(target, title),
+		unseen: (field, rows) => {
+			let most = 0;
+			for (const row of rows) most = Math.max(most, unseenRows(field, held(row, field.id), (target, id) => related.row(target, id)).length);
+			return most;
+		}
+	};
 }

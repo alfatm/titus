@@ -24,7 +24,7 @@
 	import { COMPUTED_TYPES, VALUES_MAX, fieldOf } from '../types';
 	import type { Database, Field, ReadWords, Row, Value } from '../types';
 	import { rowValue, shown } from '../values';
-	import type { CellAsk, CloseTo } from './cell-ask';
+	import type { CellAsk, CloseTo, Relations } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { fieldName } from './labels';
 	import NewProperty from './NewProperty.svelte';
@@ -47,13 +47,15 @@
 		onset(field: Field, value: Value | null): boolean;
 		/** A property or an option was deleted, under this name: the owner may offer its undo. */
 		ondeleted?(name: string): void;
+		/** The related databases, read by the owner: a relation's rows to pick from, and its making; absent: none. */
+		relations?: Relations | null;
 		/** The changes of this row not stored, by property: the fault in words, null while on its way. */
 		faults?: ReadonlyMap<string, { fault: string | null }>;
 		onretry?(prop: string): void;
 		ongiveup?(prop: string): void;
 	}
 
-	let { database, row, words, members, edit, readonly = false, onset, ondeleted, faults, onretry, ongiveup }: Props = $props();
+	let { database, row, words, members, edit, readonly = false, onset, ondeleted, relations = null, faults, onretry, ongiveup }: Props = $props();
 
 	const uid = $props.id();
 
@@ -125,6 +127,12 @@
 			},
 			get edit() {
 				return edit;
+			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(current(), [row.id]) ?? 0;
 			},
 			set: (value: Value | null) => {
 				const f = current();
@@ -416,6 +424,7 @@
 
 {#if propMenu !== null && shaping}
 	<PropertyMenu
+		{relations}
 		{database}
 		view={null}
 		field={propMenu.field}
@@ -434,7 +443,7 @@
 	/>
 {/if}
 {#if newProp !== null && edit !== null && shaping}
-	<NewProperty {edit} anchor={newProp} onmade={(id) => (made = id)} onclose={() => (newProp = null)} />
+	<NewProperty {edit} {relations} anchor={newProp} onmade={(id) => (made = id)} onclose={() => (newProp = null)} />
 {/if}
 
 <style>

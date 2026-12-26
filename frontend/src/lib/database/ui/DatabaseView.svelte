@@ -27,7 +27,7 @@
 	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
 	import type { Fault, RowsCalls } from '../rows-api';
-	import type { MirrorFault, RelatedDatabases } from '../related.svelte';
+	import type { HolderFault, RelatedDatabases } from '../related.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import * as msg from '#lib/paraglide/messages.js';
 
@@ -57,7 +57,7 @@
 
 	/** What a cell of the other side says of the holder's change behind it, the holder named by its title; null while
 	 * the change is on its way. A view's cell and a row's page say it alike. */
-	export function mirrorFaultText(one: MirrorFault, related: RelatedDatabases, untitled: string): string | null {
+	export function mirrorFaultText(one: HolderFault, related: RelatedDatabases, untitled: string): string | null {
 		if (one.fault === null) return null;
 		const title = related.row(one.target, one.holder)?.title ?? '';
 		return msg.db_mirror_fault({ title: title === '' ? untitled : title, fault: faultText(one.fault) });
@@ -227,7 +227,7 @@
 	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
 	import { withRelated } from '../related';
-	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, retryMirrors, setCells, withRows } from '../related.svelte';
+	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
@@ -236,7 +236,7 @@
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
 	import { filterBy } from './filter-edit';
-	import { fieldName, kindLabel, wordsOf } from './labels';
+	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
 	import RowsBar from './RowsBar.svelte';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
@@ -291,7 +291,6 @@
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
-	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
@@ -336,6 +335,7 @@
 	});
 	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
 	const seen = $derived(withRelated(store.rows, id, database, (target) => related.source(target), (target, row) => related.row(target, row)));
+	const words = $derived(withRows(wordsOf(members, today, getLocale()), related, seen.faults));
 	const all = $derived(seen.rows);
 	const searched = $derived(searchRows(all, query, database, words));
 	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
@@ -431,6 +431,15 @@
 		const title = related.row(target, row)?.title ?? '';
 		return title === '' ? words.untitled : title;
 	}
+
+	/** The databases a relation may name, from the tree. */
+	// only where a relation can be made: a view in the trash asks nothing of the tree, whose answers tell the page it is back
+	const treeQuery = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: !readonly }));
+	const targets = $derived(treeQuery.data === undefined ? undefined : relatedTargets(treeQuery.data, id, words.untitled));
+	/** What a relation's picker and its making are given: the related rows, what each row keeps unseen as it stands
+	 * here, and the databases. */
+	// svelte-ignore state_referenced_locally
+	const relations = readonly ? null : relationsOf(related, (row, prop) => store.stored(row, prop), () => targets);
 
 	/** The other sides of relations among the properties. */
 	const mirrors = $derived(mirrorsOf(database.properties));
@@ -551,6 +560,19 @@
 		const last = press;
 		press = null;
 		openRow(row, last !== null && last.newTab && Date.now() - last.at < 1000 ? 'tab' : 'panel');
+	}
+
+	/** A plain press on a related row's link opens it as a row of its own database opens, beside the page; with Ctrl,
+	 * Shift or a middle press the link is the browser's (a new tab or window). */
+	function onRelatedPress(event: MouseEvent): void {
+		if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-related-row]') : null;
+		const row = link?.dataset.relatedRow;
+		const target = link?.dataset.relatedDb;
+		if (row === undefined || target === undefined) return;
+		event.preventDefault();
+		if (readonly) void goto(`/p/${encodeURIComponent(row)}`);
+		else void openInPanel(target, row);
 	}
 
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */
@@ -837,6 +859,12 @@
 			get edit() {
 				return edit;
 			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(fieldOf(database, first.id) ?? field, tickedShown) ?? 0;
+			},
 			set: (value) => {
 				const now = fieldOf(database, first.id) ?? field;
 				set(tickedShown.map((row) => ({ row, field: now, value })));
@@ -974,6 +1002,7 @@
 	data-database={id}
 	onkeydown={onKeydown}
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
+	onclick={onRelatedPress}
 	onauxclick={onAuxclick}
 >
 	<div class="db-bar">
@@ -1027,7 +1056,7 @@
 	</div>
 
 	<div class="chips" hidden={!chipsShown && chips === null}>
-		<ViewChips {view} {own} {database} {words} {members} {edit} bind:opened={chips} anchor={chipsAnchor} />
+		<ViewChips {view} {own} {database} {words} {members} related={relations} {edit} bind:opened={chips} anchor={chipsAnchor} />
 	</div>
 
 	{#each rows.refusals as refusal (refusal.id)}
@@ -1149,6 +1178,7 @@
 			total={all.length}
 			{words}
 			{members}
+			{relations}
 			{edit}
 			{readonly}
 			{unstored}

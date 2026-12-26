@@ -257,6 +257,17 @@ export class DatabaseEdit {
 		return this.write(() => put(prop, 'deleted', true));
 	}
 
+	/** Bring back property `id`, deleted: what its deletion's *Undo* does where no undo of this document's runs (the
+	 * other side of a relation, deleted from the database it points from). False when it is none or stands. */
+	restoreProperty(id: string): boolean {
+		const prop = this.props.get(id);
+		if (!(prop instanceof Y.Map) || prop.get('deleted') !== true) return false;
+		return this.write(() => {
+			prop.delete('deleted');
+			return true;
+		});
+	}
+
 	/** A copy of property `id` named `name` right after it: its type, format and live options (their ids kept, as
 	 * they are the property's own), a relation's target and the relation its other side reads, no values. Its id; null
 	 * when there is none or past `PROPERTIES_MAX`. */

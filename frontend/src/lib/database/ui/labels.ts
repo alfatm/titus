@@ -26,10 +26,13 @@ import {
 	Users
 } from '@lucide/svelte';
 
+import type { Page } from '#lib/api/generated';
 import * as m from '#lib/paraglide/messages.js';
+import { pathOf } from '#lib/search/search';
 import type { StatusNames } from '../edit';
 import { opKind } from '../filter';
 import type { Calc, Field, PropertyType, ReadWords, StatusGroup, ViewKind } from '../types';
+import type { RelatedTarget } from './cell-ask';
 
 const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	title: m.db_type_title,
@@ -215,10 +218,26 @@ export function wordsOf(members: readonly { id: string; name: string }[], now: D
 			return name === undefined || name.trim() === '' ? m.db_member_unknown() : name;
 		},
 		memberNamed: (name) => byName.get(name.trim().toLocaleLowerCase(locale)) ?? undefined,
-		// no related database is read yet: every related row is unknown, so none is shown and none is dropped (D-055)
+		// no related database is read here: every related row is unknown, so none is shown and none is dropped (D-055);
+		// the owner who reads them says them (`withRows`)
 		row: () => undefined,
+		rowNamed: () => undefined,
 		now,
 		locale,
 		untitled: m.editor_ph_title()
 	};
+}
+
+/** The databases of `tree` a relation may name (D-055): the database `self` first (one the tree leaves out, under the
+ * words *This database*), then the others in the tree's order, each with the titles above it. */
+export function relatedTargets(tree: readonly Page[], self: string, untitled: string): RelatedTarget[] {
+	const out: RelatedTarget[] = [];
+	for (const page of tree) {
+		if (!page.database) continue;
+		const one = { id: page.id, title: page.title === '' ? untitled : page.title, icon: page.icon ?? null, path: pathOf(tree, page.id, untitled) };
+		if (page.id === self) out.unshift(one);
+		else out.push(one);
+	}
+	if (!out.some((one) => one.id === self)) out.unshift({ id: self, title: m.db_relation_this(), icon: null, path: '' });
+	return out;
 }

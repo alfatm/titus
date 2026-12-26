@@ -7,8 +7,8 @@ import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { TITLE_MAX_CHARS } from '#lib/import/fit';
 import type { DatabaseEdit } from '../edit';
 import { parseValue } from '../values';
-import { PEOPLE_MAX, STATUS_GROUPS, VALUE_OPTIONS_MAX } from '../types';
-import type { Field, Option, Property, ReadWords, Value } from '../types';
+import { PEOPLE_MAX, ROWS_MAX, STATUS_GROUPS, VALUE_OPTIONS_MAX } from '../types';
+import type { Field, Option, Property, ReadWords, RelatedState, Row, Value } from '../types';
 
 /** What an editor of one cell is given. The owner stores; an editor never does. */
 export interface CellAsk {
@@ -19,6 +19,46 @@ export interface CellAsk {
 	edit: DatabaseEdit | null; // null: options cannot be made or changed here (a locked database)
 	set(value: Value | null): void; // one change, null clears; never called for no change; stored through `toStore`
 	close(to: 'stay' | 'next' | 'back' | 'down'): void; // Tab, Shift+Tab, Enter; Escape is 'stay' with nothing written
+	related?: RelatedPick | null; // a relation's rows to pick from; absent or null: none is read here
+	unseen?: number; // the rows the value holds that do not show (in the trash, moved out): kept, and counted
+}
+
+/** What the picker of a relation is given by the owner, who reads the related databases (D-055). */
+export interface RelatedPick {
+	/** The rows of `target` outside the trash, in their order; undefined while they are not read. */
+	rows(target: string): readonly Row[] | undefined;
+	state(target: string): RelatedState;
+	/** Make a row titled `title` in `target`, shown at once: its id; null when none can be made there. */
+	create(target: string, title: string): string | null;
+	/** The most rows any of `rows` keeps unseen in `field` (in the trash, moved out): what `CellAsk.unseen` says. */
+	unseen(field: Field, rows: readonly string[]): number;
+}
+
+/** A database a relation may name: its page, title, icon, and the titles of the pages above it. */
+export interface RelatedTarget {
+	id: string;
+	title: string;
+	icon: string | null;
+	path: string;
+}
+
+/** What making a relation and its menu are given by the owner beside picking (D-055). */
+export interface Relations extends RelatedPick {
+	/** This database's page id. */
+	readonly self: string;
+	/** The databases a relation may name; undefined while they are being read. */
+	databases(): readonly RelatedTarget[] | undefined;
+	/** The other side of relation `relation` on `target`, as it stands there: null when there is none, undefined while
+	 * `target` is not read. */
+	otherSide(target: string, relation: string): Field | null | undefined;
+	/** The relation the other side `field` reads, on its database; undefined while that is not read, or it is gone. */
+	sideOf(field: Field): Field | undefined;
+	/** Make on `target` the other side of `relation`, named `name`, once its document is here: made (or already
+	 * standing), or why not. */
+	showOther(target: string, relation: string, name: string): Promise<'made' | 'locked' | 'refused'>;
+	/** Delete the other side `other` of `target`: a function bringing it back; null when that document cannot be
+	 * written now. */
+	hideOther(target: string, other: string): (() => void) | null;
 }
 
 /** Where an editor's close sends the owner. */
@@ -170,4 +210,40 @@ export function todayPicked(value: DateValue, now: Date): Value {
 	const start = at(localDay(now), value === undefined ? '' : timeOf(value.date));
 	const end = value?.end;
 	return end !== undefined && end >= start ? { date: start, end } : { date: start };
+}
+
+/** The ids of rows a relation's `value` holds. */
+export function chosenRows(value: Value | undefined): string[] {
+	return value !== undefined && 'rows' in value ? value.rows : [];
+}
+
+/** How many rows a relation's value may name beside `unseen` rows it keeps and does not show; an other side holds
+ * nothing of its own and has no limit (each holder has its own, said when it is reached). */
+export function rowsRoom(field: Field, unseen: number): number {
+	return field.mirror !== undefined ? Infinity : Math.max(0, ROWS_MAX - unseen);
+}
+
+/** The value after related row `id` was picked or taken off: taken off when chosen, else put last. `'full'` when it
+ * would pass the room `rowsRoom` leaves, and nothing changes. */
+export function rowPicked(field: Field, value: Value | undefined, id: string, unseen: number): Value | null | 'full' {
+	const chosen = chosenRows(value);
+	if (chosen.includes(id)) {
+		const rest = chosen.filter((one) => one !== id);
+		return rest.length === 0 ? null : { rows: rest };
+	}
+	return chosen.length >= rowsRoom(field, unseen) ? 'full' : { rows: [...chosen, id] };
+}
+
+/** How many found rows a picker lists at once. */
+export const FOUND_SHOWN = 100;
+
+/** The rows of `rows` whose title holds `query`, case aside, in their order (an untitled one by the untitled word): the
+ * first `FOUND_SHOWN`, and how many more there are; and the title *Create* offers, when no row bears it whole. */
+export function relatedFound(rows: readonly Row[], query: string, words: Pick<ReadWords, 'locale' | 'untitled'>): { rows: Row[]; more: number; create: string | null } {
+	const q = query.trim();
+	const lower = q.toLocaleLowerCase(words.locale);
+	const titleOf = (row: Row): string => (row.title.trim() === '' ? words.untitled : row.title).toLocaleLowerCase(words.locale);
+	const found = lower === '' ? rows : rows.filter((row) => titleOf(row).includes(lower));
+	const create = q !== '' && !rows.some((row) => row.title.trim().toLocaleLowerCase(words.locale) === lower) ? q : null;
+	return { rows: found.slice(0, FOUND_SHOWN), more: Math.max(0, found.length - FOUND_SHOWN), create };
 }

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ALICE, BOB, prop, row, unknownRows, words } from './test-rows';
-import { parseValue, readValue, rowValue, sameValue, shown, toStore, unseenRows, valueFor } from './values';
+import { parseValue, readValue, rowValue, rowsNamed, sameValue, shown, toStore, unseenRows, valueFor } from './values';
 import type { Property, Words } from './types';
 import cases from './rows-value-cases.json';
 
@@ -255,9 +255,29 @@ describe('a relation', () => {
 		expect(toStore(related, { rows: trashed }, { rows: [r1, r2] }, inTrash)).toEqual({ rows: [r1, ...trashed] });
 	});
 
-	// Mutation: typed text read as a relation's rows before it names them.
-	it('reads no typed text yet', () => {
+	/** Words finding `Alpha` (`r1`), `Beta, Gamma` (`r2`, a title with a comma), `Gamma` (`r3`); `Twin` two rows bear. */
+	const titled = () => {
+		const titles = new Map<string, string | null>([
+			['alpha', r1],
+			['beta, gamma', r2],
+			['gamma', r3],
+			['twin', null]
+		]);
+		return { ...words(), rowNamed: (t: string, title: string) => (t === target ? (titles.get(title.trim().toLowerCase()) ?? undefined) : undefined) };
+	};
+
+	// Mutation: a title found only as typed (case), the whole cell not tried before its parts (a title holding a comma
+	// split), a row named twice kept twice, a title two rows bear taken for one of them, a title no row bears made or
+	// dropped in silence, the other side read by another target than its own.
+	it('reads typed or pasted titles, the whole cell first, then its parts at commas', () => {
+		const w = titled();
+		expect(parseValue(related, ' ALPHA ', w)).toEqual({ value: { rows: [r1] }, newOptions: [] });
+		expect(parseValue(related, 'Beta, Gamma', w)).toEqual({ value: { rows: [r2] }, newOptions: [] });
+		expect(parseValue(related, 'gamma,alpha, Gamma', w)).toEqual({ value: { rows: [r3, r1] }, newOptions: [] });
+		expect(parseValue(related, 'Alpha, Twin', w)).toBe('unreadable');
+		expect(rowsNamed(related, 'Alpha, Twin, Delta', w)).toEqual({ rows: [r1], missing: ['Twin', 'Delta'] });
+		expect(parseValue(mirror, 'Alpha', w)).toEqual({ value: { rows: [r1] }, newOptions: [] });
+		expect(parseValue(related, '', w)).toEqual({ value: null, newOptions: [] });
 		expect(parseValue(related, 'Alpha', words())).toBe('unreadable');
-		expect(parseValue(mirror, r1, words())).toBe('unreadable');
 	});
 });
