@@ -44,7 +44,7 @@
 	import { COMPUTED_TYPES, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
 	import type { Database, Field, Option, Property, ReadWords, Row, Sort, Value, View } from '../types';
 	import { rowValue, shown } from '../values';
-	import type { CellAsk, CloseTo } from './cell-ask';
+	import type { CellAsk, CloseTo, Relations } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { dragItem, onDragEnd } from './drag-items';
 	import { fieldName, kindLabel, typeLabel } from './labels';
@@ -80,6 +80,8 @@
 		total: number;
 		words: ReadWords;
 		members: readonly { id: string; name: string }[];
+		/** The related databases, read by the owner: a relation's rows to pick from, and its making; absent: none. */
+		relations?: Relations | null;
 		/** Null: locked; rows and cells still change (D-052). */
 		edit: DatabaseEdit | null;
 		/** In the trash: nothing changes, rows open. */
@@ -132,6 +134,7 @@
 		total,
 		words,
 		members,
+		relations = null,
 		edit,
 		readonly = false,
 		unstored,
@@ -502,6 +505,12 @@
 			},
 			get edit() {
 				return edit;
+			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(fieldOf(database, e.prop) ?? field, [e.row, ...e.spread]) ?? 0;
 			},
 			set: (value: Value | null) => {
 				const now = fieldOf(database, e.prop) ?? field;
@@ -1404,6 +1413,7 @@
 
 {#if propMenu !== null}
 	<PropertyMenu
+		{relations}
 		{database}
 		{view}
 		field={propMenu.field}
@@ -1425,7 +1435,7 @@
 	/>
 {/if}
 {#if newProp !== null && edit !== null && !readonly}
-	<NewProperty {edit} anchor={newProp} after={columns.at(-1)?.field.id} {view} onmade={() => {}} onclose={() => (newProp = null)} />
+	<NewProperty {edit} {relations} anchor={newProp} after={columns.at(-1)?.field.id} {view} onmade={() => {}} onclose={() => (newProp = null)} />
 {/if}
 {#if faultAt !== null && faultWords !== null}
 	{@const f = faultAt}

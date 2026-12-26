@@ -3,8 +3,10 @@
 	ticked or not, said in words; people by name; a link for a URL (http, https and mailto as they stand, anything else
 	under https, as offidia does, so never a `javascript:`), an e-mail and a phone; a number in its format; a date in
 	words; the row's created and edited moments faint; the title after the row's icon, the untitled word faint when it has
-	none. It reads only through the model (`rowValue`, `momentOf`, `shown`) and holds no button: what a press does is the
-	owner's. `wrap` lets a long text and many pills break into lines.
+	none; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
+	owner's to open as it opens a row, Ctrl or a middle press a new tab), a quiet mark while its database is read and a
+	fault in words when it cannot be (D-055). It reads only through the model (`rowValue`, `momentOf`, `shown`) and holds
+	no button: what a press does is the owner's. `wrap` lets a long text and many pills break into lines.
 -->
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
@@ -30,6 +32,32 @@
 		});
 	});
 	const people = $derived(value !== undefined && 'people' in value ? value.people : []);
+	/** A relation's rows that show, each with its title and icon. */
+	const related = $derived.by(() => {
+		const v = value;
+		const target = field.target;
+		if (v === undefined || !('rows' in v) || target === undefined) return [];
+		return v.rows.flatMap((id) => {
+			const one = words.row(target, id);
+			return one === undefined || one === null ? [] : [{ id, ...one }];
+		});
+	});
+	/** What a relation's cell can show now. */
+	const relatedShow = $derived(field.type === 'relation' ? (words.related?.(field) ?? 'ready') : 'ready');
+	const relatedFault = $derived.by(() => {
+		switch (relatedShow) {
+			case 'trashed':
+				return m.db_related_trashed();
+			case 'refused':
+				return m.db_related_refused();
+			case 'gone':
+				return m.db_related_gone();
+			case 'unlinked':
+				return m.db_related_unlinked();
+			default:
+				return null;
+		}
+	});
 
 	/** Where a URL leads: as it stands for http, https and mailto, else under https (offidia). */
 	function urlHref(url: string): string {
@@ -68,6 +96,22 @@
 					{@const name = words.member(id)}
 					<span class="person" data-person={id}
 						><span class="pf" aria-hidden="true">{initial(name)}</span><span class="pn">{name}</span></span
+					>
+				{/each}
+			</span>
+		{/if}
+	{:else if field.type === 'relation'}
+		{#if relatedFault !== null}
+			<span class="faint fault" data-related-fault={relatedShow}>{relatedFault}</span>
+		{:else if relatedShow === 'reading'}
+			<span class="faint" role="img" aria-label={m.db_related_reading()} title={m.db_related_reading()} data-related-reading>…</span>
+		{:else if related.length > 0}
+			<span class="pills rel">
+				{#each related as one (one.id)}
+					<a class="rel-row" href={`/p/${encodeURIComponent(one.id)}`} data-related-row={one.id}
+						>{#if one.icon !== null}<span class="ic"><IconMark value={one.icon} /></span>{/if}{#if one.title === ''}<span class="faint"
+								>{words.untitled}</span
+							>{:else}{one.title}{/if}</a
 					>
 				{/each}
 			</span>
@@ -144,6 +188,30 @@
 
 	.num {
 		font-variant-numeric: tabular-nums;
+	}
+
+	/* offidia's `.db-rel` (db-prop-types.css): a related row as a quiet chip that links to its page. */
+	a.rel-row {
+		display: inline-flex;
+		align-items: center;
+		max-width: 100%;
+		border-radius: 3px;
+		padding: 0 5px;
+		line-height: 20px;
+		font-size: 13px;
+		background: var(--hover);
+		color: var(--fg);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	a.rel-row:hover {
+		background: var(--press);
+	}
+
+	a.rel-row .ic {
+		margin-right: 4px;
+		vertical-align: 0;
 	}
 
 	/* A box drawn, not an input: the press is the owner's. Ticked, it holds ✓, so its colour is not alone in telling. */

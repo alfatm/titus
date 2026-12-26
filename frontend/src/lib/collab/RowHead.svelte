@@ -14,7 +14,7 @@
 <script lang="ts" module>
 	import { observeDatabase, readDatabase } from '#lib/database/read';
 	import { RelatedDatabases } from '#lib/database/related.svelte';
-	import { PageRows } from '#lib/database/ui/DatabaseView.svelte';
+	import { mirrorFaultText, PageRows } from '#lib/database/ui/DatabaseView.svelte';
 	import type { Database } from '#lib/database/types';
 	import { LivePage } from './live-page.svelte';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -69,15 +69,16 @@
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
 	import { withRelated } from '#lib/database/related';
-	import { cellsRouter, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
+	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
 	import type { Field, Row, Value } from '#lib/database/types';
 	import { Deletions } from '#lib/database/ui/deleted';
-	import { wordsOf } from '#lib/database/ui/labels';
+	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
 	import { LOCAL } from '#lib/editor/model/page';
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { askAgain } from '#lib/session/unsaved';
 	import { toast } from '#lib/ui/toast.svelte';
 
 	/** How long the database's document may keep a row's properties away before a line says they are being read: the
@@ -120,7 +121,6 @@
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
 	const related = rowDb.related;
-	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
 	/** The row as its document holds it; `row` is as every reader sees it (D-055). */
 	const held = $derived<Row>({
@@ -134,7 +134,9 @@
 		editedAt: page?.edited_at ?? '',
 		values
 	});
-	const row = $derived(withRelated([held], rowDb.id, rowDb.database, (target) => related.source(target), (target, id) => related.row(target, id)).rows[0] ?? held);
+	const seen = $derived(withRelated([held], rowDb.id, rowDb.database, (target) => related.source(target), (target, id) => related.row(target, id)));
+	const row = $derived(seen.rows[0] ?? held);
+	const words = $derived(withRows(wordsOf(members, today, getLocale()), related, seen.faults));
 
 	const dbEdit = new DatabaseEdit(rowDb.live.doc);
 	const deletions = new Deletions(rowDb.live.doc);
@@ -172,6 +174,29 @@
 			toast(m.db_mirror_changed({ name, n: set.changes.length }), { action: { label: m.toast_undo(), run: () => void back() } });
 		}
 		return true;
+	}
+
+	/** The databases a relation may name, from the tree. */
+	// only where a relation can be made: a view in the trash asks nothing of the tree, whose answers tell the page it is back
+	const treeQuery = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: !readonly }));
+	const targets = $derived(treeQuery.data === undefined ? undefined : relatedTargets(treeQuery.data, rowDb.id, words.untitled));
+	/** What a relation's picker and its making are given: the related rows, what this row keeps unseen as its document
+	 * holds it, and the databases. */
+	const relations = relationsOf(related, (_row, prop) => values.get(prop), () => targets);
+
+	/** The other sides among the properties: a change of one is written into the rows that hold the relation, and what
+	 * of it is not stored there is said at its value, as a view's cell says it. */
+	const mirrors = $derived(mirrorsOf(rowDb.database.properties));
+	const faults = $derived.by(() => {
+		const out = new Map<string, { fault: string | null }>();
+		for (const [prop, one] of mirrorFaults(related, mirrors).get(live.id) ?? []) out.set(prop, { fault: mirrorFaultText(one, related, words.untitled) });
+		return out;
+	});
+
+	/** Send the holders' cells behind an other side again. One kept for want of a session goes once the page's gate has
+	 * seen the same member. */
+	function retryMirror(prop: string): void {
+		if (retryMirrors(related, mirrors, live.id, prop)) askAgain();
 	}
 
 	/** The wait for the database's document came round. */
@@ -212,6 +237,10 @@
 		readonly={readonly || locked}
 		{onset}
 		ondeleted={(name) => deletions.say(name)}
+		{relations}
+		{faults}
+		onretry={retryMirror}
+		ongiveup={(prop) => giveUpMirrors(related, mirrors, live.id, prop)}
 	/>
 {:else if !readonly && failed}
 	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>

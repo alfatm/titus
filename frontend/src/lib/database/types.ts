@@ -224,19 +224,31 @@ export interface Database {
 	viewIds?: ReadonlySet<string>;
 }
 
+/** Where a related database stands: being read, read, refused (cannot be read now), deleted, in the trash. */
+export type RelatedState = 'reading' | 'ready' | 'refused' | 'gone' | 'trashed';
+
+/** What a relation's cell can show: where its database stands, or, for an other side, that the relation it reads is
+ * deleted (`unlinked`). */
+export type RelatedShow = RelatedState | 'unlinked';
+
 /** What the pure functions ask of the world. */
 export interface Words {
 	member(id: string): string;
 	/** What is known of a related row: null, none stands out of the trash; undefined, its database is not read yet. */
 	row(target: string, id: string): { title: string; icon: string | null } | null | undefined;
+	/** What the relation `field` can show now; absent: its rows as `row` knows them. */
+	related?(field: Field): RelatedShow;
 	now: Date;
 	locale: string;
 	untitled: string;
 }
 
-/** What reading typed or pasted text asks of the world beside `Words`: the member a name stands for. */
+/** What reading typed or pasted text asks of the world beside `Words`: the member a name stands for, and the row of a
+ * related database `target` a title stands for (whole, case aside; a title two rows bear stands for none; undefined
+ * too while that database is not read). */
 export interface ReadWords extends Words {
 	memberNamed(name: string): string | undefined;
+	rowNamed(target: string, title: string): string | undefined;
 }
 
 // The limits of the stored shape (D-052).
