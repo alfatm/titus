@@ -1,8 +1,7 @@
 // A new database's first shape (D-053), the same wherever one is made: the sidebar's *New database* and the slash
 // menu's rows. As offidia starts one: a table or a list with three empty rows, a board with a *Status* to group by and
-// no row. A table writes no view: the table shown while no view stands is that table, and a database whose first view
-// was written by its maker would differ from one made in the sidebar for nothing. A calendar is not made here: the call
-// that makes a database knows no calendar view yet.
+// a calendar with a *Date* to lay its days by, neither with a row: a row with no date shows on no day. A table writes no view: the table shown while no view stands is that table, and a database whose first view
+// was written by its maker would differ from one made in the sidebar for nothing.
 
 import { api } from '#lib/api';
 import type { DatabaseCreateInput, DatabasePropertyInput, DatabaseViewInput, Page, ViewKind } from '#lib/api/generated';
@@ -34,6 +33,13 @@ const START_ROWS = 3;
 export function firstShape(kind: NewDatabaseKind, names: StatusNames): FirstShape {
 	if (kind === 'table') return { properties: [], views: [], rows: START_ROWS };
 	if (kind === 'list') return { properties: [], views: [{ id: newId(), name: '', kind }], rows: START_ROWS };
+	if (kind === 'calendar') {
+		return {
+			properties: [{ id: newId(), name: m.db_type_date(), type: 'date' }],
+			views: [{ id: newId(), name: '', kind }],
+			rows: 0
+		};
+	}
 	const status = newId();
 	const options = STATUS_GROUPS.map((group) => {
 		const color = STATUS_COLORS[group];

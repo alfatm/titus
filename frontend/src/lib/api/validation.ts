@@ -52,7 +52,7 @@ export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select'
 export const StatusGroupSchema = z.enum(['todo', 'doing', 'done'])
 
 /** How a view shows the rows. */
-export const ViewKindSchema = z.enum(['table', 'board', 'list'])
+export const ViewKindSchema = z.enum(['table', 'board', 'list', 'calendar'])
 
 /** An upload. */
 export const AssetCreateInputSchema = z.object({

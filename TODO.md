@@ -279,6 +279,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/formula/functions.ts:53 `does` is English: the help is to say each function in the reader's language from messages, and every `FormulaFault` code needs its sentence.
 - frontend/src/lib/database/formula/functions.ts:416 `now()` and `today()` are read when `withFormulas` runs: nothing works a formula out again as the clock moves on, so `today()` stays yesterday's in a tab left open overnight.
 - frontend/src/lib/database/formula/functions.ts:457 `parseDate` reads a text as a date is typed, words included, so `parseDate("tomorrow")` moves with the reader's day and language.
-- api/databases.graphql `ViewKind`: the call that makes a database knows no `calendar`, so the slash menu offers no *Calendar* row; adding it there (and `'calendar'` to `slash.ts`'s database rows, with a date property in `database/create.ts`'s `firstShape`) brings the row.
 - frontend/src/lib/database/ui/name-on-show.ts: a database made from the slash menu whose block is never shown (the page closed before the answer) keeps its ask to take the focus until a block of it is next shown in a state to be named.
 - frontend/src/lib/editor/page-block.ts `openDatabaseLink`: a database row of the tree's cache only; a database in the trash, or one under a page the tree does not hold, is not offered.

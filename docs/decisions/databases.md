@@ -99,7 +99,7 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board* and *List* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one; no *Calendar* row yet | a database is made where it is wanted, as in offidia; a calendar waits for the call that makes a database to know a calendar view |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List* and *Calendar* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
 | A new database's first shape | the same from the sidebar and the slash menu: a table or a list with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |

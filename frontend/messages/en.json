@@ -536,6 +536,7 @@
 	"slash_db_table_hint": "A new database here, as a table",
 	"slash_db_board_hint": "A new database here, as a board by status",
 	"slash_db_list_hint": "A new database here, as a list",
+	"slash_db_calendar_hint": "A new database here, as a calendar by date",
 	"slash_db_linked": "Linked view of a database",
 	"slash_db_linked_hint": "A database shown here with views of its own",
 	"slash_db_linked_placeholder": "Find a database…",

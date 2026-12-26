@@ -38,4 +38,13 @@ describe('firstShape', () => {
 		expect(shape.views).toEqual([{ id: expect.any(String), name: '', kind: 'board', group: status.id }]);
 		expect(shape.rows).toBe(0);
 	});
+
+	it('a calendar has a Date to lay its days by, its one view, and no row', () => {
+		// Mutation caught: a calendar made with no date property (it opens on nothing to lay its days by), its view
+		// written as another kind, or empty rows made that no day shows.
+		const shape = firstShape('calendar', NAMES);
+		expect(shape.properties).toEqual([{ id: expect.any(String), name: 'Date', type: 'date' }]);
+		expect(shape.views).toEqual([{ id: expect.any(String), name: '', kind: 'calendar' }]);
+		expect(shape.rows).toBe(0);
+	});
 });
