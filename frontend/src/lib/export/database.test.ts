@@ -35,6 +35,13 @@ describe('a database written out', () => {
 		]);
 	});
 
+	it('writes a row’s emoji before its title, and never the spelling of a named icon', () => {
+		// Catches: `icon:rocket:red` written as text before the title.
+		const table = databaseMarkdown(DATABASE, [{ ...row('r1', 'One'), icon: '🙂' }, { ...row('r2', 'Two'), icon: 'icon:rocket:red' }], WORDS, LINKS);
+		expect(table).toContain(`| [🙂 One](${ORIGIN}/p/r1) |`);
+		expect(table).toContain(`| [Two](${ORIGIN}/p/r2) |`);
+	});
+
 	it('as an HTML table: options as pills in their colours, links as links, text escaped', () => {
 		// Catches: a pill without its colour, or a colour made up for an option with none; quotes and angle brackets
 		// written raw; a URL leading to its text rather than through https.

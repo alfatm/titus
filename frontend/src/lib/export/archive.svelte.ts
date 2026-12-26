@@ -24,6 +24,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { TreePage } from '#lib/shell/page-tree';
 import { subtreeIds, treeRows } from '#lib/shell/page-tree';
+import { iconText } from '#lib/ui/page-icon';
 import { NO_DATABASE, databaseCsv, databaseHtml, databaseMarkdown, rowHtml, rowMarkdown } from './database';
 import { download } from './download';
 import type { ExportFormat } from './export-dialog.svelte';
@@ -696,7 +697,7 @@ export async function runExport(
 	};
 	/** A page's HTML beside its blocks: a database's icon above its title, then its lead. */
 	const extraOf = (page: ReadPage, links: ExportLinks): PageExtra => {
-		const icon = databases.has(page.id) ? (byId.get(page.id)?.icon ?? '') : '';
+		const icon = databases.has(page.id) ? iconText(byId.get(page.id)?.icon) : '';
 		return icon === '' ? { lead: leadOf(page, links, false) } : { icon, lead: leadOf(page, links, false) };
 	};
 	// An equation is written as its MathML, so the library comes first; a load that fails writes the sources, and the

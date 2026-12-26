@@ -11,6 +11,7 @@ import { shown, valueFor } from '#lib/database/values';
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { escHtml } from '#lib/editor/model/html';
 import { mdEsc } from '#lib/editor/model/markdown';
+import { iconText } from '#lib/ui/page-icon';
 
 /** A database with no document to read: the title alone. */
 export const NO_DATABASE: Database = { titleName: '', properties: [], views: [] };
@@ -37,12 +38,13 @@ function urlHref(url: string): string {
 	return /^(https?:|mailto:)/i.test(url) ? url : `https://${url}`;
 }
 
-/** A cell as the app's cell shows it: the title, its icon before it, leading to the row's page; options as pills; a
+/** A cell as the app's cell shows it: the title, its emoji before it, leading to the row's page; options as pills; a
  * URL, an e-mail and a phone as links; anything else as `shown` writes it. None for an empty cell. */
 function pieces(field: Field, row: Row, words: Words, links: ExportLinks): Piece[] {
 	if (field.type === 'title') {
 		const title = row.title === '' ? words.untitled : row.title;
-		return [{ text: row.icon === null ? title : `${row.icon} ${title}`, href: links.page(row.id) }];
+		const icon = iconText(row.icon);
+		return [{ text: icon === '' ? title : `${icon} ${title}`, href: links.page(row.id) }];
 	}
 	const text = shown(field, row, words);
 	if (text === '') return [];

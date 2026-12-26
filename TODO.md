@@ -246,5 +246,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte:893: a database trashed by another member while a cell is on its way keeps the cell marked `trashed` in the store; no page-level test covers it, nor the tab closing (`beforeunload`) with a cell editor open.
 - frontend/src/lib/database/ui/ViewTabs.svelte:50: the tabs' arrows, Home and End have no browser test.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:236: a cell's field holding what is no value (a number that is none) is taken down unsaid when another member deletes its row or property, changes the view's kind or trashes the database.
-- frontend/src/lib/export/archive.svelte.ts:747: a database exported with its CSV imports as two pages: the database from the CSV and its `.md` (or `.html`) beside it as a second page holding the table, until import reads an exported database as one.
 - frontend/src/lib/export/archive.svelte.ts:552: a sub-page or mention block names its page from the first 200 pages under the root; past them (a page with more than 200 sub-pages, exported without them) such a block is written untitled.

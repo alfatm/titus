@@ -1,9 +1,8 @@
 /**
  * The Chromium project (the import's readers need `DOMParser`): a database exported as Markdown, read back through the
- * import as it stands (D-051), as far as it goes before it knows databases: the CSV is the database's page, a table
- * whose rows link to the rows' pages, which stand under it in their order with the page under a row, each row's
- * properties taken off its text; the database's own Markdown file stands beside it as a page of its own until the
- * import reads the two as one. Each test names in a comment the mutation it catches.
+ * import (D-051): one database, its rows with their values, their pages and the pages under them, each row's properties
+ * taken off its text; the database's own Markdown file, which only repeats the CSV, gives it its title and makes no
+ * page. Each test names in a comment the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -36,13 +35,13 @@ describe('a database exported and read back', () => {
 	it('stands with its table, its rows under it in their order, a page under a row, the rows without their property lines', async () => {
 		// Catches: an archive the import cannot read (its paths, or its CSV not beside the folder of the rows); the rows'
 		// pages not under the database's, or out of their order; a row's property lines left in its text, so an import
-		// doubles them beside the table; a title of the table not linking to its row's page.
-		const base = wire('D', 'Tasks', null, true);
+		// doubles them beside the table; the database's own file made a second page, or its title lost to the file's name.
+		const base = wire('D', 'Tasks: a/b', null, true);
 		const first = wire('A', 'First', 'D');
 		const notes = wire('N', 'Notes', 'A');
 		const second = wire('B', 'Second', 'D');
 		const pages: Record<string, ReadPage> = {
-			D: { id: 'D', title: 'Tasks', blocks: [], database: DATABASE },
+			D: { id: 'D', title: 'Tasks: a/b', blocks: [], database: DATABASE },
 			A: { id: 'A', title: 'First', blocks: [{ id: 'b', type: 'p', pos: 'a', indent: 0, html: 'Body of the row' }], values: FIRST_VALUES },
 			N: { id: 'N', title: 'Notes', blocks: [] },
 			B: { id: 'B', title: 'Second', blocks: [] }
@@ -61,22 +60,27 @@ describe('a database exported and read back', () => {
 			{ pageId: 'D', format: 'md', subpages: true, files: false, signal: new AbortController().signal, progress: () => {} },
 			deps
 		);
-		expect(outcome).toEqual({ kind: 'done', name: 'Tasks.zip' });
+		expect(outcome).toEqual({ kind: 'done', name: 'Tasks- a-b.zip' });
 		const [zip] = downloads;
 		const plan = await readImport(await unzip(zip!));
 
 		expect(plan.pages.map((page) => [page.key, page.parent, page.title])).toEqual([
-			['Tasks', null, 'Tasks'],
-			['Tasks/First', 'Tasks', 'First'],
-			['Tasks/First/Notes', 'Tasks/First', 'Notes'],
-			['Tasks/Second', 'Tasks', 'Second'],
-			['Tasks.md', null, 'Tasks']
+			['Tasks- a-b', null, 'Tasks: a/b'],
+			['Tasks- a-b/First', 'Tasks- a-b', 'First'],
+			['Tasks- a-b/First/Notes', 'Tasks- a-b/First', 'Notes'],
+			['Tasks- a-b/Second', 'Tasks- a-b', 'Second']
 		]);
 		const blocks = (key: string): string => JSON.stringify(plan.pages.find((page) => page.key === key)?.blocks ?? []);
-		expect(blocks('Tasks')).toContain('pTasks%2FFirst');
-		expect(blocks('Tasks')).toContain('Done');
-		expect(blocks('Tasks/First')).toBe('[{"type":"p","indent":0,"html":"Body of the row"}]');
-		expect(blocks('Tasks.md')).toContain('"type":"table"');
+		expect(blocks('Tasks- a-b')).toBe('[]');
+		expect(blocks('Tasks- a-b/First')).toBe('[{"type":"p","indent":0,"html":"Body of the row"}]');
+		const database = plan.pages[0]?.database;
+		expect(database?.rows.map((one) => [one.page, one.title])).toEqual([
+			['Tasks- a-b/First', 'First'],
+			['Tasks- a-b/Second', 'Second']
+		]);
+		const status = database?.properties.find((property) => property.name === 'Status');
+		const value = database?.rows[0]?.values.get(status?.id ?? '');
+		expect(value !== undefined && ('options' in value || 'text' in value)).toBe(true);
 		expect(plan.skipped).toEqual([]);
 	});
 });

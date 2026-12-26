@@ -36,6 +36,12 @@ export function drawableIcon(value: string | null | undefined): string | null {
 	return parseIcon(value) !== null || EMOJI_RE.test(value) ? value : null;
 }
 
+/** An icon as text can hold it: its emoji; empty for a named icon, which only the app draws, and for none. */
+export function iconText(value: string | null | undefined): string {
+	const drawable = drawableIcon(value);
+	return drawable === null || parseIcon(drawable) !== null ? '' : drawable;
+}
+
 /** The value for a name and a colour (`''` leaves the colour out). */
 export function iconValue(name: string, color: string): string {
 	return `icon:${name}${color === '' ? '' : `:${color}`}`;
