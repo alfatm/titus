@@ -108,9 +108,10 @@ fn every_kind(member: UserId) -> Vec<Value> {
 /// once too, and `rows`, `createRows` and `setValues` answer every kind of value exactly as it was written.
 ///
 /// Mutations: the mark not set, a request sent twice making two pages or two first edits, the properties written
-/// outside `props`, a value written in a shape the copy cannot read (the row answers without it), a whole number
-/// written as another, a date's end or a member dropped, rows sent twice made twice, values answered out of their
-/// order, the copy of a row made by `createRows` not filed with its first edit.
+/// outside `props`, the title column's name not taken from the wire or written elsewhere than the client's rename puts
+/// it (a map under `title` in `props`), a value written in a shape the copy cannot read (the row answers without it),
+/// a whole number written as another, a date's end or a member dropped, rows sent twice made twice, values answered
+/// out of their order, the copy of a row made by `createRows` not filed with its first edit.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> erris::Result<()> {
@@ -119,7 +120,7 @@ async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> err
     let ann = Signed::new(pool, "db-made").await?;
     let id = PageId::generate();
     let body = json!({
-        "id": id.0, "title": "Tasks", "icon": "🧭",
+        "id": id.0, "title": "Tasks", "icon": "🧭", "title_name": "Task",
         "properties": [
             {
                 "id": "st", "name": "Status", "type": "status",
@@ -147,6 +148,12 @@ async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> err
     let txn = doc.transact();
     be::sure!(matches!(props.get(&txn, "st"), Some(Out::YMap(_))), "the property stands in `props`")?;
     be::sure!(matches!(views.get(&txn, "v1"), Some(Out::YMap(_))), "the view in `views`")?;
+    let column = match props.get(&txn, "title") {
+        Some(Out::YMap(column)) => column,
+        other => return Err(erris::report!("no shared map names the title's column: {other:?}")),
+    };
+    let name = column.get(&txn, "name");
+    be::eq!(name, Some(Out::Any(yrs::Any::String("Task".into()))), "the title's column keeps its name")?;
     drop(txn);
 
     let first = PageId::generate();
@@ -236,7 +243,7 @@ async fn ids_used_elsewhere_are_refused_and_a_refusal_leaves_nothing() -> erris:
 ///
 /// Mutations: an id's form, the title's id, an id given twice, a format beside another type than a number, options
 /// beside a type that keeps none, a group on an option that is no status's, a colour the editor lacks, a view grouped
-/// by no property given, a name past its limit, each admitted.
+/// by no property given, a name past its limit, the title column's name past it, each admitted.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::Result<()> {
@@ -278,6 +285,10 @@ async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::R
         be::eq!(ann.refused(CREATE, body).await?, "database_invalid", "{what} is refused")?;
         be::sure!(!exists(pool, id).await?, "and nothing is made: {what}")?;
     }
+    let id = PageId::generate();
+    let body = json!({ "id": id.0, "title": "", "title_name": long, "properties": [], "views": [] });
+    be::eq!(ann.refused(CREATE, body).await?, "database_invalid", "a title column's name too long is refused")?;
+    be::sure!(!exists(pool, id).await?, "and nothing is made for it")?;
     Ok(())
 }
 

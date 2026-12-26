@@ -230,13 +230,16 @@ pub fn row_update(row: &NewRowPage) -> Option<Vec<u8>> {
     written.then(|| txn.encode_update_v1())
 }
 
-/// A database made with its first edit (D-052): its title, icon, properties and views, in order.
+/// A database made with its first edit (D-052): its title, icon, the name of its title's column, properties and views,
+/// in order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NewDatabase {
     /// The title as the document holds it; empty leaves it untitled.
     pub title: String,
     /// The icon as the editor stores one; the caller has checked it.
     pub icon: Option<String>,
+    /// The name of the title's column; empty: the column shows the title's word.
+    pub title_name: String,
     pub properties: Vec<NewProperty>,
     pub views: Vec<NewView>,
 }
@@ -287,9 +290,12 @@ const OPTIONS: &str = "options";
 const COLOR: &str = "color";
 const GROUP: &str = "group";
 const KIND: &str = "kind";
+/// The id under `props` whose entry only renames the title's column: a name, and no type.
+const TITLE_COLUMN: &str = "title";
 
 /// The first edit of a database, written into an empty document as one Yjs v1 update: the title and icon as
-/// [`row_update`] writes them, each property a map under its id in the root map `props`, its options a map of maps
+/// [`row_update`] writes them, the title column's name as the client's rename writes it (a map with a `name` alone
+/// under `title` in `props`), each property a map under its id in the root map `props`, its options a map of maps
 /// under `options`, each view a map under its id in the root map `views`; every one of them ordered by a `pos` key
 /// drawn in the order given, as the client draws them (`model::position`). `None` when it writes nothing.
 pub fn database_update(database: &NewDatabase) -> erris::Result<Option<Vec<u8>>> {
@@ -306,6 +312,11 @@ pub fn database_update(database: &NewDatabase) -> erris::Result<Option<Vec<u8>>>
     }
     if let Some(icon) = &database.icon {
         page.insert(&mut txn, ICON, icon.as_str());
+        written = true;
+    }
+    if !database.title_name.is_empty() {
+        let held = props.insert(&mut txn, TITLE_COLUMN, MapPrelim::default());
+        held.insert(&mut txn, NAME, database.title_name.as_str());
         written = true;
     }
     let keys = positions(database.properties.len())?;

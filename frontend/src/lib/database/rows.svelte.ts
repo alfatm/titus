@@ -6,7 +6,7 @@
 // server's word about every change of rows is what brings everything to rest.
 
 import { drawKeys, validKey } from '#lib/editor/model/order';
-import { faultOf } from './rows-api';
+import { faultOf, rowCalls, rowInput } from './rows-api';
 import type { Fault, NewRow, RowsCalls } from './rows-api';
 import type { CellChange } from './changes';
 import { COMPUTED_TYPES, TITLE } from './types';
@@ -41,8 +41,6 @@ export const RETRY_MAX = 30_000;
 export const IN_FLIGHT_MAX = 6;
 /** The most ids a read names; more read everything. */
 export const READ_IDS_MAX = 500;
-/** The most rows one creation sends; more go in parts. */
-export const CREATE_MAX = 200;
 /** The most values one write sends. */
 const VALUES_MAX_CALL = 200;
 
@@ -736,8 +734,7 @@ export class DatabaseRows {
 			this.entry(r.id, row, 'making');
 		});
 		let standsAfter = after;
-		for (let i = 0; i < fresh.length; i += CREATE_MAX) {
-			const part = fresh.slice(i, i + CREATE_MAX);
+		for (const part of rowCalls(fresh, rowInput)) {
 			this.creations.push({ after: standsAfter, rows: part, maybe: false });
 			standsAfter = part[part.length - 1].id;
 		}

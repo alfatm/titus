@@ -22,7 +22,7 @@ export interface ImportRow {
 
 /** What a table of the import becomes: a database's properties and its rows in the file's order. */
 export interface ImportDatabase {
-	/** The name of the title's column, which the server takes no word for: the outcome's words alone name it. */
+	/** The name of the title's column, as the file's first row names it; empty: the title's word. */
 	titleName: string;
 	properties: Property[];
 	/** Every row: those of the file, then the pages under the table that are no row of it. */

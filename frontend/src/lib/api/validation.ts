@@ -147,6 +147,8 @@ export const DatabaseCreateInputSchema = z.object({
   title: z.string(),
   /** The icon, as the editor stores one; absent or empty, none. */
   icon: z.string().nullish(),
+  /** The name of the title's column, at most 200 characters; absent or empty shows the title's word. */
+  title_name: z.string().nullish(),
   /** The properties, in order. */
   properties: z.array(z.lazy(() => DatabasePropertyInputSchema)),
   /** The views, in order; none shows a table over every property. */

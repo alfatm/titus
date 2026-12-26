@@ -438,10 +438,13 @@ async fn a_row_is_not_set_past_the_values_its_copy_carries() -> erris::Result<()
 
 /// A database made on the server holds its properties and views as the web client reads them: shared maps under their
 /// ids in `props` and `views`, each with its name, its type or kind and an order key drawn in the order given, a
-/// number's format, the options as a map of maps under `options` with their colour and group, a view's group.
+/// number's format, the options as a map of maps under `options` with their colour and group, a view's group; the title
+/// column's name as the client's rename writes it, a map under `title` holding a `name` and no type, and nothing there
+/// when it has none.
 ///
 /// Mutations: an entry written as a plain object (the client's reader skips what is no shared map), the keys drawn out
-/// of order or all alike, the options written for a property that has none, a format or a group dropped.
+/// of order or all alike, the options written for a property that has none, a format or a group dropped, the title
+/// column's name dropped, written with a type or an order key (it would read as a property), or written empty.
 #[test]
 fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let option = |id: &str, color: Option<&str>, group: Option<&str>| {
@@ -455,6 +458,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let database = NewDatabase {
         title: "Tasks".to_owned(),
         icon: None,
+        title_name: "Task".to_owned(),
         properties: vec![
             NewProperty {
                 id: "status".to_owned(),
@@ -544,7 +548,22 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
     be::eq!(text_of(&board, "group"), None, "none where none is given")?;
     let (one, two) = (be::some!(text_of(&board, "pos"), "a key")?, be::some!(text_of(&table, "pos"), "a key")?);
     be::sure!(one < two, "the views' keys rise in the order given")?;
+
+    let column = entry(&props, "title")?;
+    be::eq!(text_of(&column, "name").as_deref(), Some("Task"), "the title column's name")?;
+    be::eq!(column.len(&txn), 1, "and nothing beside it: no type, no order key")?;
     drop(txn);
     be::eq!(crate::values::database_update(&NewDatabase::default())?, None, "nothing to write is no edit")?;
+
+    let unnamed = NewDatabase { title: "Plain".to_owned(), ..NewDatabase::default() };
+    let made = be::some!(crate::values::database_update(&unnamed)?, "a title is an edit")?;
+    let doc = Doc::new();
+    {
+        let decoded = Update::decode_v1(&made).wrap_report("the first edit decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("and applies")?;
+    }
+    let txn = doc.transact();
+    let props = txn.get_map("props");
+    be::sure!(props.is_none_or(|props| props.get(&txn, "title").is_none()), "no name writes no title entry")?;
     Ok(())
 }

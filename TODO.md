@@ -180,7 +180,6 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/room.rs (`tell_database`): the journal is asked where the page stands after every edit of any page's title or icon, a row or not: one read a title keystroke; the room could learn once whether its page is a row.
 - frontend/src/lib/database/edit.ts:320 (`viewEntry`): two members making the first change of a database with no view at once both write the table under the same id; the later map wins whole and the other's first change (a width, a calculation) is lost. Only that first change can be lost; no duplicate view is made.
 - frontend/src/lib/database/edit.ts:441 (`moveColumn`): a column whose property has an invalid or twin key is re-keyed into the view's own `cols`, pinning its place in this view; property moves no longer carry it there.
-- frontend/src/lib/database/csv.ts:116 (`fromCsv`): neither a title's length nor the database's 10 000 rows are checked; the server refuses those (`title_too_long`, `database_full`), so the caller must list them in what fits nowhere.
 - frontend/src/lib/database/csv.ts:170 (`cellValue`): an option name holding a comma is written by the export as is and split in two by an import into a multi-select.
 - frontend/src/lib/database/values.ts:288 (`parseValue`): a URL, an e-mail or a phone is taken as any text; nothing checks its form.
 - frontend/src/lib/database/group.ts:71 (`groupRows`): dates are grouped by month only; the shape keeps no setting for days, weeks, years or relative words.
@@ -235,7 +234,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/list/ListLine.svelte:79: a line's ⋯ is no Tab stop; the menu is reached by Shift+F10 or the context-menu key, and Alt+↑ ↓ moves the row, which nothing on screen tells.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:702: a column moved by Alt+Shift+← → steps over hidden columns (it lands beside the next one shown), and a hidden column keeps its place among all.
 - frontend/src/lib/import/run.ts:473: one row the server refuses (a value past one edit's limit) costs the whole call of up to 200 rows, named with how many; the call is not cut down to find the row.
-- frontend/src/lib/import/types.ts:26: the name of a table's title column is not kept: `DatabasesService.create` refuses a `title` entry among the properties, so the database shows the title's default word; only the outcome's lines name the column.
 - frontend/src/lib/database/csv.ts:120: a column of sums with a currency sign becomes a number and its sign is lost unsaid: a number has no currency format yet.
 - frontend/src/lib/import/read.ts:249: a table's file name past 500 characters (a zip entry's, never a file system's) makes the database's title cut unsaid: a database holds no paragraph to keep it whole in.
 - frontend/src/lib/import/html.ts:31: Notion's HTML export of a table is read as a page holding a simple table, not as a database: only its "Markdown & CSV" export brings databases.
@@ -252,6 +250,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte:303: a lock that waits for an open editor of a value holding what is no value, and the sign-in that reconnects the database's room beside a row, have no browser test on a row's page.
 - frontend/src/lib/collab/LivePageView.svelte:303: a database the row was moved out of while it held an edit of this tab stays joined, unseen, until the page closes; nothing says the edit is still on its way, and the status line never says *Saving…* for an edit of the database's properties made on a row's page.
 - frontend/src/lib/collab/RowHead.svelte:123: the row's *Created* and *Last edited* values read the row as `places` last answered it, so *Last edited* lags behind an edit made on the page until the next tree answer asks again.
+- frontend/src/lib/database/csv-into.ts (`csvInto`): the rows the database holds are counted from the store, which a full read has filled; rows another member made since then are not counted, so a call may still meet `database_full`, refused by the store as any creation is.
 - frontend/src/lib/shell/RowPanel.svelte: offidia's other two ways to open a row (a centred window, and a choice per view of how its rows open) are not built; every row opens in the one side panel.
 - frontend/src/lib/database/ui/DatabaseView.svelte: the row in the panel is marked and scrolled to only once the table draws it; a row far below in a long table, stepped to with *Next*, is not scrolled into the window.
 - frontend/src/lib/shell/row-panel.browser.test.ts: the panel's width dragged by a real pointer, the overlay under 1100 wide and the slide-in under reduced motion have no browser test; the width's bounds are pinned only by the client tests.

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { RpcError } from '#lib/api/generated';
 import type { DatabaseRow, ErrorCode } from '#lib/api/generated';
-import { faultOf, rowOf, rowsCalls, valueInput } from './rows-api';
+import { BODY_MAX_BYTES, ROWS_PER_CALL, faultOf, jsonBytes, rowCalls, rowOf, rowsCalls, valueInput } from './rows-api';
 
 const api = vi.hoisted(() => ({
 	databasesservice: { rows: { call: vi.fn() }, setValues: { call: vi.fn() }, createRows: { call: vi.fn() } },
@@ -167,5 +167,33 @@ describe('rowsCalls', () => {
 		api.pagesservice.setPlace.call.mockResolvedValue({ position: 'a5' });
 		expect(await calls.place('r1', 'r0')).toBe('a5');
 		expect(api.pagesservice.setPlace.call).toHaveBeenLastCalledWith({ id: 'r1', parent_id: 'db', after_id: 'r0' });
+	});
+});
+
+describe('rowCalls', () => {
+	const input = (i: number, text = '') => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, title: `r${i}`, values: text === '' ? [] : [{ property_id: 'p', text }] });
+
+	it('cuts rows into calls of at most 200, in order', () => {
+		// Mutation: more than 200 rows a call, a call of none, rows out of their order.
+		const rows = Array.from({ length: 401 }, (_, i) => input(i));
+		const calls = rowCalls(rows, (r) => r);
+		expect(calls.map((c) => c.length)).toEqual([ROWS_PER_CALL, ROWS_PER_CALL, 1]);
+		expect(calls.flat()).toEqual(rows);
+	});
+
+	it('cuts by the server’s body limit, each call’s body within it with its ids as long as drawn ones', () => {
+		// Mutation: the bytes unmeasured (200 long rows in one call, refused whole), the envelope or the comma between
+		// rows not counted, a row past the limit alone dropped or making an empty call before it.
+		const text = 'w'.repeat(15_000);
+		const rows = Array.from({ length: 200 }, (_, i) => input(i, text));
+		const calls = rowCalls(rows, (r) => r);
+		expect(calls.length).toBeGreaterThan(1);
+		expect(calls.flat()).toEqual(rows);
+		for (const call of calls) {
+			const body = { database_id: '0'.repeat(36), after_id: '0'.repeat(36), rows: call };
+			expect(jsonBytes(body)).toBeLessThanOrEqual(BODY_MAX_BYTES);
+		}
+		const huge = input(9, 'x'.repeat(BODY_MAX_BYTES));
+		expect(rowCalls([input(1), huge, input(2)], (r) => r).map((c) => c.map((r) => r.title))).toEqual([['r1'], ['r9'], ['r2']]);
 	});
 });

@@ -75,7 +75,9 @@ const LEFT_WHY: Readonly<Record<LeftWhy, ImportSkipWhy>> = {
 	too_many_properties: 'column_over',
 	too_many_options: 'cells_options',
 	name_cut: 'column_name_cut',
-	cut: 'cells_cut'
+	cut: 'cells_cut',
+	// a new database is never locked
+	locked: 'cells_unreadable'
 };
 
 /** The words a table's cells are read with: an import names no member; dates are read in the member's language. */

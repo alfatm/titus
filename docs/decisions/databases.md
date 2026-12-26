@@ -5,8 +5,8 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 
 Built so far: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
-sidebar, and a row's properties under its title on its own page. Not built yet: CSV, and everything of the second wave
-(D-053).
+sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
+database. Not built yet: everything of the second wave (D-053).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -114,6 +114,11 @@ Where the database's page differs from offidia, as a member meets it:
 | A cell refused or not sent | keeps what was typed, marked in words, with *Try again*; leaving the page or the session ending asks first | nothing typed is lost (D-052) |
 | A number that is none, a text past its limit | its field stays open on it, saying why; another view, the settings or a lock wait for it, and leaving the page asks first | nothing typed is lost |
 | The session over | no cell and no row goes to the server until the same member is back | whoever signs in next in this browser would be named as its author |
+| *Export as CSV* in the view's menu, in the trash too | the rows as this member sees them now: their search, own filter and sorts, a group's order (a row in several groups once, where it first shows); the view's shown columns in its order; the file named `<database> – <view>.csv` | the file is what was on the screen; it is made in the browser, so what is typed and not yet stored is in it |
+| *Import CSV…* beside it, never in the trash | a dialog says before anything is made: the file, how many rows, which columns fill which properties by name, which properties are made and of what type, how many options, what does not fit, a line a reason and column; *Import* or *Cancel*, no mapping by hand | a file of rows lands in a shared database; offidia imports at once and has its one undo to take it back |
+| The rows of an import taken back | not in one step: each row goes to the trash on its own; the new properties and options are one step of Ctrl+Z | the rows are pages made on the server (D-052), which no undo of the view's takes back; the dialog says so before *Import* |
+| A locked database | its rows still come; a column that would be a new property and a cell naming a new option are named among what does not fit | the lock holds the properties, not the rows (D-039) |
+| Rows past 10 000 with those the database holds | named by their count and not made | the server would refuse their whole call |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
