@@ -4,10 +4,10 @@
 //! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
 //! database block goes to the database's document under that block's id as its place (D-056). What Titus has none
-//! for — a button property, a chart, a form, a feed, an automation, sub-items, dependencies — is left out and
-//! counted by [`left_out`].
+//! for — a button property, a form, a feed, an automation, sub-items, dependencies — is left out and counted by
+//! [`left_out`].
 
-use crate::dataset::{ASSET, DatabaseIn, Demo, OffidiaPage, PropertyIn, TimelineIn, ViewIn, translate};
+use crate::dataset::{ASSET, ChartIn, DatabaseIn, Demo, OffidiaPage, PropertyIn, TimelineIn, ViewIn, translate};
 use crate::doc::Reading;
 use erris::prelude::*;
 use model::values::FileRef;
@@ -19,17 +19,29 @@ use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
 const TITLE: &str = model::values::TITLE_ID;
 
 /// The kinds of view Titus draws, offidia's names and its own alike.
-const VIEW_KINDS: [&str; 6] = ["table", "board", "list", "calendar", "gallery", "timeline"];
+const VIEW_KINDS: [&str; 7] = ["table", "board", "list", "calendar", "gallery", "timeline", "chart"];
 
 /// A timeline's scales Titus stores; month, the one drawn when none is stored, is written as none (D-063).
 const TIMELINE_SCALES: [&str; 4] = ["day", "week", "quarter", "year"];
 
-/// One entry of a document's map of maps: the key it stands under, its plain fields, and the maps of maps inside it.
+/// A chart's words Titus stores under each key, offidia's alike; the one drawn when none is stored, offidia's default
+/// too, is written as none (D-066).
+const CHART_WORDS: [(&str, &[&str]); 5] = [
+    ("kind", &["hbar", "line", "donut"]),
+    ("unit", &["day", "week", "year"]),
+    ("agg", &["avg", "min", "max"]),
+    ("sort", &["value_desc", "value_asc", "name_asc", "name_desc"]),
+    ("height", &["small", "large"]),
+];
+
+/// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
+/// the maps of plain fields inside it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub id: String,
     pub fields: Vec<(&'static str, Any)>,
     pub under: Vec<(&'static str, Vec<Entry>)>,
+    pub maps: Vec<(&'static str, Vec<(&'static str, Any)>)>,
 }
 
 /// A database's document beside its title and icon: the entries of its roots `props` and `views`.
@@ -163,7 +175,12 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
         let name = translate(reading.english, &property.id, &property.name);
         if property.kind == TITLE {
             // The entry under the title's id renames its column and is nothing else.
-            props.push(Entry { id: TITLE.to_string(), fields: vec![("name", Any::from(name))], under: Vec::new() });
+            props.push(Entry {
+                id: TITLE.to_string(),
+                fields: vec![("name", Any::from(name))],
+                under: Vec::new(),
+                maps: Vec::new(),
+            });
             continue;
         }
         let Some(kind) = property_type(&property.kind) else {
@@ -180,10 +197,10 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
             let color = option.color.as_deref().filter(|color| *color != "default");
             fields.extend(color.map(|color| ("color", Any::from(color))));
             fields.extend(option.group.as_deref().map(|group| ("group", Any::from(group))));
-            options.push(Entry { id: option.id.clone(), fields, under: Vec::new() });
+            options.push(Entry { id: option.id.clone(), fields, under: Vec::new(), maps: Vec::new() });
         }
         let under = if options.is_empty() { Vec::new() } else { vec![("options", options)] };
-        props.push(Entry { id: property.id.clone(), fields, under });
+        props.push(Entry { id: property.id.clone(), fields, under, maps: Vec::new() });
     }
     let mut views: Vec<Entry> = Vec::new();
     let mut keys = Keys::default();
@@ -287,11 +304,56 @@ fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn,
         let side = property.kind != TITLE && timeline.is_some_and(|timeline| timeline.cols.contains(&property.id));
         fields.extend(side.then(|| ("side", Any::from(true))));
         if known && !fields.is_empty() {
-            cols.push(Entry { id: property.id.clone(), fields, under: Vec::new() });
+            cols.push(Entry { id: property.id.clone(), fields, under: Vec::new(), maps: Vec::new() });
         }
     }
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
-    Entry { id: view.id.clone(), fields, under }
+    // a chart's map stands from the start, as the web client makes it with the view, so that two members' first
+    // settings land in one map
+    let chart = (view.kind == "chart").then(|| ("chart", chart_of(view.chart.as_ref(), database)));
+    Entry { id: view.id.clone(), fields, under, maps: chart.into_iter().collect() }
+}
+
+/// A chart's settings as the web client reads them (D-066), each written only when it is not the default: a word of the
+/// key's, a property that stands (the series neither the axis nor on a donut), a flag only when set, a shown part only
+/// when hidden, a palette other than `auto`.
+fn chart_of(chart: Option<&ChartIn>, database: &DatabaseIn) -> Vec<(&'static str, Any)> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    let Some(chart) = chart else {
+        return fields;
+    };
+    let stands = |id: &&str| database.props.iter().any(|p| p.id == *id && property_type(&p.kind).is_some());
+    let words = [
+        ("kind", &chart.kind),
+        ("unit", &chart.x_unit),
+        ("agg", &chart.agg),
+        ("sort", &chart.sort),
+        ("height", &chart.height),
+    ];
+    for (key, value) in words {
+        let fits = CHART_WORDS
+            .iter()
+            .find(|(name, _words)| *name == key)
+            .is_some_and(|(_name, words)| value.as_deref().is_some_and(|value| words.contains(&value)));
+        fields.extend(value.as_deref().filter(|_value| fits).map(|value| (key, Any::from(value))));
+    }
+    let x = chart.x.as_deref().filter(stands);
+    fields.extend(x.map(|x| ("x", Any::from(x))));
+    fields.extend(chart.y.as_deref().filter(stands).map(|y| ("y", Any::from(y))));
+    let donut = chart.kind.as_deref() == Some("donut");
+    let series = chart.group.as_deref().filter(stands).filter(|series| !donut && Some(*series) != x);
+    fields.extend(series.map(|series| ("series", Any::from(series))));
+    let flags = [
+        ("byGroup", chart.by_group == Some(true)),
+        ("omitEmpty", chart.omit_empty == Some(true)),
+        ("noLegend", chart.legend == Some(false)),
+        ("noValues", chart.values == Some(false)),
+        ("noGrid", chart.grid == Some(false)),
+    ];
+    fields.extend(flags.into_iter().filter(|(_key, set)| *set).map(|(key, _set)| (key, Any::from(true))));
+    let palette = chart.palette.as_deref().filter(|palette| *palette != "auto");
+    fields.extend(palette.map(|palette| ("palette", Any::from(palette))));
+    fields
 }
 
 /// A timeline's settings as the web client reads them (D-063): its scale, month written as none; its end, a date
@@ -453,6 +515,12 @@ pub fn write_entries(txn: &mut TransactionMut<'_>, map: &MapRef, entries: &[Entr
         for (key, under) in &entry.under {
             let inner = held.insert(txn, *key, MapPrelim::default());
             write_entries(txn, &inner, under);
+        }
+        for (key, fields) in &entry.maps {
+            let inner = held.insert(txn, *key, MapPrelim::default());
+            for (name, value) in fields {
+                inner.insert(txn, *name, value.clone());
+            }
         }
     }
 }
