@@ -551,8 +551,8 @@
 
 	// ---- Sub-items (D-064) --------------------------------------------------------------------------------------------
 
-	/** A table and a list nest; a board, a gallery and a calendar show every row. */
-	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list'));
+	/** A table, a list and a timeline nest; a board, a gallery and a calendar show every row. */
+	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list' || view.kind === 'timeline'));
 
 	/** The rows whose sub-items this member opened, by view: kept in this browser, folded at first. */
 	const opens = new SvelteMap<string, ReadonlySet<string>>();
@@ -600,10 +600,11 @@
 		return out;
 	});
 
-	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, the parent opened. */
-	function addSub(parent: string, group: Group | null): string | null {
+	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, on `day` when a timeline
+	 * gives one, the parent opened. */
+	function addSub(parent: string, group: Group | null, day?: string): string | null {
 		const kids = tree.children.get(parent) ?? [];
-		const row = addRow(group, false, undefined, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
+		const row = addRow(group, false, day, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
 		if (row !== null) toggleRow(parent, true);
 		return row;
 	}
@@ -1688,6 +1689,13 @@
 				scale={timelineScale}
 				onscale={chooseScale}
 				deps={timelineDeps}
+				sub={subView}
+				onaddsub={(parent, group, day) => {
+					const row = addSub(parent, group, day);
+					if (row !== null) opening = row;
+				}}
+				onplace={(row, after) => store.place(row, after)}
+				sorted={shown.sorts.length > 0}
 				place={placeOf(view.id)}
 				ondeleted={deleted}
 			/>

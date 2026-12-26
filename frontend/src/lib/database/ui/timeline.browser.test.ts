@@ -9,14 +9,17 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 import '../../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import { DatabaseEdit } from '../edit';
 import { groupRows } from '../group';
 import type { Group } from '../group';
 import type { Place, Scale } from '../timeline';
+import { subLines, treeOf } from '../sub-items';
 import type { Database, Property, Row, Value, View } from '../types';
 import DatabaseTimeline from './DatabaseTimeline.svelte';
 import { closeMenu, menuState } from '#lib/ui/menu-state.svelte';
 import { wordsOf } from './labels';
+import type { SubView } from './sub-rows';
 
 /** Today is Friday, 25 December 2026. */
 const words = wordsOf([], new Date(2026, 11, 25, 12), 'en');
@@ -35,7 +38,9 @@ const CALC: Property = { id: 'calc', name: 'Calc', type: 'date', options: [], co
 const DB: Database = { titleName: 'Name', properties: [KIND, DUE, CALC], views: [] };
 /** The rows a row waits for. */
 const BLK: Property = { id: 'blk', name: 'Blocked by', type: 'relation', options: [], target: 'self', role: 'blocked_by' };
-const DB_DEPS: Database = { ...DB, properties: [...DB.properties, BLK] };
+/** The row a row stands under (D-064). */
+const PAR: Property = { id: 'par', name: 'Parent item', type: 'relation', options: [], target: 'self', role: 'parent' };
+const DB_DEPS: Database = { ...DB, properties: [...DB.properties, BLK, PAR] };
 
 function timelineView(over: Partial<View> = {}): View {
 	return {
@@ -73,6 +78,7 @@ interface Calls {
 	add: Array<{ group: string | null; day: string }>;
 	scale: Scale[];
 	link: Array<[string, string]>;
+	addsub: Array<{ parent: string; day: string }>;
 	unlink: Array<[string, string]>;
 }
 
@@ -91,6 +97,10 @@ interface Options {
 	place?: Place;
 	/** Dependencies drawn over the relation `blk` of `DB_DEPS`, each link and unlink recorded. */
 	deps?: boolean;
+	/** Nested over the relation `par` of `DB_DEPS` (D-064): the rows opened; each *+ New sub-item* recorded. */
+	nest?: { open?: string[] };
+	/** The ids the filter passes; absent: all. */
+	shown?: string[];
 }
 
 const DEFAULT_ROWS = (): Row[] => [row('r', { due: { date: '2026-12-20', end: '2026-12-22' } }), row('t', { due: { date: '2026-12-09T15:00' } }), row('n')];
@@ -106,8 +116,16 @@ function makeTimeline(options: Options = {}) {
 	const view = (): View => state.get('view') as View;
 	const folded = new SvelteSet<string>();
 	const place: Place = options.place ?? {};
-	const calls: Calls = { set: [], open: [], add: [], scale: [], link: [], unlink: [] };
-	const database = options.deps === true ? DB_DEPS : DB;
+	const calls: Calls = { set: [], open: [], add: [], scale: [], link: [], unlink: [], addsub: [] };
+	const database = options.deps === true || options.nest !== undefined ? DB_DEPS : DB;
+	const shown = (): Row[] => (options.shown === undefined ? rows() : rows().filter((r) => options.shown?.includes(r.id)));
+	const open = new SvelteSet<string>(options.nest?.open ?? []);
+	const sub = (): SubView | null => {
+		if (options.nest === undefined) return null;
+		const tree = treeOf(rows(), PAR.id);
+		const lines = subLines({ shown: shown(), rows: new Map(rows().map((r) => [r.id, r])), tree, open, dim: true, add: options.readonly !== true });
+		return { lines: new Map([[null, lines]]), tree, field: PAR, toggle: (r, on) => void (on ? open.add(r) : open.delete(r)), add: () => null };
+	};
 	const target = document.createElement('div');
 	target.style.cssText = 'width:1000px;padding:20px';
 	document.body.append(target);
@@ -119,10 +137,10 @@ function makeTimeline(options: Options = {}) {
 			return view();
 		},
 		get rows() {
-			return rows();
+			return shown();
 		},
 		get groups() {
-			return view().group === undefined ? [] : groupRows(rows(), view(), database, words);
+			return view().group === undefined ? [] : groupRows(shown(), view(), database, words);
 		},
 		get total() {
 			return rows().length;
@@ -163,7 +181,11 @@ function makeTimeline(options: Options = {}) {
 			state.set('scale', next);
 		},
 		place,
-		deps: options.deps === true ? { field: BLK, link: (from: string, to: string) => void calls.link.push([from, to]), unlink: (from: string, to: string) => void calls.unlink.push([from, to]) } : null
+		deps: options.deps === true ? { field: BLK, link: (from: string, to: string) => void calls.link.push([from, to]), unlink: (from: string, to: string) => void calls.unlink.push([from, to]) } : null,
+		get sub() {
+			return sub();
+		},
+		onaddsub: (parent: string, _group: Group | null, day: string) => void calls.addsub.push({ parent, day })
 	};
 	let app = mount(DatabaseTimeline, { target, props });
 	const drop = (): void => {
@@ -181,6 +203,7 @@ function makeTimeline(options: Options = {}) {
 		place,
 		folded,
 		state,
+		open,
 		/** Draw it again from nothing, as a view shown anew does, over the same place. */
 		redraw: () => {
 			drop();
@@ -544,5 +567,106 @@ describe('dependencies on the timeline', () => {
 		expect(trash.root.querySelector('[data-dep-dot]')).toBeNull();
 		arrow(trash.root, 'r', 'w')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 		expect(trash.calls.unlink).toEqual([]);
+	});
+});
+
+describe('sub-items on the timeline', () => {
+	const under = (id: string): Record<string, Value> => ({ par: { rows: [id] } });
+	/** `a` with `a1` under it, `a1x` under that; `b` at the top. */
+	const family = (more: Record<string, Record<string, Value>> = {}): Row[] => [
+		row('a', { due: { date: '2026-12-20', end: '2026-12-22' }, ...more.a }),
+		row('a1', { due: { date: '2026-12-23' }, ...under('a'), ...more.a1 }),
+		row('a1x', { due: { date: '2026-12-24' }, ...under('a1') }),
+		row('b', { due: { date: '2026-12-21' }, ...more.b })
+	];
+	const drawnRows = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElement>('[data-timeline-row]')].map((el) => el.dataset.row ?? '');
+	const lineOf = (root: HTMLElement, id: string): HTMLElement => root.querySelector(`[data-timeline-row][data-row="${id}"]`) as HTMLElement;
+	const titleOf = (root: HTMLElement, id: string): HTMLElement => lineOf(root, id).querySelector('[data-prop="title"]') as HTMLElement;
+
+	// Mutation: the rows laid flat, a folded row's sub-items drawn, the toggle opening nothing, a sub-item not indented at
+	// its depth, *+ New sub-item* missing under an open parent, handing a day other than today or the one pressed, or
+	// handing *+ New* instead.
+	it('nests the rows under a toggle, and makes a sub-item on today or on the day pressed', () => {
+		const { root, calls } = makeTimeline({ rows: family(), nest: {} });
+		expect(drawnRows(root)).toEqual(['a', 'b']);
+		expect(lineOf(root, 'a').getAttribute('aria-expanded')).toBe('false');
+		(titleOf(root, 'a').querySelector('[data-sub-toggle]') as HTMLElement).click();
+		flushSync();
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect(lineOf(root, 'a1').getAttribute('aria-level')).toBe('2');
+		expect((titleOf(root, 'a1').querySelector('.ind') as HTMLElement).getBoundingClientRect().width).toBeCloseTo(18, 0);
+		expect(calls.set).toEqual([]);
+		const add = root.querySelector('[data-sub-add="a"]') as HTMLElement;
+		add.click();
+		expect(calls.addsub).toEqual([{ parent: 'a', day: '2026-12-25' }]);
+		const addTrack = add.closest('[role="row"]')?.querySelector('[data-add-track]') as HTMLElement;
+		addTrack.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: todayX(root) - 2 * DAY, clientY: addTrack.getBoundingClientRect().top + 10 }));
+		expect(calls.addsub.at(-1)).toEqual({ parent: 'a', day: '2026-12-23' });
+		expect(calls.add).toEqual([]);
+	});
+
+	// Mutation: Alt+→ or Alt+← on a title not opening or folding its row, Alt+Shift+→ not moving it under the row above,
+	// the focus lost with the move, or Alt+→ on the track no longer moving the bar.
+	it('opens, folds and moves a row by the keys on its title, its bar still moved by those on its track', async () => {
+		const { root, calls, app } = makeTimeline({ rows: family(), nest: {} });
+		expect(app().focusRow('a')).toBe(true);
+		key('ArrowLeft');
+		key('ArrowRight', { altKey: true });
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		key('ArrowLeft', { altKey: true });
+		expect(drawnRows(root)).toEqual(['a', 'b']);
+		expect(calls.set).toEqual([]);
+
+		expect(app().focusRow('b')).toBe(true);
+		key('ArrowLeft');
+		key('ArrowRight', { altKey: true, shiftKey: true });
+		expect(calls.set).toEqual([[{ row: 'b', prop: 'par', value: { rows: ['a'] } }]]);
+		await tick();
+		flushSync();
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect((document.activeElement as HTMLElement | null)?.closest('[data-timeline-row]')?.getAttribute('data-row')).toBe('b');
+		expect((document.activeElement as HTMLElement | null)?.dataset.prop).toBe('title');
+		key('ArrowRight');
+		key('ArrowRight', { altKey: true });
+		expect(calls.set.at(-1)).toEqual([{ row: 'b', prop: 'due', value: { date: '2026-12-22' } }]);
+	});
+
+	// Mutation: a parent the filter hides left out (its sub-item at the top) or drawn as a row of its own, not saying
+	// why, its bar dragged or stretched, its side cell edited.
+	it('draws a parent the filter hides dimmed, its bar never moved by hand', () => {
+		const { root, calls } = makeTimeline({ rows: family(), nest: {}, shown: ['a1', 'b'] });
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect(lineOf(root, 'a').hasAttribute('data-dimmed')).toBe(true);
+		expect(lineOf(root, 'a').title).toBe(m.db_sub_dimmed());
+		expect(lineOf(root, 'a1').hasAttribute('data-dimmed')).toBe(false);
+		expect(bar(root, 'a').querySelector('[data-grip]')).toBeNull();
+		const [x, y] = middle(bar(root, 'a'));
+		pointer('pointerdown', x, y, bar(root, 'a'));
+		pointer('pointermove', x + 10, y);
+		pointer('pointermove', x + 2 * DAY, y);
+		pointer('pointerup', x + 2 * DAY, y);
+		flushSync();
+		expect(calls.set).toEqual([]);
+		expect(root.querySelector('[data-undated]')).toBeNull();
+	});
+
+	// Mutation: an arrow drawn to a row folded away (to nowhere), or none once it is opened.
+	it('draws no arrow to a row folded away', () => {
+		const { root, open } = makeTimeline({ rows: family({ a1: { blk: { rows: ['b'] } } }), nest: {}, deps: true });
+		expect(root.querySelector('[data-dep-from="b"][data-dep-to="a1"]')).toBeNull();
+		open.add('a');
+		flushSync();
+		expect(root.querySelector('[data-dep-from="b"][data-dep-to="a1"]')).not.toBeNull();
+	});
+
+	// Mutation: no toggle without the table at the left, or a press on it dating the row or opening it.
+	it("stands the toggle in the track's corner without the table at the left", () => {
+		const { root, calls } = makeTimeline({ rows: family(), nest: {}, view: timelineView({ noSide: true }) });
+		const toggle = lineOf(root, 'a').querySelector('[data-track] .corner [data-sub-toggle]') as HTMLElement;
+		toggle.click();
+		flushSync();
+		expect(drawnRows(root)).toEqual(['a', 'a1', 'b']);
+		expect(calls.set).toEqual([]);
+		expect(calls.open).toEqual([]);
 	});
 });

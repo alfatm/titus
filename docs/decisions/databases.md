@@ -582,7 +582,7 @@ a table at the left.
 | A worked-out date | a formula's, a rollup's, the times of making and editing, or an end read from one: the bar stands still, dashed, and says why |
 | A row without a date | its line is empty, and a press there sets that day; such rows are counted under the view |
 | *+ New* | under the rows or each group: at the left, a row on today; in the track, on the day under the pointer, a ghost showing where |
-| Rows | grouped, folded, filtered, sorted and searched as a list's; nothing is ticked, nor dragged up or down |
+| Rows | grouped, folded, filtered, sorted and searched as a list's; nothing is ticked, nor dragged up or down; nested as a table is (D-064) |
 | Many rows | lines of one height, only those near the window drawn; the scale's labels only near the window too |
 | A locked database, one in the trash, a phone, print | as a calendar; on a phone the table at the left is the title alone, narrow |
 | Dependencies | arrows from a bar's end to what waits for it, a dot at a bar's end to link, a press on an arrow to unlink; *Show arrows* in the settings (D-065) |
@@ -624,13 +624,14 @@ the role of parent: its value names a row's parent, its other side lists the sub
 | Never a row's parent | the row itself and what stands under it: refused by the picker, a drop and a paste, on its other side too; a row chosen there as a sub-item moves, its old parent let go |
 | A parent trashed or moved out | its sub-items stand at the top level; their value is kept |
 | How a view shows them | *Nested* (the default), *Parent items only* (counts, calculations, CSV, the panel's next and previous too), *Flat* |
-| Nested | in a table and a list: indented, a toggle, siblings in the view's order; folded at first, open or folded for each member, kept in the browser per view; *Expand all* and *Collapse all*; words in the search box open everything |
+| Nested | in a table, a list and a timeline: indented, a toggle, siblings in the view's order; folded at first, open or folded for each member, kept in the browser per view; *Expand all* and *Collapse all*; words in the search box open everything |
 | A sub-item whose parent the filter hides | its parents drawn dimmed above it, saying why; they are not counted, ticked, copied, calculated or exported; a grouped view brings in no parent, a sub-item whose parent is in another group stands at its group's top |
 | Counts and calculations | over every row the filter keeps, folded ones included |
 | A board, a gallery, a calendar | every row; a card says `↳ 2/5` with a bar of the share done: done by the first status's *Done* group, else the first checkbox; with neither, the count alone |
 | *+ New sub-item* | under an open parent's sub-items and in a row's menu: made after the last sibling with the filter's values and the default template, the parent opened, its title to type |
 | Dragged | onto a row's middle: under it, which opens; near its edge: beside it at its level, placed when no sort stands; below the last row: the top level; never onto itself or what stands under it; grouped, the group's value written too; place and parent one step |
 | Keys on a title | Alt+→ and Alt+← open and fold; Alt+Shift+→ moves the row under the row above at its level, Alt+Shift+← out to its parent's level, after its parent; arrows walk what is drawn |
+| In a timeline | the title at its depth in the table at the left, or, without that table, the toggle in the track's corner; *+ New sub-item* makes a row on today, or on the day pressed in its track; a dimmed parent's bar is drawn and never moved by hand; Alt+← → on the track still move the bar; rows are not dragged into one another, and no arrow of a dependency (D-065) runs to a row folded away |
 | Ticks | only what is drawn; a parent ticked is one row; *Move to trash* on a parent leaves its sub-items at the top level and says how many |
 | A row duplicated | keeps its parent |
 | A row's page | its parents as a path, its sub-items with `3/5 done (60%)`, each a link marked done or not, *+ Add sub-item*; from the rows read for its relations, nothing read twice |

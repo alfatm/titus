@@ -434,7 +434,7 @@
 							{:else}
 								<p class="note">{m.db_sub_mode()}: {modeLabel(view.sub)}</p>
 							{/if}
-							{#if view.sub === undefined && view.kind !== 'table' && view.kind !== 'list'}
+							{#if view.sub === undefined && view.kind !== 'table' && view.kind !== 'list' && view.kind !== 'timeline'}
 								<p class="note">{m.db_sub_layout()}</p>
 							{/if}
 							{#if onopenall !== undefined}
