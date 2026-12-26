@@ -324,10 +324,11 @@ export class DatabaseRows {
 		if (maybe && this.entries.has(row)) this.ask([row]);
 	}
 
-	/** New rows after the row `after` (null: first), shown at once; answers their ids. */
-	create(after: string | null, rows: readonly Omit<NewRow, 'id'>[]): string[] {
+	/** New rows after the row `after` (null: first), shown at once; answers their ids, drawn here unless given (a button's
+	 * press draws them as it works itself out, D-071). */
+	create(after: string | null, rows: readonly (Omit<NewRow, 'id'> & { id?: string })[]): string[] {
 		if (this.destroyed || rows.length === 0) return [];
-		const made = rows.map((r) => ({ ...r, id: crypto.randomUUID() }));
+		const made = rows.map((r) => ({ ...r, id: r.id ?? crypto.randomUUID() }));
 		this.make(after, made);
 		return made.map((r) => r.id);
 	}

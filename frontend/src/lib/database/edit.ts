@@ -20,7 +20,7 @@ import type { Keyed } from '#lib/editor/model/order';
 import { LOCAL } from '#lib/editor/model/page';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { AUTOMATIONS, AUTOMATIONS_MAX, SETS_MAX, storedSet } from './automations';
-import { STEPS, copySteps } from './buttons';
+import { ButtonEdit, STEPS, copySteps } from './buttons';
 import type { SetTo, Trigger } from './automations';
 import { calcsFor } from './calc';
 import { chartValueFits } from './chart';
@@ -123,6 +123,11 @@ export class DatabaseEdit {
 		this.set = set;
 		this.props = doc.getMap('props');
 		this.views = doc.getMap('views');
+	}
+
+	/** The changes of this database's buttons' labels, colours and steps (D-071). */
+	buttons(): ButtonEdit {
+		return new ButtonEdit(this.doc);
 	}
 
 	/** Run `fn` as one local transaction; its answer is the method's. */

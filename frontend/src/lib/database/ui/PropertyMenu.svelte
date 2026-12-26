@@ -46,11 +46,12 @@
 	import { fieldsOf } from '../formula/columns';
 	import { toTyped } from '../formula/names';
 	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
-	import type { Database, Field, NumberFormat, Option, PropertyType, RollupCalc, Row, Sort, StatusGroup, View, Words } from '../types';
+	import type { Database, Field, NumberFormat, Option, PropertyType, ReadWords, RollupCalc, Row, Sort, StatusGroup, View } from '../types';
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
 	import { toast } from '#lib/ui/toast.svelte';
 	import FormulaEditor from './FormulaEditor.svelte';
+	import ButtonEditor from './ButtonEditor.svelte';
 	import { relatedFields, rollupCalcs } from '../rollup';
 	import { rollupCalcLabel } from './rollup-words';
 	import { fieldName, madeAs, statusGroupLabel, typeIcon, typeLabel } from './labels';
@@ -72,7 +73,8 @@
 		onopen,
 		relations = null,
 		words,
-		sample
+		sample,
+		members = []
 	}: {
 		database: Database;
 		/** Null: no view (a row's page): sorting, filtering, hiding, wrapping and the width are absent. */
@@ -92,10 +94,12 @@
 		onopen?: (propId: string) => void;
 		/** The related databases, read by the owner: a relation's other side is shown or hidden through them. */
 		relations?: Relations | null;
-		/** The words a formula's result is said in. */
-		words: Words;
+		/** The words a formula's result is said in, and a button's values. */
+		words: ReadWords;
 		/** The first row shown, whose result a formula's editor says. */
 		sample?: Row;
+		/** The members a button's step may set as a person. */
+		members?: readonly { id: string; name: string }[];
 	} = $props();
 
 	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
@@ -110,10 +114,12 @@
 	const column = $derived(view?.columns.find((c) => c.prop === given.id));
 	/** The type the property was made as: a formula's own, whatever its result. */
 	const type = $derived(field === undefined ? undefined : madeAs(field));
-	/** What stands in the menu's place: the list of types, a formula's editor, or an option's editor. A formula with no
-	 * text yet opens on its editor. */
+	/** What stands in the menu's place: the list of types, a formula's editor, a button's (D-071), or an option's editor.
+	 * A formula with no text yet opens on its editor, a button with no step on its. */
 	// svelte-ignore state_referenced_locally
-	let panel = $state<'type' | 'formula' | { option: string } | null>(madeAs(given) === 'formula' && (given.expr ?? '') === '' ? 'formula' : null);
+	let panel = $state<'type' | 'formula' | 'button' | { option: string } | null>(
+		madeAs(given) === 'formula' && (given.expr ?? '') === '' ? 'formula' : given.type === 'button' && edit !== null && (given.button?.steps.length ?? 0) === 0 ? 'button' : null
+	);
 	let formula = $state<FormulaEditor | undefined>(undefined);
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let typeButton = $state<HTMLButtonElement | null | undefined>(undefined);
@@ -341,7 +347,7 @@
 >
 	<PopoverContent class="db-pop" {anchor} side="bottom" align="start" sideOffset={4} aria-label={m.db_prop_menu({ name: field === undefined ? '' : fieldName(field) })}>
 		{#if field !== undefined && type !== undefined}
-			<div class="pm" class:wide={panel === 'formula'} data-property-menu>
+			<div class="pm" class:wide={panel === 'formula' || panel === 'button'} data-property-menu>
 				{#if panel === 'type'}
 					<div class="top">
 						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={() => (panel = null)}>
@@ -350,7 +356,7 @@
 						<span class="hd">{m.db_prop_type()}</span>
 					</div>
 					<div class="list" role="radiogroup" aria-label={m.db_prop_type()}>
-						{#each MENU_TYPES as type (type)}
+						{#each MENU_TYPES.filter((one) => one !== 'button') as type (type)}
 							{@const Icon = typeIcon(type)}
 							<button type="button" class="pb" role="radio" aria-checked={madeAs(field) === type} onclick={() => pickType(type)}>
 								<Icon size={15} aria-hidden="true" /><span class="lb">{typeLabel(type)}</span>
@@ -366,7 +372,15 @@
 						<span class="hd">{fieldName(field)}</span>
 					</div>
 					<FormulaEditor bind:this={formula} {field} fields={fieldsOf(database)} {edit} {sample} {words} autofocus />
-				{:else if panel !== null && edit !== null}
+				{:else if panel === 'button' && edit !== null}
+					<div class="top">
+						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={() => (panel = null)}>
+							<ArrowLeft size={15} aria-hidden="true" />
+						</button>
+						<span class="hd">{fieldName(field)}</span>
+					</div>
+					<ButtonEditor {database} {field} {edit} {words} {members} {relations} {ondeleted} />
+				{:else if panel !== null && panel !== 'button' && edit !== null}
 					<OptionEdit {field} optionId={panel.option} {edit} ondone={() => (panel = null)} {ondeleted} />
 				{:else}
 					{@const Icon = typeIcon(type)}
@@ -419,7 +433,12 @@
 							<code class="val expr">{toTyped(field.expr ?? '', fieldsOf(database))}</code><ChevronRight size={14} aria-hidden="true" />
 						</button>
 					{/if}
-					{#if edit !== null && !isTitle && type !== 'relation'}
+					{#if type === 'button' && edit !== null}
+						<button type="button" class="pb" aria-expanded="false" onclick={() => (panel = 'button')} data-button-open>
+							<span class="lb">{m.db_btn_edit()}</span><span class="val">{field.button?.steps.length ?? 0}</span><ChevronRight size={14} aria-hidden="true" />
+						</button>
+					{/if}
+					{#if edit !== null && !isTitle && type !== 'relation' && type !== 'button'}
 						<button type="button" class="pb" bind:this={typeButton} aria-expanded="false" onclick={() => (panel = 'type')}>
 							<span class="lb">{m.db_prop_type()}</span><span class="val">{typeLabel(type)}</span><ChevronRight size={14} aria-hidden="true" />
 						</button>

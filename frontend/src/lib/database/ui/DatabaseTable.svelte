@@ -1185,6 +1185,12 @@
 			return;
 		}
 		if (ctrl) return;
+		// a button's cell presses its button (D-071)
+		if (press && field.type === 'button') {
+			event.preventDefault();
+			cell.querySelector<HTMLButtonElement>('[data-db-button]')?.click();
+			return;
+		}
 		if (event.key === 'Enter' || event.key === 'F2') {
 			event.preventDefault();
 			if (readonly && field.type === 'title' && event.key === 'Enter') onopen(row.row.id);
@@ -1517,6 +1523,7 @@
 		{database}
 		{view}
 		{words}
+		{members}
 		sample={rows[0]}
 		field={propMenu.field}
 		edit={readonly ? null : edit}
@@ -1536,7 +1543,7 @@
 		after={columns.at(-1)?.field.id}
 		{view}
 		onmade={(id, type) => {
-			if (type === 'formula' || type === 'rollup') openPropMenu(id);
+			if (type === 'formula' || type === 'rollup' || type === 'button') openPropMenu(id);
 		}}
 		onclose={() => (newProp = null)}
 	/>
