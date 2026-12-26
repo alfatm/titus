@@ -6,7 +6,7 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055, D-056).
+database. The second wave is being built (D-053, D-055, D-056, D-057).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -228,3 +228,61 @@ of one shows in both; the views of a removed block stay in the database's docume
   a view's change and the database's lock no longer agree.
 - A block always showing the database's own views: simplest, but a page could not show its own slice of a shared
   database without changing the database's page under the team.
+
+## D-057. A formula is worked out in each reader's browser and stored nowhere (2026-12-26)
+
+*Its language, its types and its working out are built; the property that holds a formula, its column and its help
+are not yet.*
+
+**Problem:** a team wants columns made from the others: a price with its tax, the days left to a due date, a word for
+a status. offidia works formulas out in its one browser over its one document, takes a column's type from the first
+row that holds something, keeps names in the text and rewrites them on a rename, and lets `replace` and `test` take
+regular expressions. In Titus many members read one database at once, its rows are documents of their own (D-052),
+and a formula one member writes runs in every reader's browser.
+
+**Decision:** a formula is a text kept in its property. Each reader's browser works it out over the rows it was sent,
+as it does filters (D-052), and puts the result among the row's values, so filters, sorts, groups, search in the view
+and a CSV read it as any value. No result is stored.
+
+| What | The contract |
+|---|---|
+| Stored | the formula's text, each property in it as `prop("#<id>")` |
+| Typed and shown | `prop("Name")` or a bare name; a name that two live properties bear, or that begins with `#`, is shown by its id; a typed name that no property bears, or that two bear, is refused |
+| A property renamed | changes no formula |
+| The language | offidia's: numbers; texts in `"…"`, `'…'`, `“…”` or `«…»`; `true`, `false`; `+ - * / % ^`; `== != < > <= >=`; `&& \|\| !` and `and or not`; `a ? b : c`; `x.f(y)` as `f(x, y)`; functions' names in any case; a bare name that is a function's is the function |
+| Limits | a formula 5 000 characters and 100 deep; a text it makes 20 000 characters, a list 1 000 items, cut as they are made |
+| Types | number, text, check, date, list, and the empty value `""`, which joins any type; known from the formula alone, never from the rows; two branches of different types make a text |
+| Strict | arithmetic takes numbers, and a fault names `toNumber` for a text, `dateAdd` for a date; `and`, `or`, `not`, `if` take a check; a comparison takes two of one type |
+| A property read | title, text, URL, e-mail, phone, select, status: a text; number: a number; checkbox: a check; multi-select, person, relation, created by, edited by: a list of names; date: a date; created and edited: a date with its time in the reader's zone; a formula: its own type |
+| An empty value | 0 in arithmetic; a comparison with an empty side is false; two empties are equal, an empty and 0 are not |
+| Dates | wall clocks, worked out on their own fields; `now()` and `today()` are the reader's; a month added to the 31st lands on the month's last day; a year past 2199 or before 1900 is empty; `day` is 1 (Monday) to 7 |
+| Texts | `replace`, `replaceAll` and `contains` take plain text; no `test`; lengths and slices count characters; ordered as the reader's language orders them |
+| Formulas naming formulas | worked out in the order they lean on one another; each on a ring, and each leaning on one, shows *cycle*; one leaning on a broken formula shows *broken*, naming it |
+| The result in a row | under the formula's id: a number, a text, a ticked check, a date, a list as its names joined by `, `; false and empty are no value; what a row holds there itself is never read |
+| Not in the language | regular expressions, a moment's milliseconds (`timestamp`, `fromTimestamp`), a row's id |
+
+**Why:**
+- A result stored would be a second truth to keep in step: every row rewritten whenever a value, a formula or a related
+  row changes, and stale the day after for anything that reads `today()`.
+- Ids in the text: a rename writes nothing, and a formula never slides to another property of the same name.
+- A type known without rows: a column's operators, calculations and format stay put as rows come, go or are filtered,
+  and a mistake is said while it is typed, not met in some row later.
+- Plain texts: one pattern that backtracks without end, run over 10 000 rows in every reader's browser, hangs the tab of
+  everyone who opens the database.
+- Wall clocks: a date value is one (D-044); arithmetic through the reader's zone would move an hour across a summer time
+  and give two members two answers.
+- The cost: every reader works every formula out on every opening (about 80 ms for 10 000 rows and 20 formulas on a
+  laptop of 2026); the server's search does not find a row by a formula's result; `now()` answers each reader's own
+  clock; formulas offidia and Notion take (`"3" * 2`, `if(1, …)`) are refused until written with `toNumber` or a
+  comparison; the stored text is unreadable without its properties' names.
+
+**Rejected:**
+- Worked out on the server and kept beside the values: one answer for everyone and found by search, but a write into
+  every row of a database at each change, the whole language written a second time in Rust, and results stale whenever
+  a related database or the day moves on.
+- JavaScript run in a sandbox: the whole language for nothing, but a member's code running in every reader's tab, where
+  no sandbox stops a loop, and a way out of it would act as the reader.
+- Types taken from the rows, as offidia does: a column's type moves with its rows, and a filter or a calculation set on
+  it breaks when the first row with a value changes.
+- Names kept in the text and rewritten on a rename, as offidia does: a rename writes into every formula, a rename while
+  another member edits a formula is lost, and two properties of one name are mixed.
