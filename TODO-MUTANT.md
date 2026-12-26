@@ -2772,3 +2772,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/rows.test.ts › stores each value through toStore and answers only what changed: let `set` write the other side of a relation.
 - frontend/src/lib/database/ui/menus.browser.test.ts › renames on Enter, a blank name taking its type's, and changes the type from the list: offer a relation among a property's types.
 - frontend/src/lib/database/ui/menus.browser.test.ts › a new property is made of the name typed and the type picked, after the one given, in the view too: offer a relation among a new property's types.
+- backend/crates/collab/src/copy_tests.rs › a_row_copied_alone_stays_related_to_the_rows_it_was: the page copied re-pointed at its own copy.

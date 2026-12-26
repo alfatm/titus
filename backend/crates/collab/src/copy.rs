@@ -45,6 +45,8 @@ pub struct CopySpec<'a> {
     pub title: Option<&'a str>,
     /// Every page of the copied set: its original id → its copy's id.
     pub remap: &'a HashMap<Uuid, Uuid>,
+    /// The page copied, the one of the set every other stands under: the page it stands under is not copied.
+    pub top: Uuid,
     /// The original page this document is: its own live blocks take their ids from `blocks[page]`.
     pub page: Uuid,
     /// Every page of the copied set: its original id → the ids [`fresh_block_ids`] drew for its document.
@@ -256,7 +258,7 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
         // 6. A database's properties and views and a row's values, as they stand under their own ids.
         for (name, source, target) in &database_roots {
             let maps = *name != VALUES;
-            let carried = copy_database_root(source, &read, target, &mut txn, name, maps, spec.remap)?;
+            let carried = copy_database_root(source, &read, target, &mut txn, name, maps, spec)?;
             written |= carried;
         }
     }
@@ -285,13 +287,13 @@ fn copy_database_root<T: ReadTxn>(
     txn: &mut TransactionMut<'_>,
     name: &str,
     maps: bool,
-    remap: &HashMap<Uuid, Uuid>,
+    spec: &CopySpec<'_>,
 ) -> erris::Result<bool> {
     let mut written = false;
     for (key, value) in source.iter(read) {
         match value {
             Out::Any(held) => {
-                let carried = relation_remapped(name, key, held, remap);
+                let carried = relation_remapped(name, key, held, spec);
                 target.insert(txn, key, carried);
             }
             Out::YMap(nested) if maps => {
@@ -300,7 +302,7 @@ fn copy_database_root<T: ReadTxn>(
                 }
                 let inner = target.insert(txn, key, MapPrelim::default());
                 let path = format!("{name}.{key}");
-                copy_database_root(&nested, read, &inner, txn, &path, maps, remap)?;
+                copy_database_root(&nested, read, &inner, txn, &path, maps, spec)?;
             }
             _ => return Err(erris::report!("{name:?} holds under {key:?} a value a copy cannot carry")),
         }
@@ -316,11 +318,13 @@ const ROWS: &str = "rows";
 
 /// The plain value `held`, found under `key` at `path` of a database's or a row's document, as its copy holds it: a
 /// property's `target` (at `props.<id>`) and the ids of a row's `rows` value (at `values`) that name a page of
-/// `remap` name its copy; everything else, and a value none of whose ids change, as it stood.
-fn relation_remapped(path: &str, key: &str, held: Any, remap: &HashMap<Uuid, Uuid>) -> Any {
+/// the set name its copy; everything else, and a value none of whose ids change, as it stood. A row that is itself the
+/// page copied is named as it stood too: its database is not copied, so its copy is a new row beside it, and what was
+/// related to the row is not related to that one.
+fn relation_remapped(path: &str, key: &str, held: Any, spec: &CopySpec<'_>) -> Any {
     let property = path.strip_prefix("props.").is_some_and(|id| !id.contains('.'));
     if property && key == TARGET {
-        return remapped_page(&held, remap).unwrap_or(held);
+        return remapped_page(&held, spec.remap).unwrap_or(held);
     }
     if path != VALUES {
         return held;
@@ -335,12 +339,12 @@ fn relation_remapped(path: &str, key: &str, held: Any, remap: &HashMap<Uuid, Uui
     let ids: Vec<Any> = rows
         .iter()
         .map(|row| {
-            match remapped_page(row, remap) {
-                Some(copy) => {
+            match remapped_page(row, spec.remap) {
+                Some(copy) if !names(row, spec.top) => {
                     changed = true;
                     copy
                 }
-                None => row.clone(),
+                _ => row.clone(),
             }
         })
         .collect();
@@ -350,6 +354,11 @@ fn relation_remapped(path: &str, key: &str, held: Any, remap: &HashMap<Uuid, Uui
     let mut fields: HashMap<String, Any> = (**fields).clone();
     fields.insert(ROWS.to_owned(), Any::Array(ids.into()));
     Any::Map(fields.into())
+}
+
+/// Whether `held` names the page `page`.
+fn names(held: &Any, page: Uuid) -> bool {
+    matches!(held, Any::String(id) if Uuid::parse_str(id).is_ok_and(|id| id == page))
 }
 
 /// The copy's id, written as the editor writes one, of the page `held` names when `remap` holds it; `None` otherwise.
