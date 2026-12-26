@@ -68,6 +68,7 @@ export function row(id: string, title: string, values: ReadonlyMap<string, Value
 		createdAt: '2026-12-01T10:00:00.000Z',
 		editedBy: 'm2',
 		editedAt: '2026-12-02T10:00:00.000Z',
+		number: 1,
 		values
 	};
 }

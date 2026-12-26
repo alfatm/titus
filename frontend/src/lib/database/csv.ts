@@ -8,13 +8,14 @@
 import { dateText } from '#lib/editor/model/date';
 import { exportName } from '#lib/editor/model/markdown';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { NO, YES, momentOf, numberIn, parseValue, relatedTitles, rowValue, typedDate, typedNumber } from './values';
+import { NO, YES, filesText, momentOf, numberIn, parseValue, relatedTitles, rowNumberLabel, rowValue, typedDate, typedNumber } from './values';
 import { NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, isComputed, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
  * range's end after an arrow, options and people by name, a moment as the server sent it; a relation's rows by their
- * titles, which do not read back in yet. */
+ * titles, which do not read back in yet; a row's number as shown, after its prefix (D-058); files as `filesText`
+ * says them, an upload by its name, which does not read back in, a link by its address, which does (D-059). */
 function csvText(field: Field, row: Row, words: Words): string {
 	const moment = momentOf(field, row);
 	if (moment !== undefined) return moment;
@@ -22,6 +23,7 @@ function csvText(field: Field, row: Row, words: Words): string {
 	if (field.type === 'checkbox') return v === undefined ? 'No' : 'Yes';
 	if (v === undefined) return '';
 	if ('text' in v) return v.text;
+	if (field.type === 'row_number' && 'number' in v) return rowNumberLabel(field, v.number);
 	if ('number' in v) return String(v.number);
 	if ('check' in v) return 'Yes';
 	if ('options' in v) {
@@ -30,6 +32,7 @@ function csvText(field: Field, row: Row, words: Words): string {
 	}
 	if ('date' in v) return v.end === undefined ? dateText(v.date) : `${dateText(v.date)} → ${dateText(v.end)}`;
 	if ('rows' in v) return relatedTitles(field, v.rows, words).join(', ');
+	if ('files' in v) return filesText(v.files);
 	return v.people.map((id) => words.member(id)).join(', ');
 }
 
@@ -41,7 +44,7 @@ function csvCell(text: string): string {
 }
 
 /** A cell without the apostrophe `csvCell` defused it with, so a phone (`+7 900…`) comes back as it was. */
-function csvPlain(text: string): string {
+export function csvPlain(text: string): string {
 	return /^'[=+\-@]/.test(text) ? text.slice(1) : text;
 }
 
@@ -120,7 +123,7 @@ export interface CsvImport {
 	left: Left[];
 }
 
-const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
+export const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
 /** A day with its year, in digits or with its month's name (`December 25, 2026`, as Notion exports one), and a time. */
 const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}|\d{1,2}\s\p{L}{3,}\.?\s\d{4}(?:\sг\.?)?)(?:[T\s]\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)?`;
 const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`, 'u');
@@ -251,7 +254,7 @@ const TEXT_VALUE_TYPES: ReadonlySet<PropertyType> = new Set(['text', 'url', 'ema
 
 /** A cell of a text's type past `TEXT_MAX` characters (code points, as the server counts them), trimmed and cut to
  * them; null for any other. */
-function cutText(property: Property, text: string): string | null {
+export function cutText(property: Property, text: string): string | null {
 	const t = text.trim();
 	if (!TEXT_VALUE_TYPES.has(property.type) || t.length <= TEXT_MAX) return null;
 	const chars = Array.from(t);
@@ -260,12 +263,12 @@ function cutText(property: Property, text: string): string | null {
 
 /** One cell as a value of `property`, making the options it names that the property has not, within its limit and
  * unless the database is `locked`. */
-function cellValue(
+export function cellValue(
 	property: Property,
 	fresh: boolean,
 	text: string,
 	words: ReadWords,
-	out: CsvImport,
+	out: Pick<CsvImport, 'options'>,
 	locked: boolean
 ): Value | null | 'unreadable' | 'too_many_options' | 'locked' {
 	const parsed = parseValue(property, text, words);

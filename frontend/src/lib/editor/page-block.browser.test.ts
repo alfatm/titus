@@ -22,6 +22,7 @@ import { focusAt } from './editor-test-utils';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
 import type { NewBlock } from './model/schema';
+import type { NewDatabaseKind } from '#lib/database/create';
 import type { MentionPage, PageOps, PageTarget } from './page-ops';
 
 // The row and the *Sub-page* pick open pages through `goto`; the spy stands in for the router.
@@ -57,25 +58,43 @@ async function closedMenu(): Promise<void> {
 }
 
 /** A `PageOps` for these tests: `pages()` answers `list`, `createChild` answers `child`, `targets()`
- * answers `targets`, and `fire` wakes the `watchPages` subscribers as a fresh tree answer does. */
+ * answers `targets`, `createDatabase` answers `database`, and `fire` wakes the `watchPages` subscribers as a fresh
+ * tree answer does. */
 function stubOps(
 	list: () => MentionPage[] | undefined,
 	child: () => string | null = () => null,
-	targets: PageTarget[] = []
-): { ops: PageOps; fire: () => void; createChild: ReturnType<typeof vi.fn> } {
+	targets: PageTarget[] = [],
+	database: () => string | null = () => null
+): {
+	ops: PageOps;
+	fire: () => void;
+	createChild: ReturnType<typeof vi.fn>;
+	createDatabase: ReturnType<typeof vi.fn<(kind: NewDatabaseKind) => Promise<string | null>>>;
+} {
 	const subs = new Set<() => void>();
 	const createChild = vi.fn(async () => child());
+	const createDatabase = vi.fn(async (_kind: NewDatabaseKind) => database());
 	const ops: PageOps = {
 		targets: async () => targets,
 		append: async () => ({ ok: true, count: 0 }),
 		createChild,
+		createDatabase,
 		pages: list,
 		watchPages: (cb) => {
 			subs.add(cb);
 			return () => subs.delete(cb);
 		}
 	};
-	return { ops, fire: () => subs.forEach((cb) => cb()), createChild };
+	return { ops, fire: () => subs.forEach((cb) => cb()), createChild, createDatabase };
+}
+
+/** Click the open menu's row whose hint reads `hint`: two rows may share a label (*Table*). */
+async function pickByHint(hint: string): Promise<void> {
+	const box = await opened();
+	const row = [...box.querySelectorAll<HTMLElement>('.item')].find((one) => one.querySelector('small')?.textContent?.trim() === hint);
+	if (row === undefined) throw new Error(`no row hinted ${hint}`);
+	row.click();
+	await tick();
 }
 
 const editors: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
@@ -311,7 +330,7 @@ describe('link to page', () => {
 		await focusAt(user, h.txt(h.ids[0]), 0);
 		await user.keyboard('/link');
 		await opened();
-		expect(rowLabels()).toEqual(['Link to page', 'Web bookmark']);
+		expect(rowLabels()).toEqual(['Link to page', 'Linked view of a database', 'Web bookmark']);
 		await user.keyboard('{Enter}');
 		await expect.poll(() => filterInput() !== null).toBe(true);
 		await expect.poll(rowLabels).toEqual(['Alpha', 'Beta']);
@@ -335,7 +354,7 @@ describe('link to page', () => {
 		await focusAt(user, h.txt(h.ids[0]), 0);
 		await user.keyboard('/link');
 		await opened();
-		expect(rowLabels()).toEqual(['Link to page', 'Web bookmark']);
+		expect(rowLabels()).toEqual(['Link to page', 'Linked view of a database', 'Web bookmark']);
 		await user.keyboard('{Enter}');
 		await expect.poll(() => filterInput() !== null).toBe(true);
 		await expect.poll(rowLabels).toEqual(['Alpha', 'Beta']);
@@ -373,5 +392,149 @@ describe('link to page', () => {
 		e.undo.destroy();
 		e.doc.destroy();
 		e.container.remove();
+	});
+});
+
+describe('database', () => {
+	const KINDS: Array<{ kind: NewDatabaseKind; query: string; hint: () => string }> = [
+		{ kind: 'table', query: '/table', hint: m.slash_db_table_hint },
+		{ kind: 'board', query: '/board', hint: m.slash_db_board_hint },
+		{ kind: 'list', query: '/list', hint: m.slash_db_list_hint }
+	];
+
+	it('each kind makes one database of that kind and places its block in the empty block\'s place, navigating nowhere', async () => {
+		// Mutation caught: a row asking for another kind (or the first shape's kind dropped), `createDatabase` run twice,
+		// the empty block converted to a database block or left standing above it, a `set` given to a new database's
+		// block (its own views would never show), or a navigation added.
+		for (const one of KINDS) {
+			const { ops, createDatabase } = stubOps(() => [], () => null, [], () => `db-${one.kind}`);
+			const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
+			const user = userEvent.setup();
+			await focusAt(user, h.txt(h.ids[0]), 0);
+			await user.keyboard(one.query);
+			await pickByHint(one.hint());
+			await expect.poll(() => h.model.blocks().map((b) => b.type), { timeout: 3000 }).toEqual(['database']);
+			const block = h.model.blocks()[0];
+			expect(block?.page).toBe(`db-${one.kind}`);
+			expect(block?.set).toBe(undefined);
+			expect(h.model.block(h.ids[0])).toBe(undefined);
+			expect(createDatabase.mock.calls).toEqual([[one.kind]]);
+			expect(gotoStub).not.toHaveBeenCalled();
+			await closedMenu();
+		}
+	});
+
+	it('in `abc /board`, the text stays and the database block follows it; one Ctrl+Z takes it and gives the text back', async () => {
+		// Mutation caught: a block with text removed for the database block (its text lost); the cut and the insert stored
+		// as two steps (one Ctrl+Z leaves half); the database block placed before the text.
+		const { ops } = stubOps(() => [], () => null, [], () => 'db-9');
+		const h = await pageWith([{ type: 'p', html: 'abc ', indent: 0 }], ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 4);
+		await user.keyboard('/board');
+		await pickByHint(m.slash_db_board_hint());
+		await expect.poll(() => h.model.blocks().map((b) => b.type)).toEqual(['p', 'database']);
+		expect(h.model.block(h.ids[0])?.html).toBe('abc ');
+		await focusAt(user, h.txt(h.ids[0]), 4);
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => h.model.blocks().map((b) => [b.type, b.html])).toEqual([['p', 'abc /board']]);
+	});
+
+	it('one Ctrl+Z after a database made in an empty block leaves the page as it was', async () => {
+		// Mutation caught: the empty block's removal and the database block's insert stored as two steps (one Ctrl+Z
+		// leaves an empty page or two blocks), or the typed `/board` not given back.
+		const { ops } = stubOps(() => [], () => null, [], () => 'db-8');
+		const h = await pageWith(
+			[
+				{ type: 'p', html: 'Top', indent: 0 },
+				{ type: 'p', html: '', indent: 0 }
+			],
+			ops
+		);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[1]), 0);
+		await user.keyboard('/board');
+		await pickByHint(m.slash_db_board_hint());
+		await expect.poll(() => h.model.blocks().map((b) => b.type)).toEqual(['p', 'database']);
+		await focusAt(user, h.txt(h.ids[0]), 3);
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => h.model.blocks().map((b) => [b.id, b.type, b.html])).toEqual([
+			[h.ids[0], 'p', 'Top'],
+			[h.ids[1], 'p', '/board']
+		]);
+	});
+
+	it('a database the server refuses is said in a toast and leaves the text as typed', async () => {
+		// Mutation caught: no word at all; the `/query` cut anyway, or a block placed naming no database; an empty undo
+		// step recorded for the failure.
+		const { ops } = stubOps(() => [], () => null, [], () => null);
+		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 0);
+		await user.keyboard('/table');
+		await pickByHint(m.slash_db_table_hint());
+		await expect.poll(() => toastText()).toBe(m.toast_database_failed());
+		expect(h.model.blocks().map((b) => [b.type, b.html])).toEqual([['p', '/table']]);
+	});
+
+	it('the linked view lists the standing databases alone, with their path, and a pick shows one with a place of its own', async () => {
+		// Mutation caught: ordinary pages listed beside the databases; the path left out of a row; a pick making a database
+		// (`createDatabase` called) or placing a block with no `set`, or one not of 12 id characters, so the database's
+		// own views would show and be changed from here.
+		const pages: MentionPage[] = [
+			{ id: 'p1', title: 'Notes', icon: null, path: '' },
+			{ id: 'd1', title: 'Tasks', icon: null, path: 'Work', database: true },
+			{ id: 'd2', title: 'People', icon: null, path: '', database: true }
+		];
+		const { ops, createDatabase } = stubOps(() => pages);
+		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 0);
+		await user.keyboard('/linked');
+		await opened();
+		expect(rowLabels()).toEqual(['Linked view of a database']);
+		await user.keyboard('{Enter}');
+		await expect.poll(() => filterInput() !== null).toBe(true);
+		await expect.poll(rowLabels).toEqual(['Tasks', 'People']);
+		expect(menuBox()?.querySelector('.item small')?.textContent?.trim()).toBe('Work');
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.blocks().map((b) => b.type)).toEqual(['database']);
+		const block = h.model.blocks()[0];
+		expect(block?.page).toBe('d1');
+		expect(block?.set).toMatch(/^[A-Za-z0-9_-]{12}$/);
+		expect(createDatabase).not.toHaveBeenCalled();
+		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
+	it('with no database standing, the picker says so; the tree answering later fills it', async () => {
+		// Mutation caught: an empty picker saying nothing (or one row per ordinary page), or the picker never refilled when
+		// the tree's answer comes.
+		let pages: MentionPage[] | undefined = undefined;
+		const { ops, fire } = stubOps(() => pages);
+		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 0);
+		await user.keyboard('/linked');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => filterInput() !== null).toBe(true);
+		await expect.poll(rowLabels).toEqual([m.slash_db_linked_none()]);
+		pages = [{ id: 'd1', title: 'Tasks', icon: null, path: '', database: true }];
+		fire();
+		await expect.poll(rowLabels).toEqual(['Tasks']);
+		await user.keyboard('{Escape}');
+		await expect.poll(() => filterInput() === null).toBe(true);
+		expect(h.model.blocks().map((b) => [b.type, b.html])).toEqual([['p', '/linked']]);
+	});
+
+	it('an editor that reaches no other page offers no database row', async () => {
+		// Mutation caught: the *Database* rows offered where no database can be made (a pick would do nothing).
+		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], null);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 0);
+		await user.keyboard('/board');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(rowLabels()).not.toContain('Board');
+		expect(rowLabels()).not.toContain('Linked view of a database');
 	});
 });

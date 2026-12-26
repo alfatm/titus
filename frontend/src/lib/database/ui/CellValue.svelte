@@ -2,21 +2,30 @@
 	A cell as read (offidia's `renderValue`, db-render.js): options as pills, a status's with its dot; a checkbox's box,
 	ticked or not, said in words; people by name; a link for a URL (http, https and mailto as they stand, anything else
 	under https, as offidia does, so never a `javascript:`), an e-mail and a phone; a number in its format; a date in
-	words; the row's created and edited moments faint; the title after the row's icon, the untitled word faint when it has
+	words; the row's created and edited moments and its number faint; the title after the row's icon, the untitled word faint when it has
 	none; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
 	owner's to open as it opens a row, Ctrl or a middle press a new tab), a quiet mark while its database is read and a
 	fault in words when it cannot be (D-055). A worked-out column that cannot be worked out (a formula's fault, D-057)
-	shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. It reads
-	only through the model (`rowValue`, `momentOf`, `shown`) and holds no button: what a press does is the owner's. `wrap`
-	lets a long text and many pills break into lines.
+	shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. A row's files (D-059) show as links: a picture as its thumbnail of the line's
+	height, its name where it fails to load, any other file as its mark and name. A press on a picture opens the viewer over
+	the value's pictures here; another file is the browser's, a download or a new tab. It reads only through the model
+	(`rowValue`, `momentOf`, `shown`) and holds no button but those of the uploads into the cell (`rowFiles`): what a press
+	does is the owner's. `wrap` lets a long text and many pills break into lines.
 -->
 <script lang="ts">
-	import { Check, TriangleAlert } from '@lucide/svelte';
+	import { Check, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, File as FileMark, Link, Presentation, TriangleAlert } from '@lucide/svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+
+	import type { FileShape } from '#lib/editor/media/files';
+	import { openPictures } from '#lib/editor/media/open-lightbox';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { momentOf, rowValue, shown } from '../values';
 	import type { Field, Row, Words } from '../types';
+	import { filesShown } from '../files';
+	import FileUploadMarks from './FileUploadMarks.svelte';
+	import { rowFiles } from './files-context';
 	import { fieldName } from './labels';
 	import OptionPill from './OptionPill.svelte';
 
@@ -62,6 +71,36 @@
 				return null;
 		}
 	});
+
+	/** A file's mark by its look (offidia's `fileIcon`, as a file block has it). */
+	const FILE_ICON: Record<FileShape, typeof FileText> = {
+		pdf: FileText,
+		video: FilePlay,
+		audio: FileMusic,
+		archive: FileArchive,
+		sheet: FileSpreadsheet,
+		slides: Presentation,
+		doc: FileText,
+		image: FileImage,
+		other: FileMark
+	};
+	const files = $derived(value !== undefined && 'files' in value ? filesShown(value.files) : []);
+	/** The thumbnails that failed to load, by address: their names show instead. */
+	const broken = new SvelteSet<string>();
+	const owner = rowFiles();
+	const uploading = $derived(field.type === 'files' && owner !== undefined ? owner.uploads.of(row.id, field.id) : []);
+
+	/** A plain press on a picture opens the viewer over the value's pictures, from that one; with Ctrl, Shift or a middle
+	 * press the link is the browser's. */
+	function openPicture(event: MouseEvent): void {
+		if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-file-picture]') : null;
+		if (link === null) return;
+		event.preventDefault();
+		const pictures = files.flatMap((f) => (f.picture && f.url !== undefined && !broken.has(f.url) ? [{ src: f.url, name: f.name, at: f.at }] : []));
+		const at = pictures.findIndex((p) => String(p.at) === link.dataset.cellFile);
+		openPictures(pictures, Math.max(0, at));
+	}
 
 	/** Where a URL leads: as it stands for http, https and mailto, else under https (offidia). */
 	function urlHref(url: string): string {
@@ -124,6 +163,33 @@
 				{/each}
 			</span>
 		{/if}
+	{:else if field.type === 'files'}
+		{#if files.length > 0}
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions: the links inside take the keys -->
+			<span class="pills files" data-cell-files onclick={openPicture}>
+				{#each files as f (f.at)}
+					{@const Icon = f.link && !f.picture ? Link : FILE_ICON[f.shape]}
+					{#if f.url === undefined}
+						<span class="file"><Icon size={13} aria-hidden="true" /><span class="fn">{f.name}</span></span>
+					{:else if f.picture && !broken.has(f.url)}
+						<a class="file pic" href={f.url} target="_blank" rel="noopener noreferrer" title={f.name} data-cell-file={f.at} data-file-picture
+							><img src={f.url} alt={f.name} loading="lazy" referrerpolicy="no-referrer" draggable="false" onerror={() => broken.add(f.url ?? '')} /></a
+						>
+					{:else if f.link}
+						<a class="file" href={f.url} target="_blank" rel="noopener noreferrer" title={f.name} data-cell-file={f.at}
+							><Icon size={13} aria-hidden="true" /><span class="fn">{f.name}</span></a
+						>
+					{:else}
+						<a class="file" href={f.url} download={f.name} title={f.name} data-cell-file={f.at}
+							><Icon size={13} aria-hidden="true" /><span class="fn">{f.name}</span></a
+						>
+					{/if}
+				{/each}
+			</span>
+		{/if}
+		{#if uploading.length > 0 && owner !== undefined}
+			<span class="pills"><FileUploadMarks list={uploading} uploads={owner.uploads} compact /></span>
+		{/if}
 	{:else if text === ''}
 		<!-- no value -->
 	{:else if field.type === 'url'}
@@ -134,6 +200,8 @@
 		<a href={`tel:${text.replace(/[^\d+]/g, '')}`}>{text}</a>
 	{:else if field.type === 'number'}
 		<span class="num">{text}</span>
+	{:else if field.type === 'row_number'}
+		<span class="num faint">{text}</span>
 	{:else if momentOf(field, row) !== undefined}
 		<span class="faint">{text}</span>
 	{:else}
@@ -253,6 +321,49 @@
 
 	.cv.wrap .pills {
 		flex-wrap: wrap;
+	}
+
+	/* offidia's `.db-file` (db-prop-types.css): a file as a quiet chip, a picture as its thumbnail of the line's
+	 * height. */
+	a.file,
+	span.file {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex: none;
+		max-width: 180px;
+		border-radius: 3px;
+		padding: 0 5px;
+		line-height: 20px;
+		font-size: 13px;
+		background: var(--hover);
+		color: var(--fg);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	a.file:hover {
+		background: var(--press);
+	}
+
+	.fn {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	a.file.pic {
+		padding: 0;
+		background: none;
+	}
+
+	a.file.pic img {
+		display: block;
+		height: 22px;
+		max-width: 60px;
+		object-fit: cover;
+		border-radius: 3px;
+		box-shadow: 0 0 0 1px var(--line);
 	}
 
 	.pills.people {

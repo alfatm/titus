@@ -1,7 +1,9 @@
 // A database and its rows in *Export…* (D-037): a database's page as one table of every row and every property, beside
 // it in an archive the same as a CSV; a row's page with its properties under its title, as Notion writes them and an
 // import reads them back (D-051). No view of the database is applied: no filter, no sort, no group, nothing hidden.
-// A cell reads as the app shows it (`shown`): a value its property cannot read is empty, a deleted option is gone.
+// A cell reads as the app shows it (`shown`): a value its property cannot read is empty, a deleted option is gone. A
+// row's files (D-059) are links: an upload to where the export's links put it (beside the row's page when the archive
+// carries it, else the workspace's address, as a file block's), a link elsewhere to its address.
 
 import { toCsv } from '#lib/database/csv';
 import { viewsOf } from '#lib/database/read';
@@ -57,6 +59,9 @@ function pieces(field: Field, row: Row, words: Words, links: ExportLinks): Piece
 			return { text: option?.name ?? '', pill: { color: option?.color } };
 		});
 	}
+	if (value !== undefined && 'files' in value) {
+		return value.files.map((file) => ({ text: file.name, href: links.file(file.src) ?? undefined }));
+	}
 	if (field.type === 'url') return [{ text, href: urlHref(text) }];
 	if (field.type === 'email') return [{ text, href: `mailto:${text}` }];
 	if (field.type === 'phone') return [{ text, href: `tel:${text.replace(/[^\d+]/g, '')}` }];
@@ -68,13 +73,15 @@ function mdHref(href: string): string {
 	return href.replace(/[ ()<>]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase());
 }
 
+/** Pieces in Markdown: each escaped, a link a link, after commas. */
+function mdPieces(cell: readonly Piece[]): string {
+	return cell.map((piece) => (piece.href === undefined ? mdEsc(piece.text) : `[${mdEsc(piece.text)}](${mdHref(piece.href)})`)).join(', ');
+}
+
 /** A cell of a Markdown table: each piece escaped, a link a link, the pieces after commas; a `|` escaped and a line
  * break a `<br>`, so the row stays one line. */
 function mdCell(cell: readonly Piece[]): string {
-	const text = cell
-		.map((piece) => (piece.href === undefined ? mdEsc(piece.text) : `[${mdEsc(piece.text)}](${mdHref(piece.href)})`))
-		.join(', ');
-	return text.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+	return mdPieces(cell).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 }
 
 /** A cell of an HTML table: a link a link, an option a pill in its colour as the export colours blocks. */
@@ -135,10 +142,13 @@ function held(database: Database, row: Row, words: Words): Array<{ field: Field;
 }
 
 /** A row's properties in Markdown, as Notion writes them: a line each, `Name: value`, a value's line breaks as spaces
- * so it stays one line; empty for none. */
-export function rowMarkdown(database: Database, row: Row, words: Words): string {
+ * so it stays one line, a row's files as links after commas; empty for none. */
+export function rowMarkdown(database: Database, row: Row, words: Words, links: ExportLinks): string {
 	return held(database, row, words)
-		.map(({ field, text }) => `${fieldName(field)}: ${text.replace(/\s*\r?\n\s*/g, ' ')}`)
+		.map(({ field, text }) => {
+			const said = field.type === 'files' ? mdPieces(pieces(field, row, words, links)) : text.replace(/\s*\r?\n\s*/g, ' ');
+			return `${fieldName(field)}: ${said}`;
+		})
 		.join('\n');
 }
 

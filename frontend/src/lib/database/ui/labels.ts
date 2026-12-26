@@ -11,10 +11,12 @@ import {
 	CircleChevronDown,
 	CircleDotDashed,
 	Clock,
+	FingerprintPattern,
 	ClockArrowUp,
 	Hash,
 	Link,
 	List,
+	Paperclip,
 	Phone,
 	Sigma,
 	SquareCheck,
@@ -30,7 +32,6 @@ import {
 import type { Page } from '#lib/api/generated';
 import * as m from '#lib/paraglide/messages.js';
 import { pathOf } from '#lib/search/search';
-import type { StatusNames } from '../edit';
 import { opKind } from '../filter';
 import type { Calc, Field, PropertyType, ReadWords, StatusGroup, ViewKind } from '../types';
 import type { RelatedTarget } from './cell-ask';
@@ -52,7 +53,9 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	created_by: m.db_type_created_by,
 	edited_at: m.db_type_edited_at,
 	edited_by: m.db_type_edited_by,
+	row_number: m.db_type_row_number,
 	relation: m.db_type_relation,
+	files: m.db_type_files,
 	formula: m.db_type_formula
 };
 
@@ -74,7 +77,9 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	created_by: User,
 	edited_at: ClockArrowUp,
 	edited_by: UserPen,
+	row_number: FingerprintPattern,
 	relation: ArrowUpRight,
+	files: Paperclip,
 	formula: Sigma
 };
 
@@ -200,11 +205,6 @@ const GROUP_WORDS: Readonly<Record<StatusGroup, () => string>> = {
 /** The name of a status's group. */
 export function statusGroupLabel(group: StatusGroup): string {
 	return GROUP_WORDS[group]();
-}
-
-/** The names a new status's three options get, in the member's language (offidia's `statusDefault`). */
-export function statusNames(): StatusNames {
-	return { todo: m.db_status_todo(), doing: m.db_status_doing(), done: m.db_status_done() };
 }
 
 /** What a field is called: its name; the title's word, or the type's, when it has none. */

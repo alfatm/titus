@@ -175,6 +175,67 @@ describe('livePageOps', () => {
 		expect(await refused.createChild()).toBe(null);
 	});
 
+	it('createDatabase: a database of the kind asked under the open one, after its last child, with its first rows; a refused one answers null', async () => {
+		// Mutations caught: the database made at the top level or first among its siblings; the kind dropped (a list made
+		// as a table); the rows not made; a refused create answering an id.
+		const O = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a01';
+		const K1 = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a02';
+		const pages = [
+			{ id: O, title: 'Open', position: 'a' },
+			{ id: K1, parent_id: O, title: 'First', position: 'a0' }
+		];
+		const bodies = new Map<string, Record<string, unknown>>();
+		let made = '';
+		const ops = await opsOver(
+			async (input, init) => {
+				const url = String(input);
+				if (url === '/v1/api/pages/tree') return jsonResponse({ data: pages });
+				const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+				bodies.set(url, body);
+				if (url === '/v1/api/databases/database/create') {
+					made = String(body.id);
+					return jsonResponse({ data: { id: made, title: '', position: 'a1', database: true } });
+				}
+				expect(url).toBe('/v1/api/databases/rows/create');
+				return jsonResponse({ data: [] });
+			},
+			O
+		);
+		expect(await ops.createDatabase('list')).toBe(made);
+		const create = bodies.get('/v1/api/databases/database/create');
+		expect(create).toMatchObject({ parent_id: O, after_id: K1, title: '' });
+		expect(create?.views).toEqual([expect.objectContaining({ kind: 'list' })]);
+		const rows = bodies.get('/v1/api/databases/rows/create');
+		expect(rows?.database_id).toBe(made);
+		expect(rows?.rows).toHaveLength(3);
+
+		const refused = await opsOver(async (input) => {
+			if (String(input) === '/v1/api/pages/tree') return jsonResponse({ data: [] });
+			return jsonResponse({ errors: [{ code: 'database_invalid', message: 'no' }] });
+		}, O);
+		expect(await refused.createDatabase('board')).toBe(null);
+	});
+
+	it('pages marks a database, and only a database', async () => {
+		// Mutation caught: the mark dropped (the linked view's picker would list nothing) or set on every page (it would
+		// list ordinary pages as databases).
+		const ops = await opsOver(
+			async () =>
+				jsonResponse({
+					data: [
+						{ id: 'R', title: 'Root', position: 'a' },
+						{ id: 'D', parent_id: 'R', title: 'Tasks', position: 'a0', database: true }
+					]
+				}),
+			T
+		);
+		await vi.waitFor(() => expect(ops.pages()).toBeDefined());
+		expect(ops.pages()?.map((one) => [one.id, one.database, one.path])).toEqual([
+			['R', undefined, ''],
+			['D', true, 'Root']
+		]);
+	});
+
 	it('pages: a tree that cannot be read wakes nobody, and is not asked again', async () => {
 		// Mutations caught: the watcher woken by the read's start or its failure (every chip repainted for nothing); every
 		// read of an empty cache starting a fetch (a failing server asked without end).

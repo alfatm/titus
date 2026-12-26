@@ -109,6 +109,12 @@
 		min-height: 34px;
 	}
 
+	/* offidia's `.db-row-props .db-file img`: a row's pictures larger on its page. */
+	.v :global(a.file.pic img) {
+		height: 44px;
+		max-width: 120px;
+	}
+
 	.k {
 		flex: none;
 		width: 160px;

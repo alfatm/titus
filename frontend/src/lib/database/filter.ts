@@ -2,11 +2,11 @@
 // by `and` or `or` in groups at most three deep, worked out in the browser over the rows it was sent. A condition
 // still waiting for its value counts as none, so an `or` group being written does not let every row through. Dates
 // are wall clocks compared as text; a row's created and edited moments are compared by the reader's day. A relation
-// compares as a multi-select does, by the related row's id (D-055).
+// compares as a multi-select does, by the related row's id (D-055); files by their names, or by having any (D-059).
 
 import { localDay } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
-import { momentDay, momentOf, rowValue, shown, validPageId } from './values';
+import { momentDay, momentOf, rowValue, shown, typedRowNumber, validPageId } from './values';
 import {
 	FILTER_CONDITIONS_MAX,
 	FILTER_DEPTH,
@@ -22,12 +22,13 @@ import {
 import type { Condition, Database, Field, Filter, PropertyType, Row, Sort, Words } from './types';
 
 /** The families of operators: each type compares as one of these. */
-export type OpKind = 'text' | 'number' | 'option' | 'multi' | 'date' | 'checkbox';
+export type OpKind = 'text' | 'number' | 'option' | 'multi' | 'date' | 'checkbox' | 'files';
 
 /** The family `type` compares in. */
 export function opKind(type: PropertyType | 'title'): OpKind {
 	switch (type) {
 		case 'number':
+		case 'row_number':
 			return 'number';
 		case 'select':
 		case 'status':
@@ -44,6 +45,8 @@ export function opKind(type: PropertyType | 'title'): OpKind {
 			return 'date';
 		case 'checkbox':
 			return 'checkbox';
+		case 'files':
+			return 'files';
 		default:
 			return 'text';
 	}
@@ -56,7 +59,8 @@ export const OPERATORS: Readonly<Record<OpKind, readonly string[]>> = {
 	option: ['is', 'is_not', 'empty', 'not_empty'],
 	multi: ['has', 'has_not', 'empty', 'not_empty'],
 	date: ['is', 'before', 'after', 'on_before', 'on_after', 'empty', 'not_empty'],
-	checkbox: ['checked', 'unchecked']
+	checkbox: ['checked', 'unchecked'],
+	files: ['contains', 'not_contains', 'empty', 'not_empty']
 };
 
 /** The operators that take no value. */
@@ -225,7 +229,8 @@ function conditionTest(c: Condition, fields: ReadonlyMap<string, Field>, words: 
 			return (row) => !emptyFor(field, row) === want;
 		}
 		case 'number': {
-			const b = Number(c.value);
+			// a row's number is typed as it shows, `TASK-12` as well as `12` (D-058)
+			const b = field.type === 'row_number' ? (typedRowNumber(String(c.value)) ?? NaN) : Number(c.value);
 			if (!Number.isFinite(b)) return null;
 			return (row) => {
 				const v = rowValue(field, row);
@@ -290,6 +295,14 @@ function conditionTest(c: Condition, fields: ReadonlyMap<string, Field>, words: 
 					default:
 						return null;
 				}
+			};
+		}
+		case 'files': {
+			const b = String(c.value).toLowerCase();
+			return (row) => {
+				const v = rowValue(field, row);
+				const has = v !== undefined && 'files' in v && v.files.some((f) => f.name.toLowerCase().includes(b));
+				return c.is === 'not_contains' ? !has : has;
 			};
 		}
 		default: {

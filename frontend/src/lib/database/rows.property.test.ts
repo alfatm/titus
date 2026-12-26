@@ -86,6 +86,7 @@ async function run(seed: number): Promise<void> {
 		createdAt: 'c',
 		editedBy: 'm',
 		editedAt: 'e',
+		number: null,
 		values: new Map(r.values)
 	});
 	/** A key after the row `after` (unknown or null: first) among the rows but `self`, those away too: they keep their keys. */

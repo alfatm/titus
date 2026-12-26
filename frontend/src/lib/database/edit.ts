@@ -20,7 +20,7 @@ import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
-import { validPageId } from './values';
+import { cleanPrefix, validPageId } from './values';
 import {
 	NAME_MAX,
 	OPTIONS_MAX,
@@ -45,7 +45,7 @@ type YEntry = Y.Map<unknown>;
 export type StatusNames = Readonly<Record<StatusGroup, string>>;
 
 /** offidia's colours of a new status's options (`statusDefault`); `todo`'s is the default one. */
-const STATUS_COLORS: Readonly<Record<StatusGroup, string | undefined>> = { todo: undefined, doing: 'blue', done: 'green' };
+export const STATUS_COLORS: Readonly<Record<StatusGroup, string | undefined>> = { todo: undefined, doing: 'blue', done: 'green' };
 
 function cut(name: string): string {
 	return name.slice(0, NAME_MAX);
@@ -269,6 +269,15 @@ export class DatabaseEdit {
 		return this.write(() => put(prop, 'expr', next));
 	}
 
+	/** Set a row number's prefix (D-058), as `cleanPrefix` leaves it; empty: none. Kept through a change of type, as a
+	 * format is. */
+	setPrefix(id: string, prefix: string): boolean {
+		const prop = this.property(id);
+		const next = cleanPrefix(prefix);
+		if (prop === undefined || (prop.get('prefix') ?? '') === next) return false;
+		return this.write(() => put(prop, 'prefix', next === '' ? undefined : next));
+	}
+
 	/** Delete property `id`: marked, its values left in the rows and the views left pointing at it. */
 	deleteProperty(id: string): boolean {
 		const prop = this.property(id);
@@ -287,7 +296,7 @@ export class DatabaseEdit {
 		});
 	}
 
-	/** A copy of property `id` named `name` right after it: its type, format and live options (their ids kept, as
+	/** A copy of property `id` named `name` right after it: its type, format, prefix and live options (their ids kept, as
 	 * they are the property's own), a relation's target and the relation its other side reads, a formula's text, no
 	 * values. Its id; null when there is none or past `PROPERTIES_MAX`. */
 	duplicateProperty(id: string, name: string): string | null {
@@ -296,7 +305,7 @@ export class DatabaseEdit {
 		if (source === undefined || entries === null) return null;
 		return this.write(() => {
 			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
-			for (const key of ['format', 'target', 'mirror', 'expr']) {
+			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr']) {
 				const v = source.get(key);
 				if (v !== undefined) copy.set(key, v);
 			}

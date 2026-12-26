@@ -39,6 +39,7 @@ function stored(id: string, title: string, values: Record<string, Value> = {}): 
 		id,
 		title,
 		icon: null,
+		number: null,
 		position: `a${id.slice(-1)}`,
 		createdBy: MEMBER,
 		createdAt: '2026-12-18T00:00:00.000Z',

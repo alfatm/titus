@@ -3,7 +3,7 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
-/** The types of a property: the first wave's, and a relation to another database (D-055). */
+/** The types of a property: the first wave's, a relation to another database (D-055) and files (D-059). */
 export type PropertyType =
 	| 'text'
 	| 'number'
@@ -20,7 +20,9 @@ export type PropertyType =
 	| 'created_by'
 	| 'edited_at'
 	| 'edited_by'
+	| 'row_number'
 	| 'relation'
+	| 'files'
 	| 'formula';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
@@ -39,7 +41,9 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'created_by',
 	'edited_at',
 	'edited_by',
+	'row_number',
 	'relation',
+	'files',
 	'formula'
 ];
 
@@ -47,8 +51,9 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
  * points at and is made by `DatabaseEdit.addRelation` (D-055). */
 export const MENU_TYPES: readonly PropertyType[] = PROPERTY_TYPES.filter((type) => type !== 'relation');
 
-/** The types whose values are the row page's own facts, never written by a member. */
-const OWN_FACTS: ReadonlySet<PropertyType | 'title'> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by']);
+/** The types whose values are the row page's own facts, never written by a member: when and by whom it was made and
+ * last edited, and its number in the database, which the server gives it (D-058). */
+const OWN_FACTS: ReadonlySet<PropertyType | 'title'> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by', 'row_number']);
 
 /** Whether `field`'s values are worked out rather than written: the row page's own facts, and a formula (D-057), which
  * its readers see under its result's type with `computed`. Whatever asks whether a value may be written asks this. */
@@ -154,7 +159,18 @@ export type Value =
 	| { options: string[] }
 	| { date: string; end?: string }
 	| { people: string[] }
-	| { rows: string[] };
+	| { rows: string[] }
+	| { files: FileRef[] };
+
+/** One file of a files value (D-059): an upload (`asset:` and its 64 hex digits, with the type the server answered and
+ * its size) or a link to a file elsewhere (an `http(s)` address, neither type nor size); its name one line, never
+ * blank. Its keys stand in this order, so two equal files spell one JSON. */
+export interface FileRef {
+	src: string;
+	name: string;
+	type?: string;
+	size?: number;
+}
 
 export interface Option {
 	id: string;
@@ -166,13 +182,15 @@ export interface Option {
 
 /** A live property, its live options in order. A relation names the database it points at (`target`, its page id);
  * with `mirror` it is the other side of that database's relation `mirror`, read backwards from its rows, and holds no
- * value of its own (D-055). A formula keeps its text (`expr`, as stored: `prop("#<id>")`, empty for none), and its
- * readers see it under its result's type with `computed` (D-057). */
+ * value of its own (D-055). A row number may have a `prefix` it is shown after (D-058). A formula keeps its text
+ * (`expr`, as stored: `prop("#<id>")`, empty for none), and its readers see it under its result's type with `computed`
+ * (D-057). */
 export interface Property {
 	id: string;
 	name: string;
 	type: PropertyType;
 	format?: NumberFormat;
+	prefix?: string;
 	options: Option[];
 	target?: string;
 	mirror?: string;
@@ -189,6 +207,7 @@ export interface Field {
 	name: string;
 	type: PropertyType | 'title';
 	format?: NumberFormat;
+	prefix?: string;
 	options: Option[];
 	target?: string;
 	mirror?: string;
@@ -233,6 +252,8 @@ export interface Row {
 	createdAt: string;
 	editedBy: string;
 	editedAt: string;
+	/** Its number in the database (D-058); null for a row made here that the server has not answered yet. */
+	number: number | null;
 	values: ReadonlyMap<string, Value>;
 }
 
@@ -282,6 +303,14 @@ export const VALUE_OPTIONS_MAX = 100;
 export const PEOPLE_MAX = 100;
 /** The most rows one relation's value names (D-055). */
 export const ROWS_MAX = 500;
+/** The most files one value names (D-059). */
+export const FILES_MAX = 100;
+/** The longest name of a file, in characters. */
+export const FILE_NAME_MAX = 200;
+/** The longest media type of an uploaded file, in characters. */
+export const FILE_TYPE_MAX = 100;
+/** The longest address of a linked file, in characters. */
+export const FILE_LINK_MAX = 2_000;
 export const VALUES_MAX = 200;
 export const PROPERTIES_MAX = 100;
 /** The views of one place: the database's own, or one block's (D-056). */
@@ -290,6 +319,8 @@ export const VIEWS_MAX = 50;
 export const VIEWS_ALL_MAX = 500;
 export const OPTIONS_MAX = 500;
 export const NAME_MAX = 200;
+/** The longest prefix of a row number, in characters (D-058). */
+export const PREFIX_MAX = 20;
 export const FILTER_DEPTH = 3;
 export const FILTER_CONDITIONS_MAX = 50;
 export const SORTS_MAX = 10;

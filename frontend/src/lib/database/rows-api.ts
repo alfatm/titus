@@ -4,9 +4,9 @@
 
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
-import type { DatabaseRow, DatabaseRowInput, RowValue, RowValueInput } from '#lib/api/generated';
+import type { DatabaseRow, DatabaseRowInput, RowFile, RowValue, RowValueInput } from '#lib/api/generated';
 import { readValue } from './values';
-import type { Row, Value } from './types';
+import type { FileRef, Row, Value } from './types';
 
 /** A row as the server answers it; a value the stored shape does not allow (two kinds, past a limit) is left out. */
 export function rowOf(wire: DatabaseRow): Row {
@@ -24,6 +24,7 @@ export function rowOf(wire: DatabaseRow): Row {
 		createdAt: wire.created_at,
 		editedBy: wire.edited_by,
 		editedAt: wire.edited_at,
+		number: wire.number,
 		values
 	};
 }
@@ -39,7 +40,16 @@ function rawOf(v: RowValue): Record<string, unknown> {
 	if (v.date_end !== undefined && v.date_end !== null) raw.end = v.date_end;
 	if (v.people !== undefined && v.people !== null) raw.people = v.people;
 	if (v.rows !== undefined && v.rows !== null) raw.rows = v.rows;
+	if (v.files !== undefined && v.files !== null) raw.files = v.files.map(fileOf);
 	return raw;
+}
+
+/** A file as the document stores it: its keys in `FileRef`'s order, a type or a size only when the wire set it. */
+function fileOf(f: RowFile): FileRef {
+	const file: FileRef = { src: f.src, name: f.name };
+	if (f.type !== undefined && f.type !== null) file.type = f.type;
+	if (f.size !== undefined && f.size !== null) file.size = f.size;
+	return file;
 }
 
 /** A value to send for the property `prop`; null clears it. */
@@ -51,6 +61,7 @@ export function valueInput(prop: string, value: Value | null): RowValueInput {
 	if ('options' in value) return { property_id: prop, options: [...value.options] };
 	if ('people' in value) return { property_id: prop, people: [...value.people] };
 	if ('rows' in value) return { property_id: prop, rows: [...value.rows] };
+	if ('files' in value) return { property_id: prop, files: value.files.map((f) => ({ ...f })) };
 	return value.end === undefined
 		? { property_id: prop, date: value.date }
 		: { property_id: prop, date: value.date, date_end: value.end };

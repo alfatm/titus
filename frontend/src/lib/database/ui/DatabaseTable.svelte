@@ -16,7 +16,7 @@
 
 	The keyboard is a grid's (one Tab stop, arrows, Home, End, PageUp, PageDown, Tab through the cells); Enter, F2, a
 	press or typing begins an edit through `CellEditor`; Delete clears, Space ticks, Ctrl+C and Ctrl+V copy and paste one
-	cell's text. In the trash (`readonly`) nothing is written and rows open; on a locked database (`edit: null`) rows and
+	cell's text (files pasted into a cell of a row's files are uploaded into it). In the trash (`readonly`) nothing is written and rows open; on a locked database (`edit: null`) rows and
 	cells still change, the properties and the view do not.
 
 	A range of cells runs from an anchor to the focused cell over the lines drawn, headings and *New* skipped, whether
@@ -67,6 +67,8 @@
 	import { clipGrid, pasteSaid, readPaste, refusedOne, writeHtml, writePaste, writeTsv } from './paste';
 	import type { Grid, PasteCell, PasteWrite } from './paste';
 	import { refusal, rowMove, rowStep } from './view-rows';
+	import { filesIn } from '../files';
+	import { rowFiles } from './files-context';
 	import type { MoveScope } from './view-rows';
 
 	interface Props {
@@ -516,7 +518,8 @@
 				const now = fieldOf(database, e.prop) ?? field;
 				onset([e.row, ...e.spread].map((row) => ({ row, field: now, value })));
 			},
-			close: (to: CloseTo) => closeEditor(e.seq, to)
+			close: (to: CloseTo) => closeEditor(e.seq, to),
+			row: e.row
 		};
 	}
 
@@ -1269,11 +1272,19 @@
 		else clearRange();
 	}
 
+	const files = rowFiles();
+
 	function onPaste(event: ClipboardEvent): void {
 		const at = focusedCell();
 		if (at === null || event.clipboardData === null) return;
 		event.preventDefault();
 		if (readonly) return;
+		// Files pasted into one cell of a row's files are uploaded into it; text goes as text.
+		const pasted = filesIn(event.clipboardData);
+		if (pasted.length > 0 && range === null && files?.takes(at.row.id, at.field.id) === true) {
+			files.add(at.row.id, at.field.id, pasted);
+			return;
+		}
 		pasteGrid(clipGrid(event.clipboardData.getData('text/html'), event.clipboardData.getData('text/plain')));
 	}
 

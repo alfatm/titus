@@ -4,7 +4,8 @@
 	`CellEditor` over it: a press, Enter, F2 or typing begins it, a checkbox ticks by a press, Enter or Space; Enter and
 	Escape bring the focus back to the value, Tab and Shift+Tab to the next or the last one. Delete clears, ↑ and ↓ go
 	between values, Ctrl+C copies a value's text, Ctrl+V pastes as the table pastes into one cell (`paste.ts`; a table
-	pasted gives its first cell). Names and values are Tab stops in reading order, as a form's fields.
+	pasted gives its first cell); files pasted or dropped on a value of a row's files are uploaded into it (`rowFiles`).
+	Names and values are Tab stops in reading order, as a form's fields.
 
 	It shows what it is given and calls back: the owner reads the row's values from its document and writes what `onset`
 	hands into it. A value refused (`onset` answers false) is said; what was typed stands in its field again, to be changed
@@ -30,6 +31,8 @@
 	import NewProperty from './NewProperty.svelte';
 	import PropertyMenu from './PropertyMenu.svelte';
 	import { clipGrid, readPaste, refusedOne, writePaste } from './paste';
+	import { filesIn } from '../files';
+	import { fileDrops, rowFiles } from './files-context';
 	import PropLine from './row-props/PropLine.svelte';
 
 	interface Props {
@@ -140,7 +143,8 @@
 				if (ok && draft?.prop === e.prop) draft = null;
 				if (!ok && typedIn(f)) refused = { seq: e.seq, value };
 			},
-			close: (to: CloseTo) => closeEditor(e.seq, to)
+			close: (to: CloseTo) => closeEditor(e.seq, to),
+			row: row.id
 		};
 	}
 
@@ -336,6 +340,13 @@
 		event.clipboardData.setData('text/plain', shown(field, row, words));
 	}
 
+	const files = rowFiles();
+	/** Files dropped on a value of a row's files are uploaded into it; anywhere else over the list they do nothing. */
+	const drops = files === undefined ? undefined : fileDrops(files, (target) => {
+		const prop = target instanceof Element ? target.closest<HTMLElement>('[data-prop]')?.dataset.prop : undefined;
+		return prop === undefined ? undefined : { row: row.id, prop };
+	});
+
 	/** A paste into the focused value: read as its type reads it, the options it names made first; what cannot be read
 	 * is said and nothing is written. */
 	function onPaste(event: ClipboardEvent): void {
@@ -343,6 +354,12 @@
 		if (field === undefined || editing !== null || event.clipboardData === null) return;
 		event.preventDefault();
 		if (readonly) return;
+		// Files pasted into a row's files are uploaded into it; text goes as text.
+		const pasted = filesIn(event.clipboardData);
+		if (pasted.length > 0 && files?.takes(row.id, field.id) === true) {
+			files.add(row.id, field.id, pasted);
+			return;
+		}
 		const text = clipGrid(event.clipboardData.getData('text/html'), event.clipboardData.getData('text/plain'))[0]?.[0] ?? '';
 		const out = writePaste(readPaste([{ row: row.id, field, text, now: rowValue(field, row) }], words, edit === null), edit);
 		const refusal = out.refused[0];
@@ -406,7 +423,7 @@
 <div class="rp" bind:this={root} data-row-props>
 	<!-- the values' own keys and presses, handed up to the list: each value is a Tab stop with a role of its own -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-	<dl class="list" aria-label={m.db_row_props()} onkeydown={onKeydown} onclick={onClick} oncopy={onCopy} onpaste={onPaste}>
+	<dl class="list" aria-label={m.db_row_props()} onkeydown={onKeydown} onclick={onClick} oncopy={onCopy} onpaste={onPaste} ondragover={drops?.over} ondrop={drops?.drop}>
 		{#each fields as field (field.id)}
 			<PropLine
 				{field}

@@ -699,6 +699,51 @@ async fn a_rebuild_refills_the_links() -> erris::Result<()> {
     Ok(())
 }
 
+/// A row's files (D-059) record the uploads they name as links of the page, under the entry of its values; the value
+/// cleared, they go with it.
+///
+/// Mutation this catches: the files' uploads not written as links (whatever removes unused files one day would take a
+/// row's); the links kept when the value goes; the entry they stand under left out of `search_blocks`, so the foreign
+/// key refuses the whole reindex.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_rows_files_are_links_and_go_with_the_value() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+    let asset = "e".repeat(64);
+    let doc = Doc::new();
+    let values = doc.get_or_insert_map("values");
+    {
+        let mut txn = doc.transact_mut();
+        let file: std::collections::HashMap<String, yrs::Any> = std::collections::HashMap::from([
+            ("src".to_owned(), yrs::Any::from(format!("asset:{asset}"))),
+            ("name".to_owned(), yrs::Any::from("plan.pdf")),
+        ]);
+        let value: std::collections::HashMap<String, yrs::Any> =
+            std::collections::HashMap::from([("files".to_owned(), yrs::Any::from(vec![yrs::Any::from(file)]))]);
+        values.insert(&mut txn, "f1", yrs::Any::from(value));
+    }
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!((done.blocks, done.links), (1, 1), "the values' entry and its one link")?;
+    let wanted: Vec<LinkRow> = vec![("=values".to_owned(), "asset".to_owned(), None, None, Some(asset))];
+    be::eq!(link_rows(pool, page).await?, wanted, "the upload, under the values' entry")?;
+
+    {
+        let mut txn = doc.transact_mut();
+        values.remove(&mut txn, "f1");
+    }
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!((done.blocks, done.links), (0, 0), "nothing is left")?;
+    be::eq!(link_rows(pool, page).await?, Vec::new(), "the link went with the value")?;
+    Ok(())
+}
+
 /// The chip of `member` as the editor stores it.
 fn chip(member: UserId) -> String {
     format!("<span data-person=\"{member}\">@Name</span>")

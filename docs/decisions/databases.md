@@ -6,7 +6,8 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055, D-056, D-057).
+database. The second wave is being built (D-053, D-055 to D-059): a database also shows inside another page, as a
+block made or linked from the slash menu.
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -98,7 +99,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; no `/table` in the text | a database shown inside another page is the second wave |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List* and *Calendar* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| A new database's first shape | the same from the sidebar and the slash menu: a table or a list with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -116,9 +118,12 @@ Where the database's page differs from offidia, as a member meets it:
 | A number that is none, a text past its limit | its field stays open on it, saying why; another view, the settings or a lock wait for it, and leaving the page asks first | nothing typed is lost |
 | The session over | no cell and no row goes to the server until the same member is back | whoever signs in next in this browser would be named as its author |
 | *Export as CSV* in the view's menu, in the trash too | the rows as this member sees them now: their search, own filter and sorts, a group's order (a row in several groups once, where it first shows); the view's shown columns in its order; the file named `<database> – <view>.csv` | the file is what was on the screen; it is made in the browser, so what is typed and not yet stored is in it |
-| *Import CSV…* beside it, never in the trash | a dialog says before anything is made: the file, how many rows, which columns fill which properties by name, which properties are made and of what type, how many options, what does not fit, a line a reason and column; *Import* or *Cancel*, no mapping by hand | a file of rows lands in a shared database; offidia imports at once and has its one undo to take it back |
-| The rows of an import taken back | not in one step: each row goes to the trash on its own; the new properties and options are one step of Ctrl+Z | the rows are pages made on the server (D-052), which no undo of the view's takes back; the dialog says so before *Import* |
-| A locked database | its rows still come; a column that would be a new property and a cell naming a new option are named among what does not fit | the lock holds the properties, not the rows (D-039) |
+| *Import CSV…* beside it, never in the trash | a dialog says before anything is made: the file; a line a column, with its first filled cell and where it goes (the title, a property, a new property of the type guessed, or left out), matched by name and changed by hand; two columns on one property refused, said at both; the way: every line a new row, or the rows bearing a line's key updated and the rest added; how many rows are added and updated, how many lines change nothing, which properties are made and of what type, how many options; what does not fit, a line a reason and column; *Import* or *Cancel*. While the rows are still read it waits, matching nothing | a file of rows lands in a shared database; offidia imports at once and has its one undo to take it back |
+| The key of a merge | a column on the title, a text, URL, e-mail, phone, number, date, select, status or ID; texts alike trimmed and case aside, numbers and dates by their value as the import reads them, options by name; rows in the trash are not matched, rows hidden by a filter or the search are, the dialog counting them | a key compares as a member reads it, not as it was typed |
+| A line whose key matches nothing sure | an empty or unreadable key: the line is added; an ID that reads as no row's number, or that no row has: left out and named; a key two rows bear: its lines left out and named; offidia takes the first row, and adds a line whose ID names nothing | which row was meant is not guessed, and a row's number cannot be chosen |
+| A row updated by a line | two lines of one key are one row, the later line's filled cells over the earlier's; an empty cell, or one that does not read, leaves what the row holds; the key's cell is not written over the row it matched; a multi-select, people and a relation are replaced, not added to | an import fills, it never clears unsaid |
+| The rows of an import taken back | not in one step: each row added goes to the trash on its own; the cells updated, titles among them, and the new properties and options are one step of Ctrl+Z | the rows are pages made on the server (D-052), which no undo of the view's takes back; the dialog says so before *Import* |
+| A locked database | its rows still come and are updated; a column that would be a new property and a cell naming a new option are named among what does not fit | the lock holds the properties, not the rows (D-039) |
 | Rows past 10 000 with those the database holds | named by their count and not made | the server would refuse their whole call |
 | A calendar's month | this member's own, kept for the view while the page stands, opening on today's; never stored | one member turning the month would turn it under the team |
 | A calendar's crowded day | five lines, then *+N more*, which opens its week whole; a range is one bar a week, above the single days | offidia draws every event, so one busy day stretches its whole week off the screen |
@@ -144,6 +149,19 @@ Where the database's page differs from offidia, as a member meets it:
 | A paste or a CSV into a relation | titles: the whole cell first, then its parts at commas, case aside; a title two rows bear finds none; a title no row bears is named and nothing is made | a row is a page: a typo must not make one |
 | A filter on a relation | *has* or *has not* a row picked from the picker's list; a row made in a view filtered by *has* starts naming that row, unless the property is an other side | as a multi-select's; an other side holds nothing to start with |
 | A formula's editor | in the property's menu, opened at once on a new formula: the text in the reader's names, under it the fault in words (a press selects where it stands) or the result's type and the first row's result; property chips; functions found by typing, grouped, each with its signature and a sentence; completion of names while typing; offidia shows the fault and a help list, with no completion, and stores the text whatever it holds | a formula is read by every member's browser: a text that does not check is better kept from them than stored and shown broken |
+| *ID*, a row's number | every row has one from the moment it comes to stand in the database, given by the server; the property only shows it, at once when added; a row just made shows none until the server answers (D-058) | offidia numbers the rows when the property is added and keeps the next number in it: a write into every row, and two browsers drawing one number |
+| An *ID*'s prefix | up to 20 characters of any kind, no blank at its ends; offidia keeps 12 letters, digits and `_` | a team's own words, `ЗАДАЧА` or `Q4.OPS`, are kept as typed |
+| An *ID*'s calculations | the counts, the smallest and the largest; offidia offers every number's | a sum or an average of names means nothing |
+| An *ID* in a filter | typed as shown (`TASK-12`) or as a number (`12`), the prefix aside | a member types what they see; a filter outlives a prefix renamed |
+| A row's files | pictures as thumbnails of the line's height (larger on a row's page), any other file as its mark and name, cut or wrapped as pills; a thumbnail that does not load shows its name; offidia shows a picture that fails as a broken one | a link elsewhere may stop answering, and a name still says what it was |
+| A press on a file | a picture opens the app's viewer over the value's pictures, ← and → between them; another upload downloads under its name; a link opens a new tab; offidia opens every file in a new tab | a picture is looked at, a file is kept |
+| The files editor | the files in order with ×, a name changed in place, moved by its grip or by Alt+↑ and Alt+↓; *Upload files* takes many at once; *Add as link* names a link by its path or its host; each press starts from the value as it stands then; offidia replaces the whole list at each change | what another member added while the editor stood stays |
+| Files dropped or pasted | on a cell, on the row's property on its page, on the open editor, pasted into one selected cell: uploaded and added; dropped anywhere else on the view, nothing, and the tab stays; offidia takes drops on its editor alone | a file is put where it is looked at; a drop beside a cell must not open the file in place of the page |
+| An upload under way | its cell and the editor show a turning mark with *Cancel*; a refusal says why, with *Try again*; at most two run at once, the page's blocks' and the rows' in one line; leaving the page asks first until each is settled | offidia holds its files in the page's one file and has nothing to wait for |
+| An upload that ends late | added to the value as it stands then, one step of Ctrl+Z; dropped and said when its row went to the trash or its property was deleted or retyped; added though its editor closed | a file is the member's work: it lands where it was put unless that place is gone |
+| 100 files a value | a drop or an upload past it is refused and said | a row's value is read by every view in every browser (D-052) |
+| Text pasted into files | `http(s)` addresses, each a link named by its path; anything else is unreadable and said | an address is the only text that names a file |
+| Files in a filter, a sort, a calculation | *contains* and *does not contain* over the names, empty or not; sorted by the first name; the counts; never grouped by | a name is what a member reads in the cell |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -225,6 +243,9 @@ stay in the database's document.
 | A view of a block changed | one edit of the database, in its history, under its lock; a locked database changes no view of any block |
 | A filter or a sort of one's own (D-054) | as on the database's page, kept by view |
 | The database restored to a version | brings back every place's views as they stood |
+| A linked view made from the slash menu | a block with a fresh `set` over the database picked; nothing is written into the database until one of its views is first changed, and until then the place shows a table of its own | a look at a database leaves no trace in its history |
+| Undo after a database is made or linked from the slash menu | takes the block away, one step with the typed `/…` given back; a database made stays in the tree (D-022), and Redo brings the block back over it | a page made on the server is no step of the text's undo |
+| The block's ⋯ | *Open as page* and *Copy link to database* beside every block's rows; *Duplicate* gives the same database and the same place; *Turn into* offers nothing, and no text turns into a database block | a view turned into text would be lost from the page, and a text has nothing a database is made of |
 
 **Why:** one document, one undo and one lock hold everything of a view, wherever it is shown; a view's settings have no
 second home in the block's page to fall out of step with the database's properties, and a property deleted or renamed
@@ -299,3 +320,82 @@ and a CSV read it as any value. No result is stored.
   it breaks when the first row with a value changes.
 - Names kept in the text and rewritten on a rename, as offidia does: a rename writes into every formula, a rename while
   another member edits a formula is lost, and two properties of one name are mixed.
+
+## D-058. A row's number is given once by the server, whether a property shows it or not (2026-12-26)
+
+**Problem:** a team names its tasks `TASK-12` and its tickets `BUG-7`: a number for each row that stays put, which a
+sort, a filter or a link can use. offidia writes a number into each row's values when the *ID* property is added and
+keeps the next one in the property. In Titus each row is a document of its own (D-052): adding the property would
+write into up to 10 000 documents, and two members making rows at the same moment in two browsers would draw one
+number twice.
+
+**Decision:** every row has a number from the moment it comes to stand in its database, given by the server, whether a
+property shows it or not. It is the row's own fact, as who made it is (D-052); the *ID* property only shows it.
+
+| What | The contract |
+|---|---|
+| A row comes to stand in a database, any way there is (made, imported, moved in, copied, from a template) | takes the next number: 1, 2, 3… in the order the rows came, in the transaction that places it |
+| Trashed, restored | keeps it |
+| Moved out and back | has the number it had there; another database gives its own |
+| Purged | its number is never given again |
+| The database copied | the copies are numbered anew from 1, in the rows' own order |
+| The property | type *ID* (`row_number`), with a prefix of at most 20 characters and no blank at its ends: shows `TASK-12`, or `12` with none; any number of such properties, all showing the one number |
+| Written | never: computed, as *Created* is |
+| Sorts, filters | by the number, with a number's operators; a value typed as `TASK-12` or `12` is read as 12 |
+| Calculations | the counts, the smallest and the largest; never grouped by |
+| Search in the view, a CSV | read what is shown: `TASK-12` |
+| A formula | reads a number |
+| A row just made and not yet answered by the server | shows no number, never a guess |
+
+**Why:**
+- The server places every row under the tree's one lock (D-052), so a number drawn there is drawn once, whoever makes
+  rows at the same moment; nothing in a row's document has to be written, merged or kept in step.
+- Adding, deleting or retyping the property writes nothing: the numbers are already there, as the rows' makers are.
+- A number kept by the row through the trash and a move out and back is a name a team can say aloud and find again.
+- The cost: every row of every database gets a number, though most databases never show one; the numbers have gaps
+  where rows were purged, and a row moved to another database and back shows its old number, not the next; a database
+  copied numbers its copies anew, so `TASK-12` of the copy is not the original's `TASK-12`.
+
+**Rejected:**
+- A value in each row's document, as offidia keeps it: a write into every row when the property is added, two browsers
+  drawing one number, and a number that a restored version or a paste could change.
+- The row's place in the order as its number: free, but it moves whenever a row is dragged, trashed or sorted, which a
+  name must never do.
+
+## D-059. A row's files are named in its values (2026-12-26)
+
+**Problem:** a team keeps a contract's scan, a product's photos or a meeting's slides with the row they belong to, and
+reads them in the table at a glance. offidia stores each file's bytes inside the value, in its one HTML file. In Titus
+a row's values live in its document (D-052), read by every view in every browser, and files are uploaded once as
+assets (D-025).
+
+**Decision:** a property of type *Files* holds a list of references: uploads by their asset, and links to files
+elsewhere by their address. The bytes stay where uploads stay; the value names them.
+
+| What | The contract |
+|---|---|
+| The value | `{ "files": [ { "src", "name", "type"?, "size"? } ] }`, 1 to 100 files in order; the same `src` may stand twice; none is no value |
+| `src` | an upload's `asset:` and 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank; never `data:`, `file:` or a relative path |
+| `name` | 1 to 200 characters on one line, never blank; control characters become a space, as a title's |
+| `type`, `size` | an upload's only: the media type the server answered, at most 100 characters, and its size in whole bytes from 0 |
+| What the server checks | the shape alone; whether an upload stands or is this workspace's is not checked |
+| Search, a CSV, a copied range | the names after `, `, a link by its address |
+| Pasting text | `http(s)` addresses, each a link named by its path or its host; anything else is unreadable |
+| The index | an upload a value names is a link of the row's page, as a file block's is; it goes with the value |
+| A formula | reads the list of names |
+| *Export…* with *Include pictures and files* | the uploads in the row's folder, its properties pointing at them; without it, at the workspace's address, as a file block's |
+| Ctrl+Z | one upload, one step; the uploaded bytes stay |
+
+**Why:**
+- A reference is a few dozen bytes in a document every view reads; the bytes themselves would make each row's document
+  as heavy as its files.
+- An upload is the one D-025 already has: its size limit, its types served inline or as a download, its export, its
+  place in the index. A link is the same list's other kind, so a file kept elsewhere needs no copy.
+- The cost: a file taken off a row stays stored for good, as a block's does, since another row, a version or a copy
+  may still name it; an address elsewhere can stop answering, and the cell then shows its name alone.
+
+**Rejected:**
+- Each file a block of the row's page: the table would read every row's text to draw a cell, and a file there is
+  not a value a filter or a sort can read.
+- Files in a table of their own on the server: a second store beside the document to keep in step through undo,
+  versions, copies and offline edits (D-052 keeps all of a row in its document for this).

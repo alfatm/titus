@@ -67,6 +67,7 @@ function makePage(options: { readonly?: boolean; locked?: boolean; worked?: bool
 		createdAt: '2026-12-01T10:00:00Z',
 		editedBy: ALICE,
 		editedAt: '2026-12-01T10:00:00Z',
+		number: null,
 		values: readRowValues(rowDoc)
 	});
 	const state = new SvelteMap<string, Database | Row>([

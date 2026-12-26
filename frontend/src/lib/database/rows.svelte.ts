@@ -132,6 +132,7 @@ function sameRow(a: Row, b: Row): boolean {
 		a.createdAt !== b.createdAt ||
 		a.editedBy !== b.editedBy ||
 		a.editedAt !== b.editedAt ||
+		a.number !== b.number ||
 		a.values.size !== b.values.size
 	) {
 		return false;
@@ -810,6 +811,8 @@ export class DatabaseRows {
 				createdAt: moment,
 				editedBy: '',
 				editedAt: moment,
+				// the server gives the number (D-058): none is shown until it answers, never a guess
+				number: null,
 				values: new Map(r.values)
 			};
 			this.entry(r.id, row, 'making');

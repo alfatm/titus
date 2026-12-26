@@ -47,13 +47,13 @@ export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 't
  * which the browser that makes it has open, and is made there, in the database's document. Nor is a formula (D-057): its
  * text names properties by their ids, which the browser that writes it reads from the database's document.
  */
-export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by'])
+export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by', 'row_number', 'files'])
 
 /** The group of a status's option. */
 export const StatusGroupSchema = z.enum(['todo', 'doing', 'done'])
 
 /** How a view shows the rows. */
-export const ViewKindSchema = z.enum(['table', 'board', 'list'])
+export const ViewKindSchema = z.enum(['table', 'board', 'list', 'calendar'])
 
 /** An upload. */
 export const AssetCreateInputSchema = z.object({
@@ -169,6 +169,8 @@ export const DatabasePropertyInputSchema = z.object({
   type: PropertyTypeSchema,
   /** A number's format; absent: plain. */
   format: NumberFormatSchema.nullish(),
+  /** A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone. */
+  prefix: z.string().nullish(),
   /** Its options, in order: a select's, a multi-select's or a status's. */
   options: z.array(z.lazy(() => PropertyOptionInputSchema)).nullish(),
 })
@@ -551,6 +553,50 @@ export const RecentListInputSchema = z.object({
   limit: z.number().int().nullish(),
 })
 
+/** One file of a files value to set (D-059). */
+export const RowFileInputSchema = z.object({
+  /** `asset:` and an uploaded file's 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank: nothing else, never `data:`, `file:` or a relative path. */
+  src: z.string(),
+  /** What the file is called and is saved as: 1 to 200 characters, each run of control characters becoming one space, never blank. */
+  name: z.string(),
+  /** The media type the server answered for the upload, at most 100 characters; never for a link. */
+  type: z.string().nullish(),
+  /** The upload's size in bytes, a whole number from 0; never for a link. */
+  size: z.number().nullish(),
+})
+
+/** How to make a row from a row template. */
+export const RowFromTemplateCreateInputSchema = z.object({
+  /** The row's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The database. */
+  database_id: UUIDSchema,
+  /** The row template. */
+  template_id: UUIDSchema,
+  /** The row to stand behind; absent means first. */
+  after_id: UUIDSchema.nullish(),
+  /** Values standing over the template's, at most 200; one that clears is none, and leaves the template's. */
+  values: z.array(z.lazy(() => RowValueInputSchema)).nullish(),
+})
+
+/** How to make a row template. */
+export const RowTemplateCreateInputSchema = z.object({
+  /** The template's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The database it is for. */
+  database_id: UUIDSchema,
+  /** A row of the database to copy as the template, with the pages under it; absent makes an empty template. */
+  from: UUIDSchema.nullish(),
+  /** The template's title; absent or empty keeps the row's, or leaves an empty template untitled. */
+  title: z.string().nullish(),
+})
+
+/** Whose row templates to read. */
+export const RowTemplatesInputSchema = z.object({
+  /** The database. */
+  database_id: UUIDSchema,
+})
+
 /** One value to set: the fields of one kind; none set clears it. */
 export const RowValueInputSchema = z.object({
   /** The property, by id. */
@@ -571,6 +617,8 @@ export const RowValueInputSchema = z.object({
   people: z.array(UUIDSchema).nullish(),
   /** The rows a relation names, by page id, at most 500, each once; none clears. */
   rows: z.array(UUIDSchema).nullish(),
+  /** The files, at most 100, in order; the same `src` may stand twice; none clears. */
+  files: z.array(z.lazy(() => RowFileInputSchema)).nullish(),
 })
 
 /** What to set of a row's values. */
@@ -613,7 +661,10 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/comment/body/set': CommentBodySetInputSchema,
   '/v1/api/pages/thread/resolved/set': CommentResolvedSetInputSchema,
   '/v1/api/databases/database/create': DatabaseCreateInputSchema,
+  '/v1/api/databases/row-template/row/create': RowFromTemplateCreateInputSchema,
+  '/v1/api/databases/row-template/create': RowTemplateCreateInputSchema,
   '/v1/api/databases/rows/create': DatabaseRowsCreateInputSchema,
+  '/v1/api/databases/row-templates': RowTemplatesInputSchema,
   '/v1/api/databases/rows': DatabaseRowsInputSchema,
   '/v1/api/databases/row/values/set': RowValuesSetInputSchema,
   '/v1/api/pages/page/favorite/set': FavoriteSetInputSchema,

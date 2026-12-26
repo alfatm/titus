@@ -18,7 +18,7 @@ import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
-import { validPageId } from './values';
+import { readPrefix, validPageId } from './values';
 import {
 	NAME_MAX,
 	NUMBER_FORMATS,
@@ -95,6 +95,8 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			const expr = map.get('expr');
 			property.expr = typeof expr === 'string' && expr.length <= FORMULA_MAX ? expr : '';
 		}
+		const prefix = t === 'row_number' ? readPrefix(map.get('prefix')) : undefined;
+		if (prefix !== undefined) property.prefix = prefix;
 		if (t === 'relation') {
 			const target = map.get('target');
 			const mirror = map.get('mirror');

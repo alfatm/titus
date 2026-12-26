@@ -6,7 +6,7 @@ import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import type { Page, PagesUnder } from '#lib/api/generated';
 import { rowOf } from '#lib/database/rows-api';
-import type { Database, Row } from '#lib/database/types';
+import type { Database, FileRef, Row } from '#lib/database/types';
 import { wordsOf } from '#lib/database/ui/labels';
 import { crumbsOf, trailOf } from '#lib/editor/breadcrumb';
 import type { ExportLinks } from '#lib/editor/model/export-links';
@@ -166,8 +166,14 @@ function carried(src: string): boolean {
 /** The block types whose file the archive packs: a picture, a file, and the three players (D-041). */
 const PACKED: ReadonlySet<string> = new Set(['image', 'file', 'video', 'audio', 'pdf']);
 
+/** The uploads a row's page names among its values (D-059), in the values' order, whatever its property is now. */
+function rowFiles(page: ReadPage): FileRef[] {
+	return [...(page.values?.values() ?? [])].flatMap((value) => ('files' in value ? value.files.filter((file) => assetIdOf(file.src) !== undefined) : []));
+}
+
 /** The files the pages point at, each once per page: an uploaded cover (D-039) first, then in block order, a
- * bookmark's uploaded picture and icon among them (D-043); `http(s)` and refused `src`s are not wanted. */
+ * bookmark's uploaded picture and icon among them (D-043), then a row's uploaded files (D-059); `http(s)` and refused
+ * `src`s are not wanted. */
 export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
 	const wanted: Wanted[] = [];
 	for (const page of pages) {
@@ -188,6 +194,11 @@ export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
 				seen.add(src);
 				wanted.push({ src, pageId: page.id });
 			}
+		}
+		for (const file of rowFiles(page)) {
+			if (seen.has(file.src)) continue;
+			seen.add(file.src);
+			wanted.push({ src: file.src, pageId: page.id });
 		}
 	}
 	return wanted;
@@ -489,8 +500,9 @@ function treePage(page: Page): TreePage {
 }
 
 /** A row's page read for the export as a database's table reads a row: its title as read, its values from its own
- * document, who made and edited it and when from the server's answer `page`. */
-function rowOfPage(read: ReadPage, page: Page | undefined): Row {
+ * document, who made and edited it and when from the server's answer `page`, its `number` from its database's rows
+ * when those are read for the export (D-058). */
+function rowOfPage(read: ReadPage, page: Page | undefined, number: number | null): Row {
 	const icon = page?.icon ?? '';
 	return {
 		id: read.id,
@@ -501,6 +513,7 @@ function rowOfPage(read: ReadPage, page: Page | undefined): Row {
 		createdAt: page?.created_at ?? '',
 		editedBy: page?.edited_by.id ?? '',
 		editedAt: page?.edited_at ?? '',
+		number,
 		values: read.values ?? new Map()
 	};
 }
@@ -655,7 +668,7 @@ export async function runExport(
 		const taken = takenBy(placed);
 		wanted.forEach((one, index) => {
 			const page = readPages.find((candidate) => candidate.id === one.pageId);
-			const named = page?.blocks.find((block) => block.src === one.src)?.name ?? '';
+			const named = page?.blocks.find((block) => block.src === one.src)?.name ?? (page === undefined ? undefined : rowFiles(page).find((file) => file.src === one.src)?.name) ?? '';
 			// A cover no block of its page names goes by the cover's word.
 			const name = named === '' && page?.look?.cover === one.src ? m.export_cover() : named;
 			const blob = blobs[index] ?? null;
@@ -692,8 +705,9 @@ export async function runExport(
 		const parent = databaseOf(page.id);
 		const database = parent === null ? undefined : schemaOf.get(parent);
 		if (database === undefined) return '';
-		const row = rowOfPage(page, byId.get(page.id));
-		return md ? rowMarkdown(database, row, words) : rowHtml(database, row, words, links);
+		const number = rowsOf.get(parent ?? '')?.find((one) => one.id === page.id)?.number ?? null;
+		const row = rowOfPage(page, byId.get(page.id), number);
+		return md ? rowMarkdown(database, row, words, links) : rowHtml(database, row, words, links);
 	};
 	/** A page's HTML beside its blocks: a database's icon above its title, then its lead. */
 	const extraOf = (page: ReadPage, links: ExportLinks): PageExtra => {

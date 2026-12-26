@@ -51,6 +51,53 @@ pub(crate) async fn ensure_room(
     Ok(())
 }
 
+/// Gives the rows `ids`, which have just come to stand under `parent`, their numbers there (D-058), when `parent` is a
+/// database: the next ones it has not given, in the order of `ids`. A row that already has a number in this database,
+/// from before it left and came back, keeps it and takes none. Any other parent, or none, numbers nothing. Asked inside
+/// the caller's transaction, under the tree lock it already holds, so two transactions never draw one number.
+pub(crate) async fn number_rows(conn: &mut PgConnection, parent: Option<PageId>, ids: &[PageId]) -> erris::Result<()> {
+    let Some(database) = parent else {
+        return Ok(());
+    };
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
+    let numbered: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT page_id FROM row_numbers WHERE database_id = $1 AND page_id = ANY($2)")
+            .bind(database.0)
+            .bind(&uuids)
+            .fetch_all(&mut *conn)
+            .await?;
+    let numbered: HashSet<uuid::Uuid> = numbered.into_iter().collect();
+    let fresh: Vec<uuid::Uuid> = uuids.into_iter().filter(|id| !numbered.contains(id)).collect();
+    if fresh.is_empty() {
+        return Ok(());
+    }
+    let count = i64::try_from(fresh.len()).wrap_report(format_args!("database {database}: too many rows to number"))?;
+    let last: Option<i64> = sqlx::query_scalar(
+        "UPDATE pages SET last_row_number = last_row_number + $2 WHERE id = $1 AND database RETURNING last_row_number",
+    )
+    .bind(database.0)
+    .bind(count)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(last) = last else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO row_numbers (database_id, page_id, number)
+         SELECT $1, f.id, $3 - $4 + f.ord FROM unnest($2::uuid[]) WITH ORDINALITY AS f(id, ord)",
+    )
+    .bind(database.0)
+    .bind(&fresh)
+    .bind(last)
+    .bind(count)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Which of `ids` are databases; an id no page answers to is none.
 pub async fn databases_among(pool: &PgPool, ids: &[PageId]) -> erris::Result<HashSet<PageId>> {
     let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
@@ -138,6 +185,7 @@ pub async fn place_rows(
             .await?;
         previous = Some(position);
     }
+    number_rows(conn, Some(database), &fresh).await?;
     Ok(fresh)
 }
 
@@ -156,6 +204,8 @@ pub struct Row {
     pub edited_at_ms: i64,
     /// The copy of its values (`model::values::copy`) as JSON text; `None` when it holds none.
     pub values: Option<String>,
+    /// Its number in the database (D-058), given when it came to stand there.
+    pub number: i64,
 }
 
 /// The rows of `database` outside the trash, in their own order (by position, ties by id); with `ids`, only those of
@@ -184,10 +234,11 @@ pub async fn rows(pool: &PgPool, database: PageId, ids: Option<&[PageId]>) -> er
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by,
-                rv.\"values\"::text AS row_values
+                rv.\"values\"::text AS row_values, rn.number
          FROM pages p
          LEFT JOIN search_pages sp ON sp.page_id = p.id
          LEFT JOIN row_values rv ON rv.page_id = p.id
+         LEFT JOIN row_numbers rn ON rn.database_id = p.parent_id AND rn.page_id = p.id
          WHERE p.parent_id = $1 AND p.trashed_at IS NULL AND ($2::uuid[] IS NULL OR p.id = ANY($2))
          ORDER BY p.position, p.id",
     )
@@ -196,11 +247,15 @@ pub async fn rows(pool: &PgPool, database: PageId, ids: Option<&[PageId]>) -> er
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(found
+    found
         .iter()
         .map(|row| {
-            Row {
-                id: PageId(row.get("id")),
+            let id = PageId(row.get("id"));
+            // Every way a row comes in numbers it (D-058): one without a number is a fault to show, not to guess past.
+            let number: Option<i64> = row.get("number");
+            let number = number.ok_or_report(format_args!("row {id} of database {database} has no number"))?;
+            Ok(Row {
+                id,
                 title: row.get("title"),
                 icon: row.get("icon"),
                 position: row.get("position"),
@@ -209,9 +264,10 @@ pub async fn rows(pool: &PgPool, database: PageId, ids: Option<&[PageId]>) -> er
                 edited_by: UserId(row.get("edited_by")),
                 edited_at_ms: row.get("edited_at_ms"),
                 values: row.get("row_values"),
-            }
+                number,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// The rows `ids` of [`rows`], in the order asked, those that are no row of `database` left out.
@@ -219,4 +275,44 @@ pub async fn rows_in_order(pool: &PgPool, database: PageId, ids: &[PageId]) -> e
     let found = rows(pool, database, Some(ids)).await?;
     let mut by_id: HashMap<PageId, Row> = found.into_iter().map(|row| (row.id, row)).collect();
     Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}
+
+/// The row templates of `database` that stand (D-060), in the order they were made (ties by id). While the database
+/// itself does not stand, none: its templates come back with it. No page is [`Error::NotFound`], a page that is no
+/// database [`Error::NotADatabase`]. One snapshot.
+pub async fn row_templates(pool: &PgPool, database: PageId) -> erris::Result<Vec<crate::Page>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
+    let marked: Option<bool> = sqlx::query_scalar("SELECT database FROM pages WHERE id = $1")
+        .bind(database.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+    match marked {
+        None => return Err(Error::NotFound(database).into()),
+        Some(false) => return Err(Error::NotADatabase(database).into()),
+        Some(true) => {}
+    }
+    let standing = crate::standing_on(&mut tx, database).await?;
+    if standing != crate::Standing::Open {
+        tx.commit().await?;
+        return Ok(Vec::new());
+    }
+    let found = sqlx::query(
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.template_of, p.database, p.created_by,
+                c.name AS created_by_name,
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
+         FROM pages p
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
+         JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
+         WHERE p.template_of = $1 AND p.trashed_at IS NULL
+         ORDER BY p.created_at, p.id",
+    )
+    .bind(database.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(found.iter().map(crate::page_of).collect())
 }

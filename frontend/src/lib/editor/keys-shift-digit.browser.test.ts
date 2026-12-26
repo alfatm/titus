@@ -140,6 +140,7 @@ describe('Ctrl+Shift+digit', () => {
 			targets: async () => [],
 			append,
 			createChild,
+			createDatabase: async () => null,
 			pages: () => undefined,
 			watchPages: () => () => undefined
 		};

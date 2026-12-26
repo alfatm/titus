@@ -16,7 +16,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import Calendar from '#lib/ui/Calendar.svelte';
 	import { DATE_RELATIVE, NO_VALUE, OPERATORS, conditionDay, opKind } from '../filter';
-	import { parseValue, typedNumber } from '../values';
+	import { parseValue, typedNumber, typedRowNumber } from '../values';
 	import { FILTER_CONDITIONS_MAX, STATUS_GROUPS, fieldMap, isFilter } from '../types';
 	import type { Condition, Database, Field, Filter, ReadWords } from '../types';
 	import {
@@ -114,7 +114,7 @@
 			update(path, withValue(c, undefined));
 			return;
 		}
-		const n = typedNumber(t);
+		const n = fields.get(c.prop)?.type === 'row_number' ? typedRowNumber(t) : typedNumber(t);
 		markWrong(path, n === undefined);
 		if (n !== undefined && n !== c.value) update(path, withValue(c, n));
 	}

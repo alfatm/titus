@@ -196,6 +196,8 @@ export interface DatabasePropertyInput {
   type: PropertyType
   /** A number's format; absent: plain. */
   format?: NumberFormat | null
+  /** A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone. */
+  prefix?: string | null
   /** Its options, in order: a select's, a multi-select's or a status's. */
   options?: PropertyOptionInput[] | null
 }
@@ -210,6 +212,8 @@ export interface DatabaseRow {
   icon?: string | null
   /** Its key among the database's rows: the rows' own order, as `Page.position`. */
   position: string
+  /** Its number in the database (D-058), from 1: given by the server when the row came to stand there, in the order rows came, never written and never given twice. It keeps it in the trash and if it leaves and comes back; a copy of the database numbers its copies anew from 1. */
+  number: number
   /** The member who made it, by id. */
   created_by: string
   /** When it was made, `2026-12-17T08:00:00.123Z`. */
@@ -451,6 +455,8 @@ export interface Page {
   icon?: string | null
   /** The page is a template: it stands outside the tree and pages are made from it. */
   template: boolean
+  /** The database this template is for (D-060): rows of it are made from it, and it is no page template. Absent for any other page. */
+  template_of?: string | null
   /** The page is a database: the pages right under it are its rows, which the tree leaves out. */
   database: boolean
   /** The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything. */
@@ -884,7 +890,7 @@ export interface PropertyOptionInput {
  * which the browser that makes it has open, and is made there, in the database's document. Nor is a formula (D-057): its
  * text names properties by their ids, which the browser that writes it reads from the database's document.
  */
-export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by'
+export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by' | 'row_number' | 'files'
 
 /** How many Recent pages to read. */
 export interface RecentListInput {
@@ -898,6 +904,62 @@ export interface RecentPage {
   page: Page
   /** When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
   opened_at: string
+}
+
+/** One file of a files value (D-059). */
+export interface RowFile {
+  /** `asset:` and an uploaded file's 64 lower-case hex digits, or an `http(s)` address of a file elsewhere. */
+  src: string
+  /** What the file is called and is saved as. */
+  name: string
+  /** The media type the server answered for the upload; absent for a link. */
+  type?: string | null
+  /** The upload's size in bytes; absent for a link. */
+  size?: number | null
+}
+
+/** One file of a files value to set (D-059). */
+export interface RowFileInput {
+  /** `asset:` and an uploaded file's 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank: nothing else, never `data:`, `file:` or a relative path. */
+  src: string
+  /** What the file is called and is saved as: 1 to 200 characters, each run of control characters becoming one space, never blank. */
+  name: string
+  /** The media type the server answered for the upload, at most 100 characters; never for a link. */
+  type?: string | null
+  /** The upload's size in bytes, a whole number from 0; never for a link. */
+  size?: number | null
+}
+
+/** How to make a row from a row template. */
+export interface RowFromTemplateCreateInput {
+  /** The row's id, drawn by the caller. */
+  id: string
+  /** The database. */
+  database_id: string
+  /** The row template. */
+  template_id: string
+  /** The row to stand behind; absent means first. */
+  after_id?: string | null
+  /** Values standing over the template's, at most 200; one that clears is none, and leaves the template's. */
+  values?: RowValueInput[] | null
+}
+
+/** How to make a row template. */
+export interface RowTemplateCreateInput {
+  /** The template's id, drawn by the caller. */
+  id: string
+  /** The database it is for. */
+  database_id: string
+  /** A row of the database to copy as the template, with the pages under it; absent makes an empty template. */
+  from?: string | null
+  /** The template's title; absent or empty keeps the row's, or leaves an empty template untitled. */
+  title?: string | null
+}
+
+/** Whose row templates to read. */
+export interface RowTemplatesInput {
+  /** The database. */
+  database_id: string
 }
 
 /** One value of a row: the fields of its kind set, every other absent. */
@@ -920,6 +982,8 @@ export interface RowValue {
   people?: string[] | null
   /** The rows a relation names, by page id (D-055); whether each still stands is not said here. */
   rows?: string[] | null
+  /** The files, in the member's order (D-059); whether an uploaded one stands is not said here. */
+  files?: RowFile[] | null
 }
 
 /** One value to set: the fields of one kind; none set clears it. */
@@ -942,6 +1006,8 @@ export interface RowValueInput {
   people?: string[] | null
   /** The rows a relation names, by page id, at most 500, each once; none clears. */
   rows?: string[] | null
+  /** The files, at most 100, in order; the same `src` may stand twice; none clears. */
+  files?: RowFileInput[] | null
 }
 
 /** What to set of a row's values. */
@@ -1034,7 +1100,7 @@ export interface TrashedPage {
 }
 
 /** How a view shows the rows. */
-export type ViewKind = 'table' | 'board' | 'list'
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar'
 
 /** Every code this API can return, declared or emitted by the runtime. */
 export type RpcErrorCode = ErrorCode
@@ -1760,13 +1826,22 @@ export function createDatabasesServiceOperations(client: RpcClient) {
     /** A new database under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the siblings when it is absent, as `PagesService.create` places a page: its title, icon, properties and views written as one first edit by the caller in the transaction that makes the page. Under a database it is a row of it. `id` is drawn by the caller, so that a request sent again after a lost answer makes nothing: a database of the caller's that already stands under that id is answered as it is. An id another member's page holds, or one of the caller's pages that is no database, is refused as `page_exists`, one of the caller's in the trash as `page_trashed`. Properties and views are checked against the stored shape: an id of 1 to 64 letters, digits, `_` or `-`, each once among its kind (`title` names the title column and is no property's; `titleName` names that column, checked as a name), names of at most 200 characters (each run of control characters becomes one space), at most 100 properties, 500 options a property and 50 views; a format only on a number, options only on a select, a multi-select or a status, a group only on a status's option, a colour one of the editor's; a view's `group` naming a property given. Anything else is `database_invalid`. No view stands for a table over every property. All or nothing: a refusal leaves no page. */
     create: (input: DatabaseCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/databases/database/create', input, options),
+    /** A new row of the database `databaseId` made from its row template `templateId` (D-060), standing after its row `afterId`, or first when it is absent, in one transaction: a copy of the template with every page under it that stands, as `PagesService.createCopy` copies one — its limits — but unlocked; the template's icon, text and values, `values` standing over them, checked as `setValues` checks them; untitled, the template's title being only its name; numbered as any new row (D-058). `id` is drawn by the caller: a row of the caller's already standing under it in this database is answered as it is, so a request sent again makes one row; an id another member's page holds, or one of the caller's pages anywhere else, is `page_exists`, one of the caller's rows in the trash `page_trashed`. A template in the trash, or a database there, is `page_trashed`; a template of another database, or no template, `not_found`; a database already holding 10 000 rows outside the trash `database_full`. The lock of the database does not refuse it, as it refuses no row made. */
+    createRowFromTemplate: (input: RowFromTemplateCreateInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow> =>
+      client.call<DatabaseRow>('/v1/api/databases/row-template/row/create', input, options),
+    /** A new row template of the database `databaseId` (D-060), created by the caller: with `from`, a copy of that row of the database with every page under it that stands, as `PagesService.createCopy` copies one — its limits and refusals — but unlocked, titled `title`, or as the row when it is absent or empty; without, an empty template, titled `title` when one is given. `id` is drawn by the caller: a template of the caller's already standing under it for this database is answered as it is, so a request sent again makes one. An id another member's page holds, or one of the caller's pages anything else, is `page_exists`, one of the caller's in the trash `page_trashed`. A locked database (D-039) is `page_locked`; one in the trash `page_trashed`; a page that is no database, or a `from` that is no row of it, `not_found`. */
+    createRowTemplate: (input: RowTemplateCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/databases/row-template/create', input, options),
     /** 1 to 200 new rows of the database `databaseId`, standing after its row `afterId`, or first when it is absent, in the order given, each with its title, icon and values written as its first edit by the caller; all in one transaction, or none. Ids are drawn by the caller: a row of the caller's already standing under its id in this database is answered as it is, so a request sent again makes nothing; an id another member's page holds, one of the caller's pages anywhere else, or an id named twice, is `page_exists`, one of the caller's rows in the trash `page_trashed`. Each title and icon is checked as `PagesService.createFilled` checks them, each value as `setValues` checks it. Rows that would bring the database past 10 000 outside the trash are refused whole as `database_full`. A database in the trash is `page_trashed`, a page that is no database `not_found`. Answers the rows asked, in order. */
     createRows: (input: DatabaseRowsCreateInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow[]> =>
       client.call<DatabaseRow[]>('/v1/api/databases/rows/create', input, options),
+    /** The row templates of the database `databaseId` that stand (D-060), in the order they were made. A row template is a page template that names a database: it stands outside the tree and outside the database, so it has no number and shows in no view, no search and no list of pages; its values live in its own document under the database's property ids, as a row's. While the database is in the trash, none. A page that is no database is `not_found`. Whoever has the database open is not told when a template is made, renamed or trashed: read this again when the list is shown. */
+    rowTemplates: (input: RowTemplatesInput, options?: RpcCallOptions): globalThis.Promise<Page[]> =>
+      client.call<Page[]>('/v1/api/databases/row-templates', input, options),
     /** The rows of the database `databaseId` outside the trash, in their own order (their order among the database's pages), with the copies of their title, icon and values, read in one step. With `ids`, at most 500, only those of them that are such rows, in the same order. The rows of a database in the trash are answered too: it opens read-only. A page that is no database is `not_found`. A value is answered as the row's document holds it, whatever its property's type now reads; a value the stored shape does not allow is left out here and kept in the document. */
     rows: (input: DatabaseRowsInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow[]> =>
       client.call<DatabaseRow[]>('/v1/api/databases/rows', input, options),
-    /** Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option, a member or a row named twice, more than 500 rows, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values in the call or, once they are set, in the row, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). Nor whether the rows a relation names stand, or are rows of the database it points at: a relation keeps a row in the trash, which shows again when it is back (D-055). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`. A row that leaves its database while its values are being set is answered `not_found`, though they may already be written in its page. */
+    /** Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option, a member or a row named twice, more than 500 rows, more than 100 files or a file as `RowFileInput` does not allow, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values in the call or, once they are set, in the row, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). Nor whether the rows a relation names stand, or are rows of the database it points at: a relation keeps a row in the trash, which shows again when it is back (D-055). Nor whether an uploaded file a files value names stands: that is seen where it is read, as for a block (D-059). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`. A row that leaves its database while its values are being set is answered `not_found`, though they may already be written in its page. */
     setValues: (input: RowValuesSetInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow> =>
       client.call<DatabaseRow>('/v1/api/databases/row/values/set', input, options),
   }
@@ -1915,13 +1990,13 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there, in the same edit: a link to it there follows it (D-022), and its comments, with those about its text, leave that page for this one at once, whether or not the caller then deletes the block there (D-035). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. A database's page shows no blocks, so writing into one is refused as `page_is_database`. */
     createBlocks: (input: PageBlocksCreateInput, options?: RpcCallOptions): globalThis.Promise<PageBlocksCreated> =>
       client.call<PageBlocksCreated>('/v1/api/pages/page/blocks/create', input, options),
-    /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template, the copy of a database a database with its rows, which keep their values (D-052); a copy that would stand in a database already holding 10 000 rows outside the trash is `database_full`. */
+    /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template, a row template's naming the same database; the copy of a database a database with its rows, which keep their values (D-052), and with its row templates that stand, counted in the limits, its default naming its own copy (D-060); a copy that would stand in a database already holding 10 000 rows outside the trash is `database_full`. */
     createCopy: (input: PageCopyCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/copy/create', input, options),
     /** A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled. Under a database it is a row of it, refused as `database_full` as `create` refuses one. */
     createFilled: (input: PageFilledCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/filled/create', input, options),
-    /** A new ordinary page made from the template `id`: a copy of it with every page under it that stands, as `createCopy` copies one but unlocked, titled as the template, standing under `parentId` after the sibling `afterId` as `create` places a page. An id that names no template is `not_found`. */
+    /** A new ordinary page made from the template `id`: a copy of it with every page under it that stands, as `createCopy` copies one but unlocked, titled as the template, standing under `parentId` after the sibling `afterId` as `create` places a page. An id that names no page template, a row template among them, is `not_found`. */
     createFromTemplate: (input: PageFromTemplateCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/template/page/create', input, options),
     /** A new template, last among the pages of the top level, created by the caller: a copy of the page `from` with every page under it that stands, as `createCopy` copies one — its limits, refusals and re-pointed links — but unlocked; the template keeps the copied page's title unless `title` names another. With no `from`, an empty template, titled `title` when one is given. */
@@ -1930,7 +2005,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
     delete: (input: PageDeleteInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/delete', input, options),
-    /** Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`, a database, or a template that is one, as `page_is_database`; content and lock are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page. */
+    /** Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. A row template (D-060) brings no title, its title being only its name, and brings each of its values the page holds none of; it fills only a row of its own database, any other page answering `not_found`. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`, a database, or a template that is one, as `page_is_database`; content and lock are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page. */
     fillFromTemplate: (input: PageTemplateFillInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/content/create', input, options),
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
@@ -1951,13 +2026,13 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
     setHeader: (input: PageHeaderSetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/header/set', input, options),
-    /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there; moved within the top level, it stays a template. A page moved under a database it is not in becomes its row, refused as `database_full` when the database already holds 10 000 rows outside the trash; one moved out of a database keeps its values (D-052). */
+    /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there, a row template naming no database any more, and a row under a database; moved within the top level, it stays a template. A page moved under a database it is not in becomes its row, refused as `database_full` when the database already holds 10 000 rows outside the trash; one moved out of a database keeps its values (D-052). */
     setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/place/set', input, options),
     /** Every tag worn by a page that stands — neither in the trash nor under a page there, nor a template or under one — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet. */
     tags: (options?: RpcCallOptions): globalThis.Promise<PageTag[]> =>
       client.call<PageTag[]>('/v1/api/pages/tags', {}, options),
-    /** Every template that stands, and every page under one that stands, in the order `tree` answers the workspace: siblings of one parent in their order, the top level first. A template stands at no parent, outside the tree, and pages are made from it; the tree, search, Recent, favourites, the Inbox, reminders, tags, tasks and backlinks leave it out with every page under it. */
+    /** Every page template that stands, and every page under one that stands, a row template (`DatabasesService.rowTemplates`) and the pages under it left out, in the order `tree` answers the workspace: siblings of one parent in their order, the top level first. A template stands at no parent, outside the tree, and pages are made from it; the tree, search, Recent, favourites, the Inbox, reminders, tags, tasks and backlinks leave it out with every page under it. */
     templates: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/templates', {}, options),
     /** Every page the trash holds, newest trashing first. */
@@ -2066,7 +2141,10 @@ export function createApi(client: RpcClient) {
     },
     databasesservice: {
       create: (input: DatabaseCreateInput) => queryKey('databasesservice', 'create', input),
+      createRowFromTemplate: (input: RowFromTemplateCreateInput) => queryKey('databasesservice', 'createRowFromTemplate', input),
+      createRowTemplate: (input: RowTemplateCreateInput) => queryKey('databasesservice', 'createRowTemplate', input),
       createRows: (input: DatabaseRowsCreateInput) => queryKey('databasesservice', 'createRows', input),
+      rowTemplates: (input: RowTemplatesInput) => queryKey('databasesservice', 'rowTemplates', input),
       rows: (input: DatabaseRowsInput) => queryKey('databasesservice', 'rows', input),
       setValues: (input: RowValuesSetInput) => queryKey('databasesservice', 'setValues', input),
     },
@@ -2202,12 +2280,36 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: DatabaseCreateInput) => ops.databasesservice.create(input),
         }),
       },
+      createRowFromTemplate: {
+        call: ops.databasesservice.createRowFromTemplate,
+        queryKey: keys.databasesservice.createRowFromTemplate,
+        mutationOptions: (): MutationOptionsResult<RowFromTemplateCreateInput, DatabaseRow> => ({
+          mutationKey: ['databasesservice', 'createRowFromTemplate'],
+          mutationFn: (input: RowFromTemplateCreateInput) => ops.databasesservice.createRowFromTemplate(input),
+        }),
+      },
+      createRowTemplate: {
+        call: ops.databasesservice.createRowTemplate,
+        queryKey: keys.databasesservice.createRowTemplate,
+        mutationOptions: (): MutationOptionsResult<RowTemplateCreateInput, Page> => ({
+          mutationKey: ['databasesservice', 'createRowTemplate'],
+          mutationFn: (input: RowTemplateCreateInput) => ops.databasesservice.createRowTemplate(input),
+        }),
+      },
       createRows: {
         call: ops.databasesservice.createRows,
         queryKey: keys.databasesservice.createRows,
         mutationOptions: (): MutationOptionsResult<DatabaseRowsCreateInput, DatabaseRow[]> => ({
           mutationKey: ['databasesservice', 'createRows'],
           mutationFn: (input: DatabaseRowsCreateInput) => ops.databasesservice.createRows(input),
+        }),
+      },
+      rowTemplates: {
+        call: ops.databasesservice.rowTemplates,
+        queryKey: keys.databasesservice.rowTemplates,
+        queryOptions: (input: RowTemplatesInput): QueryOptionsResult<Page[]> => ({
+          queryKey: keys.databasesservice.rowTemplates(input),
+          queryFn: ({ signal }) => ops.databasesservice.rowTemplates(input, { signal }),
         }),
       },
       rows: {
@@ -2595,7 +2697,10 @@ export const operationKeys = {
   },
   databasesservice: {
     create: ['databasesservice', 'create'] as const,
+    createRowFromTemplate: ['databasesservice', 'createRowFromTemplate'] as const,
+    createRowTemplate: ['databasesservice', 'createRowTemplate'] as const,
     createRows: ['databasesservice', 'createRows'] as const,
+    rowTemplates: ['databasesservice', 'rowTemplates'] as const,
     rows: ['databasesservice', 'rows'] as const,
     setValues: ['databasesservice', 'setValues'] as const,
   },

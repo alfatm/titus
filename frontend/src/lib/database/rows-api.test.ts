@@ -26,6 +26,7 @@ function wire(values: DatabaseRow['values'], over: Partial<DatabaseRow> = {}): D
 		title: 'Row',
 		icon: '🙂',
 		position: 'a0',
+		number: 7,
 		created_by: PERSON,
 		created_at: '2026-12-01T10:00:00.000Z',
 		edited_by: PERSON,

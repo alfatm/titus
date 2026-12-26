@@ -21,13 +21,21 @@ use generated_api::generated::{
     DatabaseRowsCreateInput,
     DatabaseRowsInput,
     DatabasesServiceCreateCodes,
+    DatabasesServiceCreateRowFromTemplateCodes,
+    DatabasesServiceCreateRowTemplateCodes,
     DatabasesServiceCreateRowsCodes,
+    DatabasesServiceRowTemplatesCodes,
     DatabasesServiceRowsCodes,
     DatabasesServiceService,
     DatabasesServiceSetValuesCodes,
     ErrorCode,
     Page as WirePage,
     PropertyType,
+    RowFile,
+    RowFileInput,
+    RowFromTemplateCreateInput,
+    RowTemplateCreateInput,
+    RowTemplatesInput,
     RowValue,
     RowValueInput,
     RowValuesSetInput,
@@ -37,6 +45,11 @@ use generated_api::generated::{
 use model::id::{PageId, UserId};
 use model::journal::EditMeta;
 use model::values::{
+    FILE_LINK_MAX_CHARS,
+    FILE_NAME_MAX_CHARS,
+    FILE_TYPE_MAX_CHARS,
+    FILES_MAX,
+    FileRef,
     OPTIONS_MAX,
     PEOPLE_MAX,
     ROWS_MAX as RELATED_MAX,
@@ -44,6 +57,11 @@ use model::values::{
     TITLE_ID,
     VALUES_MAX,
     Value,
+    asset_of,
+    file_size,
+    is_file_link,
+    is_file_name,
+    is_file_type,
     is_id,
     read,
 };
@@ -65,6 +83,8 @@ const VIEWS_MAX: usize = 50;
 const PROPERTY_OPTIONS_MAX: usize = 500;
 /// The longest name of a property, an option or a view, in characters.
 const NAME_MAX_CHARS: usize = 200;
+/// The longest prefix of a row number, in characters (D-058).
+const PREFIX_MAX_CHARS: usize = 20;
 /// The editor's colour names an option may wear, without `_bg` (`schema.ts`, `COLOR_NAMES`).
 const OPTION_COLORS: [&str; 9] = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
 
@@ -196,6 +216,74 @@ impl DatabasesServiceService for Databases {
         let row = rows.into_iter().next();
         let Some(row) = row else {
             let message = format!("page {id} left its database meanwhile");
+            return Err(error_and_message(ErrorCode::not_found, message)).narrow();
+        };
+        Ok(success(answered(row_to_wire(row))?))
+    }
+
+    async fn row_templates(
+        &self,
+        _ctx: &Caller,
+        input: RowTemplatesInput,
+    ) -> Result<ApiResponse<Vec<WirePage>>, ApiError<DatabasesServiceRowTemplatesCodes>> {
+        let kept = answered(pages::databases::row_templates(&self.pool, PageId(input.database_id)).await)?;
+        let wire = kept.into_iter().map(to_wire).collect::<erris::Result<Vec<WirePage>>>();
+        Ok(success(answered(wire)?))
+    }
+
+    async fn create_row_template(
+        &self,
+        ctx: &Caller,
+        input: RowTemplateCreateInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<DatabasesServiceCreateRowTemplateCodes>> {
+        let id = PageId(input.id);
+        let journal = self.rooms.journal();
+        let made = crate::page_template::create_row_template(
+            &self.pool,
+            journal.as_ref(),
+            ctx.member.id,
+            id,
+            PageId(input.database_id),
+            input.from.map(PageId),
+            input.title.as_deref(),
+        )
+        .await;
+        answered(made)?;
+        let page = answered(pages::get(&self.pool, id).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
+    async fn create_row_from_template(
+        &self,
+        ctx: &Caller,
+        input: RowFromTemplateCreateInput,
+    ) -> Result<ApiResponse<DatabaseRow>, ApiError<DatabasesServiceCreateRowFromTemplateCodes>> {
+        let checked = values_of(input.values.as_deref().unwrap_or_default());
+        let values = match checked {
+            Ok(values) => values,
+            Err(message) => return Err(error_and_message(ErrorCode::value_invalid, message)).narrow(),
+        };
+        // A value that clears is none: the template's stands.
+        let values: Vec<(String, Value)> =
+            values.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))).collect();
+        let id = PageId(input.id);
+        let database = PageId(input.database_id);
+        let row = crate::page_template::RowFromTemplate {
+            id,
+            database,
+            template: PageId(input.template_id),
+            after: input.after_id.map(PageId),
+            values: &values,
+        };
+        let journal = self.rooms.journal();
+        answered(
+            crate::page_template::create_row_from_template(&self.pool, journal.as_ref(), ctx.member.id, row).await,
+        )?;
+        self.rooms.rows_changed(database, &[id]);
+        let rows = answered(pages::databases::rows_in_order(&self.pool, database, &[id]).await)?;
+        let row = rows.into_iter().next();
+        let Some(row) = row else {
+            let message = format!("row {id} left its database meanwhile");
             return Err(error_and_message(ErrorCode::not_found, message)).narrow();
         };
         Ok(success(answered(row_to_wire(row))?))
@@ -425,6 +513,7 @@ fn shape_of(input: &DatabaseCreateInput) -> Result<(Vec<collab::NewProperty>, Ve
             Some(format) if kind == PropertyType::Number => Some(treat::rpc::WireEnum::as_str(format).to_owned()),
             Some(_) => return Err(format!("{what}: only a number has a format")),
         };
+        let prefix = prefix_of(property.prefix.as_deref(), kind, &what)?;
         let given = property.options.as_deref().unwrap_or_default();
         let keeps_options = matches!(kind, PropertyType::Select | PropertyType::MultiSelect | PropertyType::Status);
         if !given.is_empty() && !keeps_options {
@@ -454,7 +543,7 @@ fn shape_of(input: &DatabaseCreateInput) -> Result<(Vec<collab::NewProperty>, Ve
             options.push(collab::NewOption { id: option_id, name: option_name, color, group });
         }
         let kind = treat::rpc::WireEnum::as_str(kind).to_owned();
-        properties.push(collab::NewProperty { id, name, kind, format, options });
+        properties.push(collab::NewProperty { id, name, kind, format, prefix, options });
     }
     let mut view_ids: HashSet<String> = HashSet::with_capacity(input.views.len());
     let mut views: Vec<collab::NewView> = Vec::with_capacity(input.views.len());
@@ -476,6 +565,27 @@ fn shape_of(input: &DatabaseCreateInput) -> Result<(Vec<collab::NewProperty>, Ve
         views.push(collab::NewView { id, name, kind, group });
     }
     Ok((properties, views))
+}
+
+/// A row number's prefix (D-058) as the document is to hold it: absent or empty is none; only a row number has one, of
+/// at most [`PREFIX_MAX_CHARS`] characters, with no blank at either end and no control character.
+fn prefix_of(prefix: Option<&str>, kind: PropertyType, what: &str) -> Result<Option<String>, String> {
+    let Some(prefix) = prefix.filter(|prefix| !prefix.is_empty()) else {
+        return Ok(None);
+    };
+    if kind != PropertyType::RowNumber {
+        return Err(format!("{what}: only a row number has a prefix"));
+    }
+    if prefix.chars().count() > PREFIX_MAX_CHARS {
+        return Err(format!("{what}: a prefix holds at most {PREFIX_MAX_CHARS} characters"));
+    }
+    if prefix.trim() != prefix {
+        return Err(format!("{what}: a prefix has no blank at either end"));
+    }
+    if prefix.chars().any(char::is_control) {
+        return Err(format!("{what}: a prefix holds no control character"));
+    }
+    Ok(Some(prefix.to_owned()))
 }
 
 /// The wire's values as the document is to hold them, each set to its value or cleared (`None`), in the order given,
@@ -517,6 +627,7 @@ fn value_of(input: &RowValueInput) -> Result<Option<Value>, String> {
         dated,
         input.people.is_some(),
         input.rows.is_some(),
+        input.files.is_some(),
     ];
     let set = kinds.iter().filter(|set| **set).count();
     if set > 1 {
@@ -542,6 +653,8 @@ fn value_of(input: &RowValueInput) -> Result<Option<Value>, String> {
         people_of(people)?
     } else if let Some(rows) = &input.rows {
         rows_of(rows)?
+    } else if let Some(files) = &input.files {
+        files_of(files)?
     } else {
         None
     };
@@ -634,6 +747,62 @@ fn rows_of(rows: &[uuid::Uuid]) -> Result<Option<Value>, String> {
     Ok(Some(Value::Rows(rows.iter().copied().map(PageId).collect())))
 }
 
+/// A files value (D-059): none clears; at most [`FILES_MAX`] files, in order, each as [`file_of`] checks it. The same
+/// `src` may stand twice, under two names. Whether an uploaded file stands is not asked: it is seen where it is read.
+fn files_of(files: &[RowFileInput]) -> Result<Option<Value>, String> {
+    if files.is_empty() {
+        return Ok(None);
+    }
+    if files.len() > FILES_MAX {
+        return Err(format!("at most {FILES_MAX} files"));
+    }
+    let mut read: Vec<FileRef> = Vec::with_capacity(files.len());
+    for (at, file) in files.iter().enumerate() {
+        let checked = file_of(file);
+        match checked {
+            Ok(file) => read.push(file),
+            Err(why) => return Err(format!("file {}: {why}", at.saturating_add(1))),
+        }
+    }
+    Ok(Some(Value::Files(read)))
+}
+
+/// One file of a files value: an upload's `asset:` or a link's address; its name one line, as a title's (each run of
+/// control characters one space), never blank, at most [`FILE_NAME_MAX_CHARS`] characters; a type and a size for an
+/// upload alone.
+fn file_of(file: &RowFileInput) -> Result<FileRef, String> {
+    let uploaded = asset_of(&file.src).is_some();
+    if !uploaded && !is_file_link(&file.src) {
+        return Err(format!(
+            "a source is `asset:` and 64 lower-case hex digits, or an `http://` or `https://` address of at most \
+             {FILE_LINK_MAX_CHARS} characters with no blank"
+        ));
+    }
+    let name = crate::pages::one_line(&file.name);
+    if !is_file_name(&name) {
+        return Err(format!("a name holds 1 to {FILE_NAME_MAX_CHARS} characters and is not blank"));
+    }
+    let media_type = match &file.r#type {
+        None => None,
+        Some(_) if !uploaded => return Err("a link has no type".to_owned()),
+        Some(media_type) if !is_file_type(media_type) => {
+            return Err(format!("a type holds 1 to {FILE_TYPE_MAX_CHARS} characters and no control character"));
+        }
+        Some(media_type) => Some(media_type.clone()),
+    };
+    let size = match file.size {
+        None => None,
+        Some(_) if !uploaded => return Err("a link has no size".to_owned()),
+        Some(bytes) => {
+            match file_size(bytes) {
+                Some(size) => Some(size),
+                None => return Err("a size is a whole number of bytes from 0".to_owned()),
+            }
+        }
+    };
+    Ok(FileRef { src: file.src.clone(), name, media_type, size })
+}
+
 /// The rows into their wire shape, one refusal anywhere answering the operation.
 fn rows_to_wire(rows: Vec<pages::databases::Row>) -> erris::Result<Vec<DatabaseRow>> {
     rows.into_iter().map(row_to_wire).collect()
@@ -659,6 +828,7 @@ fn row_to_wire(row: pages::databases::Row) -> erris::Result<DatabaseRow> {
         title: row.title,
         icon: row.icon,
         position: row.position,
+        number: i32::try_from(row.number).wrap_report(format_args!("row {}: its number passes the wire's", row.id))?,
         created_by: row.created_by.0,
         created_at: iso_utc(row.created_at_ms)?,
         edited_by: row.edited_by.0,
@@ -679,6 +849,7 @@ fn value_to_wire(key: &str, value: Value) -> RowValue {
         date_end: None,
         people: None,
         rows: None,
+        files: None,
     };
     match value {
         Value::Text(text) => wire.text = Some(text),
@@ -691,6 +862,15 @@ fn value_to_wire(key: &str, value: Value) -> RowValue {
         }
         Value::People(people) => wire.people = Some(people.into_iter().map(|member| member.0).collect()),
         Value::Rows(rows) => wire.rows = Some(rows.into_iter().map(|row| row.0).collect()),
+        Value::Files(files) => wire.files = Some(files.into_iter().map(file_to_wire).collect()),
     }
     wire
+}
+
+/// One file of a files value into its wire shape.
+fn file_to_wire(file: FileRef) -> RowFile {
+    // A size is at most 2^53 - 1, which a float holds exactly.
+    #[expect(clippy::cast_precision_loss, reason = "a size of at most 2^53 - 1, held exactly")]
+    let size = file.size.map(|size| size as f64);
+    RowFile { src: file.src, name: file.name, r#type: file.media_type, size }
 }

@@ -27,37 +27,15 @@
 	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
 -->
 <script lang="ts" module>
+	import { FileUploads } from '../file-uploads.svelte';
 	import { DatabaseRows } from '../rows.svelte';
 	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
 	import type { Fault, RowsCalls } from '../rows-api';
 	import type { HolderFault, RelatedDatabases } from '../related.svelte';
+	import { faultText } from './fault-text';
 	import { toast } from '#lib/ui/toast.svelte';
 	import * as msg from '#lib/paraglide/messages.js';
-
-	/** A fault in words, for a cell and a row alike. */
-	export function faultText(fault: Fault): string {
-		switch (fault) {
-			case 'unsent':
-				return msg.db_fault_unsent();
-			case 'signed-out':
-				return msg.db_fault_signed_out();
-			case 'locked':
-				return msg.db_fault_locked();
-			case 'trashed':
-				return msg.db_fault_trashed();
-			case 'gone':
-				return msg.db_fault_gone();
-			case 'full':
-				return msg.db_fault_full();
-			case 'invalid':
-				return msg.db_fault_invalid();
-			case 'too-long':
-				return msg.db_fault_too_long();
-			case 'refused':
-				return msg.db_fault_refused();
-		}
-	}
 
 	/** What a cell of the other side says of the holder's change behind it, the holder named by its title; null while
 	 * the change is on its way. A view's cell and a row's page say it alike. */
@@ -112,6 +90,8 @@
 	 */
 	export class PageRows {
 		readonly store: DatabaseRows;
+		/** The uploads into the rows' files in this tab: they outlive the view, as what was typed does. */
+		readonly files = new FileUploads();
 		#refusals = $state.raw<readonly Refusal[]>([]);
 		#next = 0;
 
@@ -126,7 +106,7 @@
 
 		/** Anything typed here and not stored: a cell, an act on a row not answered, a refused creation. */
 		unsaved(): boolean {
-			return this.store.unsaved() || this.#refusals.length > 0;
+			return this.store.unsaved() || this.#refusals.length > 0 || this.files.unsaved();
 		}
 
 		/** Make the refused rows `id` anew, with all that was typed into them. */
@@ -213,8 +193,9 @@
 	import { pickFile } from '#lib/editor/media/pick';
 	import { monthOf, todayOf } from '../calendar';
 	import { csvFileName, groupedOnce, toCsv } from '../csv';
-	import { csvInto, readCsvFile, writeInto } from '../csv-into';
-	import type { CsvInto } from '../csv-into';
+	import { readCsvFile, writeInto } from '../csv-into';
+	import { FIRST_CHOICES, planCsv } from '../csv-merge';
+	import type { CsvChoices, CsvPlan } from '../csv-merge';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
 	import { groupRows, presetValues } from '../group';
@@ -224,8 +205,8 @@
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { fieldOf, isComputed, TITLE } from '../types';
-	import type { Database, Field, Row, Sort, Value } from '../types';
+	import { fieldMap, fieldOf, isComputed, TITLE } from '../types';
+	import type { Database, Field, FileRef, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
@@ -242,6 +223,10 @@
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
+	import type { Landed } from '../file-uploads.svelte';
+	import { withFiles } from '../files';
+	import { cellUnder, fileDrops, setRowFiles } from './files-context';
+	import type { RowFiles } from './files-context';
 	import { filterBy } from './filter-edit';
 	import { withFaults } from './formula-words';
 	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
@@ -470,6 +455,26 @@
 		undo?.record(changes);
 		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
 	}
+
+	/** An upload into a row's files that landed: added to the value as it stands now, one step of Ctrl+Z; dropped when the
+	 * row left (to the trash) or the property is no row's files any more (D-059). */
+	function landFile(row: string, prop: string, file: FileRef): Landed {
+		const field = fieldOf(database, prop);
+		if (readonly || field?.type !== 'files' || !store.rows.some((one) => one.id === row)) return 'gone';
+		const next = withFiles(store.stored(row, prop), [file]);
+		if (next === 'full') return 'full';
+		if (next !== null) set([{ row, field, value: next }]);
+		return 'added';
+	}
+
+	// svelte-ignore state_referenced_locally
+	const rowFiles: RowFiles = {
+		uploads: rows.files,
+		takes: (row, prop) => !readonly && fieldOf(database, prop)?.type === 'files' && store.has(row),
+		add: (row, prop, files) => void rows.files.start(row, prop, files, landFile)
+	};
+	setRowFiles(rowFiles);
+	const drops = fileDrops(rowFiles, cellUnder);
 
 	/** A related row's title as it shows, the untitled word for none. */
 	function relatedTitle(target: string, row: string): string {
@@ -742,11 +747,16 @@
 
 	/** The file *Import CSV…* read, while its dialog asks. */
 	let csvFile = $state.raw<{ name: string; table: string[][] } | null>(null);
-	/** How many rows the database holds. */
-	const rowCount = $derived(all.length);
+	/** What the member chose in its dialog. */
+	let csvChoices = $state.raw<CsvChoices>(FIRST_CHOICES);
 	/** What the file comes to in the database as it stands now: a property another member adds, renames or deletes, a lock
-	 * and rows made meanwhile show in the dialog, and *Import* makes what it shows. */
-	const csvIn = $derived(csvFile === null ? null : csvInto(csvFile.name, csvFile.table, database, rowCount, words, edit === null));
+	 * and rows made or changed meanwhile show in the dialog, and *Import* makes what it shows. Nothing is matched against
+	 * rows not all read yet. */
+	const csvPlan = $derived(
+		csvFile === null || !store.loaded
+			? null
+			: planCsv(csvFile.name, csvFile.table, database, all, new Set(list.map((row) => row.id)), csvChoices, words, edit === null)
+	);
 
 	/** *Import CSV…*: a file picked and read as an import reads one; a file past the limit, unreadable or empty is said
 	 * and nothing follows; else the dialog asks. A locked database takes no new property or option. */
@@ -759,15 +769,30 @@
 			toast(read.fault === 'too_large' ? m.db_csv_too_large(said) : read.fault === 'unreadable' ? m.db_csv_unreadable(said) : m.db_csv_empty(said));
 			return;
 		}
+		csvChoices = FIRST_CHOICES;
 		csvFile = { name: file.name, table: read.table };
 	}
 
-	/** *Import* in its dialog: the new properties and options in one step of undo, then the rows after the last row;
-	 * what follows (a refusal, *Try again*, the page unsaved until stored) is the store's. */
-	function importRows(into: CsvInto): void {
+	/** *Import* in its dialog: the new properties and options and the cells of the rows updated in one step of undo, the
+	 * titles among the cells; then the rows added after the last row. What follows (each row's writes in turn, at most
+	 * the store's six requests at once, a refusal, *Try again*, the page unsaved until all are answered) is the store's. */
+	function importRows(plan: CsvPlan): void {
 		csvFile = null;
-		const made = store.create(all.at(-1)?.id ?? null, writeInto(into, edit, source));
-		toast(m.db_csv_added({ n: made.length }));
+		let rows: ReturnType<typeof writeInto>['rows'] = [];
+		const step = (): void => {
+			const written = writeInto(plan, edit, source);
+			rows = written.rows;
+			const fields = fieldMap(readDatabase(source));
+			const cells = written.cells.flatMap(({ row, prop, value }) => {
+				const field = fields.get(prop);
+				return field === undefined ? [] : [{ row, field, value }];
+			});
+			if (cells.length > 0) set(cells);
+		};
+		if (undo === null) step();
+		else undo.together(step);
+		const made = rows.length === 0 ? [] : store.create(all.at(-1)?.id ?? null, rows);
+		toast(plan.updates.length === 0 ? m.db_csv_added({ n: made.length }) : m.db_csv_merged({ added: made.length, updated: plan.updates.length }));
 	}
 
 	// ---- Keys ---------------------------------------------------------------------------------------------------------
@@ -1060,6 +1085,8 @@
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
 	onclick={onRelatedPress}
 	onauxclick={onAuxclick}
+	ondragover={drops.over}
+	ondrop={drops.drop}
 >
 	<div class="db-bar">
 		<ViewTabs views={database.views} current={view.id} {edit} onselect={select} onsettings={openSettings} />
@@ -1268,12 +1295,19 @@
 </div>
 
 {#if settingsAt !== null}
-	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly || !store.loaded ? undefined : () => void importCsv()} />
+	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} oncsv={exportCsv} oncsvin={readonly ? undefined : () => void importCsv()} />
 {/if}
 
-{#if csvIn !== null}
-	{@const into = csvIn}
-	<CsvIntoDatabase {into} {database} onimport={() => importRows(into)} oncancel={() => (csvFile = null)} />
+{#if csvFile !== null}
+	<CsvIntoDatabase
+		file={csvFile.name}
+		plan={csvPlan}
+		choices={csvChoices}
+		{database}
+		onchoose={(next) => (csvChoices = next)}
+		onimport={importRows}
+		oncancel={() => (csvFile = null)}
+	/>
 {/if}
 
 <style>

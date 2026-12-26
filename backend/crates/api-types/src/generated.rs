@@ -272,6 +272,9 @@ pub struct DatabasePropertyInput {
     /// A number's format; absent: plain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<NumberFormat>,
+    /// A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
     /// Its options, in order: a select's, a multi-select's or a status's.
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +293,8 @@ pub struct DatabaseRow {
     pub icon: Option<String>,
     /// Its key among the database's rows: the rows' own order, as `Page.position`.
     pub position: String,
+    /// Its number in the database (D-058), from 1: given by the server when the row came to stand there, in the order rows came, never written and never given twice. It keeps it in the trash and if it leaves and comes back; a copy of the database numbers its copies anew from 1.
+    pub number: i32,
     /// The member who made it, by id.
     pub created_by: uuid::Uuid,
     /// When it was made, `2026-12-17T08:00:00.123Z`.
@@ -678,6 +683,9 @@ pub struct Page {
     pub icon: Option<String>,
     /// The page is a template: it stands outside the tree and pages are made from it.
     pub template: bool,
+    /// The database this template is for (D-060): rows of it are made from it, and it is no page template. Absent for any other page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_of: Option<uuid::Uuid>,
     /// The page is a database: the pages right under it are its rows, which the tree leaves out.
     pub database: bool,
     /// The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything.
@@ -1290,6 +1298,12 @@ pub enum PropertyType {
     /// Who edited the row last: its own fact, never written.
     #[serde(rename = "edited_by")]
     EditedBy,
+    /// The row's number in the database (D-058): its own fact, never written.
+    #[serde(rename = "row_number")]
+    RowNumber,
+    /// Files uploaded to the workspace and links to files elsewhere (D-059).
+    #[serde(rename = "files")]
+    Files,
 }
 
 /// How many Recent pages to read.
@@ -1307,6 +1321,78 @@ pub struct RecentPage {
     pub page: Page,
     /// When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
     pub opened_at: String,
+}
+
+/// One file of a files value (D-059).
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RowFile {
+    /// `asset:` and an uploaded file's 64 lower-case hex digits, or an `http(s)` address of a file elsewhere.
+    pub src: String,
+    /// What the file is called and is saved as.
+    pub name: String,
+    /// The media type the server answered for the upload; absent for a link.
+    #[serde(rename = "type")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The upload's size in bytes; absent for a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+}
+
+/// One file of a files value to set (D-059).
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowFileInput {
+    /// `asset:` and an uploaded file's 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank: nothing else, never `data:`, `file:` or a relative path.
+    pub src: String,
+    /// What the file is called and is saved as: 1 to 200 characters, each run of control characters becoming one space, never blank.
+    pub name: String,
+    /// The media type the server answered for the upload, at most 100 characters; never for a link.
+    #[serde(rename = "type")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The upload's size in bytes, a whole number from 0; never for a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+}
+
+/// How to make a row from a row template.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowFromTemplateCreateInput {
+    /// The row's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The database.
+    pub database_id: uuid::Uuid,
+    /// The row template.
+    pub template_id: uuid::Uuid,
+    /// The row to stand behind; absent means first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+    /// Values standing over the template's, at most 200; one that clears is none, and leaves the template's.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<RowValueInput>>,
+}
+
+/// How to make a row template.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowTemplateCreateInput {
+    /// The template's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The database it is for.
+    pub database_id: uuid::Uuid,
+    /// A row of the database to copy as the template, with the pages under it; absent makes an empty template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<uuid::Uuid>,
+    /// The template's title; absent or empty keeps the row's, or leaves an empty template untitled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Whose row templates to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowTemplatesInput {
+    /// The database.
+    pub database_id: uuid::Uuid,
 }
 
 /// One value of a row: the fields of its kind set, every other absent.
@@ -1338,6 +1424,9 @@ pub struct RowValue {
     /// The rows a relation names, by page id (D-055); whether each still stands is not said here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<uuid::Uuid>>,
+    /// The files, in the member's order (D-059); whether an uploaded one stands is not said here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<RowFile>>,
 }
 
 /// One value to set: the fields of one kind; none set clears it.
@@ -1369,6 +1458,10 @@ pub struct RowValueInput {
     /// The rows a relation names, by page id, at most 500, each once; none clears.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<uuid::Uuid>>,
+    /// The files, at most 100, in order; the same `src` may stand twice; none clears.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<RowFileInput>>,
 }
 
 /// What to set of a row's values.
@@ -1495,6 +1588,9 @@ pub enum ViewKind {
     /// A list.
     #[serde(rename = "list")]
     List,
+    /// A month of days, each row on its date: the first date property.
+    #[serde(rename = "calendar")]
+    Calendar,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits
@@ -1581,6 +1677,31 @@ pub enum ViewKind {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `DatabasesService.createRowFromTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceCreateRowFromTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("value_invalid")] ValueInvalid,
+        #[code("database_full")] DatabaseFull,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.createRowTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceCreateRowTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("page_locked")] PageLocked,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `DatabasesService.createRows` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1593,6 +1714,14 @@ pub enum ViewKind {
         #[code("value_invalid")] ValueInvalid,
         #[code("database_full")] DatabaseFull,
         #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.rowTemplates` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceRowTemplatesCodes := {
+        #[code("not_found")] NotFound,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -2034,6 +2163,27 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/databases/database/create",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_createrowtemplate",
+            method: "POST",
+            path: "/v1/api/databases/row-template/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_createrowfromtemplate",
+            method: "POST",
+            path: "/v1/api/databases/row-template/row/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_rowtemplates",
+            method: "POST",
+            path: "/v1/api/databases/row-templates",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

@@ -84,6 +84,7 @@ function appendOps(
 			return result;
 		},
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: () => undefined,
 		watchPages: () => () => {}
 	};
@@ -107,6 +108,7 @@ function heldOps(p: { model: PageModel; ctx: ActionCtx }): {
 			return answer;
 		},
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: () => undefined,
 		watchPages: () => () => {}
 	};

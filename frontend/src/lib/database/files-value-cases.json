@@ -1,0 +1,37 @@
+{
+	"about": "A files value as both sides read it: the server's `model::values::read` and the client's `readValue` take each `good` case as it is and refuse each `bad` one.",
+	"good": [
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "plan.pdf", "type": "application/pdf", "size": 2048 }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "photo.png" }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "empty.txt", "type": "text/plain", "size": 0 }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "a.png" }, { "src": "http://example.com/b", "name": "Б — файл" }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "one" }, { "src": "https://example.com/a.png", "name": "two" }] }
+	],
+	"bad": [
+		{ "files": [] },
+		{ "files": "https://example.com/a.png" },
+		{ "files": [{ "src": "https://example.com/a.png" }] },
+		{ "files": [{ "name": "a.png" }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "" }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "   " }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "a\nb" }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": 5 }] },
+		{ "files": [{ "src": "data:image/png;base64,AAAA", "name": "a.png" }] },
+		{ "files": [{ "src": "file:///etc/passwd", "name": "a" }] },
+		{ "files": [{ "src": "/v1/assets/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a" }] },
+		{ "files": [{ "src": "javascript:alert(1)", "name": "a" }] },
+		{ "files": [{ "src": "https://", "name": "a" }] },
+		{ "files": [{ "src": "HTTPS://example.com/a.png", "name": "a" }] },
+		{ "files": [{ "src": "https://example.com/a b.png", "name": "a" }] },
+		{ "files": [{ "src": "asset:0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a" }] },
+		{ "files": [{ "src": "asset:0123456789abcdef", "name": "a" }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "a", "type": "image/png" }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "a", "size": 3 }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a", "size": -1 }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a", "size": 1.5 }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a", "size": "3" }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a", "type": "" }] },
+		{ "files": [{ "src": "asset:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "name": "a", "extra": 1 }] },
+		{ "files": [{ "src": "https://example.com/a.png", "name": "a" }], "text": "a" }
+	]
+}

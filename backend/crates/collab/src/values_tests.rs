@@ -8,7 +8,7 @@ use crate::values::{NewDatabase, NewOption, NewProperty, NewRowPage, NewView};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::values::{VALUES_MAX, Value};
+use model::values::{FileRef, VALUES_MAX, Value};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -249,6 +249,20 @@ fn every_kind() -> erris::Result<Vec<(String, Value)>> {
         Value::Date { date: "2026-12-25".to_owned(), end: Some("2026-12-31T18:00".to_owned()) },
         Value::People(vec![member]),
         Value::Rows(vec![PageId(uuid::Uuid::parse_str("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")?), PageId::generate()]),
+        Value::Files(vec![
+            FileRef {
+                src: format!("asset:{}", "0a".repeat(32)),
+                name: "plan.pdf".to_owned(),
+                media_type: Some("application/pdf".to_owned()),
+                size: Some(3_000_000_000),
+            },
+            FileRef {
+                src: "https://example.com/a.png".to_owned(),
+                name: "a.png".to_owned(),
+                media_type: None,
+                size: None,
+            },
+        ]),
     ];
     Ok(values.into_iter().enumerate().map(|(at, value)| (format!("k{at}"), value)).collect())
 }
@@ -280,6 +294,26 @@ fn as_client_writes(value: &Value) -> Vec<(&'static str, Any)> {
         Value::Rows(rows) => {
             let ids: Vec<String> = rows.iter().map(|row| row.0.to_string()).collect();
             vec![("rows", strings(&ids))]
+        }
+        Value::Files(files) => {
+            let files: Vec<Any> = files
+                .iter()
+                .map(|file| {
+                    let mut fields: HashMap<String, Any> = HashMap::new();
+                    fields.insert("src".to_owned(), Any::from(file.src.as_str()));
+                    fields.insert("name".to_owned(), Any::from(file.name.as_str()));
+                    if let Some(media_type) = &file.media_type {
+                        fields.insert("type".to_owned(), Any::from(media_type.as_str()));
+                    }
+                    if let Some(size) = file.size {
+                        // JavaScript writes a whole number past 31 bits as a float.
+                        #[expect(clippy::cast_precision_loss, reason = "a size of the test's, held exactly")]
+                        fields.insert("size".to_owned(), Any::from(size as f64));
+                    }
+                    Any::from(fields)
+                })
+                .collect();
+            vec![("files", Any::from(files))]
         }
     }
 }
@@ -470,6 +504,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
                 name: "Status".to_owned(),
                 kind: "status".to_owned(),
                 format: None,
+                prefix: None,
                 options: vec![option("s1", Some("gray"), Some("todo")), option("s2", None, Some("done"))],
             },
             NewProperty {
@@ -477,6 +512,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
                 name: "Cost".to_owned(),
                 kind: "number".to_owned(),
                 format: Some("comma".to_owned()),
+                prefix: None,
                 options: Vec::new(),
             },
             NewProperty {
@@ -484,6 +520,15 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
                 name: String::new(),
                 kind: "text".to_owned(),
                 format: None,
+                prefix: None,
+                options: Vec::new(),
+            },
+            NewProperty {
+                id: "key".to_owned(),
+                name: "ID".to_owned(),
+                kind: "row_number".to_owned(),
+                format: None,
+                prefix: Some("TASK".to_owned()),
                 options: Vec::new(),
             },
         ],
@@ -522,7 +567,7 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
         }
     };
     let mut keys: Vec<String> = Vec::new();
-    for (id, kind) in [("status", "status"), ("cost", "number"), ("note", "text")] {
+    for (id, kind) in [("status", "status"), ("cost", "number"), ("note", "text"), ("key", "row_number")] {
         let property = entry(&props, id)?;
         be::eq!(text_of(&property, "type").as_deref(), Some(kind), "{id}: its type")?;
         be::sure!(text_of(&property, "name").is_some(), "{id}: a name, even empty")?;
@@ -536,6 +581,9 @@ fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let cost = entry(&props, "cost")?;
     be::eq!(text_of(&cost, "format").as_deref(), Some("comma"), "a number keeps its format")?;
     be::sure!(cost.get(&txn, "options").is_none(), "a property with no options has no options map")?;
+    be::eq!(text_of(&cost, "prefix"), None, "no prefix where none is given")?;
+    let key = entry(&props, "key")?;
+    be::eq!(text_of(&key, "prefix").as_deref(), Some("TASK"), "a row number keeps its prefix")?;
     let status = entry(&props, "status")?;
     let options = entry(&status, "options")?;
     let first = entry(&options, "s1")?;

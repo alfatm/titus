@@ -3,20 +3,26 @@
 // what its new type can (text and its kin, a whole number in a text, a number as text, options by id) and shows
 // anything else as empty while the row keeps it. Dates are wall clocks (D-044) and stay text; a row's created and
 // edited moments are moments, said in the reader's day. A relation's value names rows of another database (D-055):
-// it is said by their titles, which the world (`Words.row`) knows once that database is read.
+// it is said by their titles, which the world (`Words.row`) knows once that database is read. A files value (D-059)
+// names uploads and links, said by an upload's name and a link's address, so that nothing of a link is lost in text.
 
 import { dateLabel, parseDate } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
 import {
+	FILES_MAX,
+	FILE_LINK_MAX,
+	FILE_NAME_MAX,
+	FILE_TYPE_MAX,
 	OPTION_TYPES,
 	PEOPLE_MAX,
+	PREFIX_MAX,
 	ROWS_MAX,
 	TEXT_MAX,
 	VALUE_OPTIONS_MAX,
 	isComputed,
 	validId
 } from './types';
-import type { Field, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
+import type { Field, FileRef, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
 
 /** A member's or a page's id as the server writes one; it reads no other spelling (`model::values`). */
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -28,7 +34,7 @@ export function validPageId(id: unknown): id is string {
 const NUMBER_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 /** The kinds of value, by the key that names each. */
-export type ValueKind = 'text' | 'number' | 'check' | 'options' | 'date' | 'people' | 'rows';
+export type ValueKind = 'text' | 'number' | 'check' | 'options' | 'date' | 'people' | 'rows' | 'files';
 
 /** The kind a type writes; undefined for the row's own facts (created, edited). */
 export function kindOf(type: PropertyType | 'title'): ValueKind | undefined {
@@ -52,9 +58,84 @@ export function kindOf(type: PropertyType | 'title'): ValueKind | undefined {
 			return 'people';
 		case 'relation':
 			return 'rows';
+		case 'files':
+			return 'files';
 		default:
 			return undefined;
 	}
+}
+
+/** An uploaded file's `src`: `asset:` and 64 lower-case hex digits (`editor/media/src.ts`). */
+const ASSET_SRC = /^asset:[0-9a-f]{64}$/;
+/** A control character (Unicode `Cc`): never in a file's name, type or address. */
+const CONTROL = /\p{Cc}/u;
+/** A blank or a control character: never in a link's address. */
+const BLANK = /[\s\p{Cc}]/u;
+/** The largest size a files value says, the largest whole number a browser's number holds exactly. */
+const SIZE_MAX = Number.MAX_SAFE_INTEGER;
+
+/** The number of characters of `text`, as the server counts them. */
+function chars(text: string): number {
+	return [...text].length;
+}
+
+/** Whether `src` is an upload's (`asset:` and 64 lower-case hex digits). */
+export function isUploadSrc(src: string): boolean {
+	return ASSET_SRC.test(src);
+}
+
+/** Whether `src` is a link a files value may hold (`model::values::is_file_link`): `http://` or `https://`, something
+ * after it, at most `FILE_LINK_MAX` characters, no blank and no control character. */
+export function isFileLink(src: string): boolean {
+	const rest = src.startsWith('https://') ? src.slice(8) : src.startsWith('http://') ? src.slice(7) : undefined;
+	return rest !== undefined && rest !== '' && chars(src) <= FILE_LINK_MAX && !BLANK.test(src);
+}
+
+/** Whether `name` may name a file: 1 to `FILE_NAME_MAX` characters, no control character, never blank. */
+export function isFileName(name: string): boolean {
+	const n = chars(name);
+	return n >= 1 && n <= FILE_NAME_MAX && !CONTROL.test(name) && name.trim() !== '';
+}
+
+/** A file's name as typed or as a file came: each run of control characters one space (a title's rule), the ends'
+ * blanks left out, cut to `FILE_NAME_MAX` characters and its end's blanks again; empty when nothing is left. */
+export function cleanFileName(text: string): string {
+	const line = text.replace(/\p{Cc}+/gu, ' ').trim();
+	return [...line].slice(0, FILE_NAME_MAX).join('').trimEnd();
+}
+
+/** One stored file as the shape allows it (`model::values::read_file`); undefined for anything else. Its keys are
+ * written in `FileRef`'s order. */
+function readFile(raw: unknown): FileRef | undefined {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+	const o = raw as Record<string, unknown>;
+	if (!Object.keys(o).every((k) => k === 'src' || k === 'name' || k === 'type' || k === 'size')) return undefined;
+	const { src, name, type, size } = o;
+	if (typeof src !== 'string' || typeof name !== 'string') return undefined;
+	const upload = isUploadSrc(src);
+	if (!(upload || isFileLink(src)) || !isFileName(name)) return undefined;
+	const file: FileRef = { src, name };
+	if (type !== undefined) {
+		if (!upload || typeof type !== 'string' || type === '' || chars(type) > FILE_TYPE_MAX || CONTROL.test(type)) return undefined;
+		file.type = type;
+	}
+	if (size !== undefined) {
+		if (!upload || typeof size !== 'number' || !Number.isInteger(size) || size < 0 || size > SIZE_MAX) return undefined;
+		file.size = size;
+	}
+	return file;
+}
+
+/** A files value's list: 1 to `FILES_MAX` files, each as `readFile` reads it; undefined for anything else. */
+function readFiles(raw: unknown): FileRef[] | undefined {
+	if (!Array.isArray(raw) || raw.length === 0 || raw.length > FILES_MAX) return undefined;
+	const out: FileRef[] = [];
+	for (const one of raw) {
+		const file = readFile(one);
+		if (file === undefined) return undefined;
+		out.push(file);
+	}
+	return out;
 }
 
 /** An array of 1 to `max` distinct strings each passing `ok`; undefined otherwise. */
@@ -96,6 +177,10 @@ export function readValue(raw: unknown): Value | undefined {
 				const ids = idList(v, ROWS_MAX, validPageId);
 				return ids === undefined ? undefined : { rows: ids };
 			}
+			case 'files': {
+				const files = readFiles(v);
+				return files === undefined ? undefined : { files };
+			}
 		}
 	}
 	if (keys.includes('date') && keys.every((k) => k === 'date' || k === 'end')) {
@@ -131,7 +216,8 @@ export function numberIn(text: string): number | undefined {
  * What `property`'s type reads of `value`: text, url, e-mail and phone read one another; a number reads a text that
  * is wholly one number; a text reads a number; select, multi-select and status read options by id, those of this
  * property that stand (a select or a status the first of them); a relation reads rows whole, those in the trash
- * among them (D-055), and so does its other side what `withRelated` put in; anything else reads as nothing.
+ * among them (D-055), and so does its other side what `withRelated` put in; files read files alone, no text taken
+ * for an address (D-059); anything else reads as nothing.
  */
 export function valueFor(property: Field, value: Value | undefined): Value | undefined {
 	if (value === undefined) return undefined;
@@ -162,6 +248,8 @@ export function valueFor(property: Field, value: Value | undefined): Value | und
 			return 'people' in value ? value : undefined;
 		case 'rows':
 			return 'rows' in value ? value : undefined;
+		case 'files':
+			return 'files' in value ? value : undefined;
 		default:
 			return undefined;
 	}
@@ -235,9 +323,35 @@ export function rowValue(field: Field, row: Row): Value | undefined {
 		case 'created_at':
 		case 'edited_at':
 			return undefined;
+		case 'row_number':
+			return row.number === null ? undefined : { number: row.number };
 		default:
 			return valueFor(field, row.values.get(field.id));
 	}
+}
+
+/** A row's number as its property shows it (D-058): after the prefix and a hyphen (`TASK-12`), or alone (`12`). */
+export function rowNumberLabel(field: Pick<Field, 'prefix'>, n: number): string {
+	return field.prefix === undefined || field.prefix === '' ? String(n) : `${field.prefix}-${n}`;
+}
+
+/** A row number's prefix as typed (D-058): its ends' blanks and its control characters left out, cut to `PREFIX_MAX`
+ * characters, then its ends' blanks again; empty for none. */
+export function cleanPrefix(text: string): string {
+	const plain = text.replace(/\p{Cc}/gu, '').trim();
+	return [...plain].slice(0, PREFIX_MAX).join('').trim();
+}
+
+/** A stored prefix as the shape allows it: one `cleanPrefix` leaves as it is and not empty; undefined for anything else. */
+export function readPrefix(raw: unknown): string | undefined {
+	return typeof raw === 'string' && raw !== '' && cleanPrefix(raw) === raw ? raw : undefined;
+}
+
+/** A row's number as typed (`12`, `TASK-12`, `#12`): the digits at its end after any prefix and a hyphen, whatever
+ * the prefix, so a filter outlives a prefix renamed; undefined for anything else. */
+export function typedRowNumber(text: string): number | undefined {
+	const found = /^(?:#|.*-)?\s*(\d{1,15})$/.exec(text.trim());
+	return found === null ? undefined : Number(found[1]);
 }
 
 /** The moment `field` holds for `row` (created or edited), as the server sent it; undefined for other fields. */
@@ -289,12 +403,55 @@ export function shown(property: Field, row: Row, words: Words): string {
 	const v = rowValue(property, row);
 	if (v === undefined) return '';
 	if ('text' in v) return v.text;
+	if (property.type === 'row_number' && 'number' in v) return rowNumberLabel(property, v.number);
 	if ('number' in v) return formatNumber(v.number, property.format, words.locale);
 	if ('check' in v) return '✓';
 	if ('options' in v) return optionNames(property, v.options).join(', ');
 	if ('date' in v) return formatDate(v, words);
 	if ('rows' in v) return relatedTitles(property, v.rows, words).join(', ');
+	if ('files' in v) return filesText(v.files);
 	return v.people.map((id) => words.member(id)).join(', ');
+}
+
+/** Files as text (D-059), offidia's: an upload by its name, a link by its address, so a link comes back whole when
+ * the text is read in; joined by `, `. */
+export function filesText(files: readonly FileRef[]): string {
+	return files.map((f) => (isUploadSrc(f.src) ? f.name : f.src)).join(', ');
+}
+
+/** The name a link is given when it is added: the last part of its path, decoded, else its host; the address itself
+ * when neither reads. Cleaned as a typed name. */
+export function linkName(src: string): string {
+	let name = '';
+	try {
+		const url = new URL(src);
+		const parts = url.pathname.split('/').filter((p) => p !== '');
+		const last = parts.at(-1);
+		if (last !== undefined) {
+			try {
+				name = decodeURIComponent(last);
+			} catch {
+				name = last; // a broken escape: the part as it is spelt
+			}
+		}
+		if (cleanFileName(name) === '') name = url.host;
+	} catch {
+		name = src;
+	}
+	const clean = cleanFileName(name);
+	return clean === '' ? cleanFileName(src) : clean;
+}
+
+/** The links of typed or pasted text (D-059): each `http(s)` address among its blanks and commas, as a link named by
+ * `linkName`; undefined when any part is no such address. */
+export function typedLinks(text: string): FileRef[] | undefined {
+	const parts = text.split(/[\s,]+/).filter((s) => s !== '');
+	const out: FileRef[] = [];
+	for (const part of parts) {
+		if (!isFileLink(part)) return undefined;
+		out.push({ src: part, name: linkName(part) });
+	}
+	return out;
 }
 
 /** What `parseValue` answers: the value (null clears), and the names of options to make for it. */
@@ -381,7 +538,8 @@ export function rowsNamed(property: Field, text: string, words: ReadWords): { ro
 /**
  * Typed or pasted text, or a CSV's cell, as `property`'s value. Blank text clears. Options are found by name; names
  * no option bears come back in `newOptions`, a multi-select's split at commas. People are found by name or id, related
- * rows by title (`rowsNamed`), one no row bears making the text unreadable.
+ * rows by title (`rowsNamed`), one no row bears making the text unreadable. Files are `http(s)` addresses, each a link
+ * (`typedLinks`); a name, or any other word, is unreadable: an upload cannot be named by text.
  * `'unreadable'` when the text is no value of the type (a word in a number, a day that does not exist, a name of
  * nobody, past a limit) or the type is the row's own fact: nothing is written then, and the caller keeps the text.
  */
@@ -390,6 +548,10 @@ export function parseValue(property: Property, text: string, words: ReadWords): 
 	if (t === '') return { value: null, newOptions: [] };
 	if (isComputed(property)) return 'unreadable';
 	switch (property.type) {
+		case 'files': {
+			const links = typedLinks(t);
+			return links === undefined || links.length > FILES_MAX ? 'unreadable' : { value: { files: links }, newOptions: [] };
+		}
 		case 'relation': {
 			const named = rowsNamed(property, t, words);
 			return named.missing.length > 0 || named.rows.length > ROWS_MAX ? 'unreadable' : { value: { rows: named.rows }, newOptions: [] };

@@ -48,6 +48,7 @@ function stored(id: string, title: string, values: Record<string, Value> = {}, p
 		createdAt: '2026-12-18T00:00:00.000Z',
 		editedBy: MEMBER,
 		editedAt: '2026-12-18T00:00:00.000Z',
+		number: null,
 		values: new Map(Object.entries(values))
 	};
 }
@@ -229,6 +230,18 @@ function dialogButton(words: string): HTMLButtonElement | null {
 	return [...(dialog()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent?.trim() === words) ?? null;
 }
 
+/** The select of the dialog's column `i`. */
+function columnSelect(i: number): HTMLSelectElement | null {
+	return dialog()?.querySelector<HTMLSelectElement>(`[data-csv-column="${i}"] select`) ?? null;
+}
+
+/** `select` set to `value` as the member's choice sets it. */
+function choose(select: HTMLSelectElement | null, value: string): void {
+	if (select === null) throw new Error('no select');
+	select.value = value;
+	select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 /** *Import CSV…* pressed in the view's menu, the picker answering `file`. */
 async function importFile(v: Mounted, file: File): Promise<void> {
 	pickStub.mockResolvedValue(file);
@@ -251,7 +264,7 @@ describe('Import CSV…', () => {
 		const shown = dialog()?.textContent ?? '';
 		expect(shown).toContain('more.csv');
 		expect(dialog()?.querySelector('[data-csv-rows]')?.textContent).toBe(m.db_csv_rows({ n: 3 }));
-		expect(dialog()?.querySelector('[data-csv-columns]')?.textContent).toContain(m.db_csv_column({ column: 'Notes', property: 'Notes' }));
+		expect(columnSelect(1)?.value).toBe(notes);
 		expect(dialog()?.querySelector('[data-csv-new]')?.textContent).toContain('Phase');
 		expect(shown).toContain(m.db_csv_no_undo());
 		expect(calls.made).toEqual([]);
@@ -284,7 +297,7 @@ describe('Import CSV…', () => {
 
 		const owner = new DatabaseEdit(doc).addProperty({ type: 'text', name: 'Owner' }) as string;
 		await expect.poll(() => dialog()?.querySelector('[data-csv-new]') ?? null).toBeNull();
-		expect(dialog()?.querySelector('[data-csv-columns]')?.textContent).toContain('Owner');
+		expect(columnSelect(2)?.value).toBe(owner);
 		dialogButton(m.db_csv_import())?.click();
 		await expect.poll(() => calls.made.length).toBe(1);
 		expect(readDatabase(doc).properties.filter((p) => p.name === 'Owner')).toHaveLength(1);
@@ -331,5 +344,88 @@ describe('Import CSV…', () => {
 		dialogButton(m.db_csv_cancel())?.click();
 		await expect.poll(dialog).toBeNull();
 		expect(calls.made).toEqual([]);
+	});
+});
+
+describe('Import CSV… as chosen', () => {
+	it('sends a column to the property the member picks, and makes no property of it', async () => {
+		// Mutation: the pick not handed back (the column made a new property by its name), or the plan not worked out
+		// again from it.
+		const { doc, notes } = plans();
+		const calls = fakeCalls([]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.rows.store.loaded).toBe(true);
+		await importFile(v, new File(['Name,Remark\nOne,hello\n'], 'one.csv'));
+		await expect.poll(() => columnSelect(1)?.value ?? null).toBe('+');
+		expect(dialog()?.querySelector('[data-csv-new]')?.textContent).toContain('Remark');
+		choose(columnSelect(1), notes);
+		await expect.poll(() => dialog()?.querySelector('[data-csv-new]') ?? null).toBeNull();
+		dialogButton(m.db_csv_import())?.click();
+		await expect.poll(() => calls.made.length).toBe(1);
+		expect(readDatabase(doc).properties.map((p) => p.name)).toEqual(['Notes', 'Size']);
+		expect([...calls.made[0][0].values]).toEqual([[notes, { text: 'hello' }]]);
+	});
+
+	it('refuses two columns on one property, says it at both, and keeps Import disabled', async () => {
+		// Mutation: the clash said at one column only, or *Import* left pressable (the later column's cells kept unsaid).
+		const { doc, notes } = plans();
+		const calls = fakeCalls([]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.rows.store.loaded).toBe(true);
+		await importFile(v, new File(['Name,Notes,Other\nOne,a,b\n'], 'two.csv'));
+		await expect.poll(() => columnSelect(2)).not.toBeNull();
+		choose(columnSelect(2), notes);
+		const said = m.db_csv_clash({ property: 'Notes' });
+		await expect.poll(() => [...(dialog()?.querySelectorAll('[data-csv-columns] li.clash') ?? [])].map((li) => li.textContent?.includes(said))).toEqual([true, true]);
+		expect(columnSelect(1)?.getAttribute('aria-invalid')).toBe('true');
+		expect(dialogButton(m.db_csv_import())?.disabled).toBe(true);
+		expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(m.db_csv_clash_why());
+		dialogButton(m.db_csv_cancel())?.click();
+		await expect.poll(dialog).toBeNull();
+		expect(calls.made).toEqual([]);
+	});
+
+	it('merged by the title: updates the row matched, leaves a value under an empty cell, adds the rest, counts them, and Ctrl+Z brings the cells back', async () => {
+		// Mutation: a matched line added as a row, an empty cell clearing the row's value, the counts unsaid, the updated
+		// cells left out of the step Ctrl+Z takes back.
+		const { doc, notes, size } = plans();
+		const calls = fakeCalls([stored('r1', 'Alpha', { [notes]: { text: 'old' }, [size]: { number: 3 } }), stored('r2', 'Beta', { [size]: { number: 5 } })]);
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.container.querySelectorAll('[role="row"][data-row]').length).toBe(2);
+		await importFile(v, new File(['Name,Notes,Size\nalpha,new,\nGamma,g,1\nBeta,,5\n'], 'merge.csv'));
+		await expect.poll(() => dialog()?.querySelector<HTMLInputElement>('[data-csv-way="merge"]') ?? null).not.toBeNull();
+		dialog()?.querySelector<HTMLInputElement>('[data-csv-way="merge"]')?.click();
+		await expect.poll(() => dialog()?.querySelector('[data-csv-updated]')?.textContent ?? '').toBe(m.db_csv_updated({ n: 1 }));
+		expect(dialog()?.querySelector<HTMLSelectElement>('[data-csv-key]')?.value).toBe('title');
+		expect(dialog()?.querySelector('[data-csv-rows]')?.textContent).toBe(m.db_csv_rows({ n: 1 }));
+		expect(dialog()?.querySelector('[data-csv-unchanged]')?.textContent).toBe(m.db_csv_unchanged({ n: 1 }));
+		expect(dialog()?.textContent).toContain(m.db_csv_empty_keeps());
+
+		dialogButton(m.db_csv_import())?.click();
+		await expect.poll(() => calls.made.length).toBe(1);
+		expect(calls.made[0].map((r) => r.title)).toEqual(['Gamma']);
+		expect(v.rows.store.stored('r1', notes)).toEqual({ text: 'new' });
+		expect(v.rows.store.stored('r1', size)).toEqual({ number: 3 });
+		expect(v.rows.store.stored('r1', 'title')).toEqual({ text: 'Alpha' });
+		expect(toastStub).toHaveBeenCalledWith(m.db_csv_merged({ added: 1, updated: 1 }));
+
+		v.container.querySelector('.db')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+		await expect.poll(() => v.rows.store.stored('r1', notes)).toEqual({ text: 'old' });
+		expect(v.rows.store.stored('r1', size)).toEqual({ number: 3 });
+	});
+});
+
+describe('Import CSV… before the rows are read', () => {
+	it('waits with a word and matches nothing until every row is read', async () => {
+		// Mutation: a plan worked out against half the rows (a line matched nowhere added as a row), or *Import* pressable
+		// meanwhile.
+		const { doc } = plans();
+		const calls = { ...fakeCalls([]), read: () => new Promise<Row[]>(() => {}) };
+		const v = mountView(doc, calls);
+		await expect.poll(() => v.container.querySelector('.db-tools') ?? null).not.toBeNull();
+		await importFile(v, new File(['Name\nOne\n'], 'one.csv'));
+		await expect.poll(() => dialog()?.querySelector('[data-csv-reading]')?.textContent ?? '').toBe(m.db_csv_reading());
+		expect(dialog()?.querySelector('[data-csv-rows]')).toBeNull();
+		expect(dialogButton(m.db_csv_import())?.disabled).toBe(true);
 	});
 });
