@@ -300,7 +300,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/rollup.ts (`RollupMemo`): a pass starts again at any change of this database's properties or of a related database's rows, even one no rollup reads, so every row's rollups are worked out again then.
 - frontend/src/lib/database/ui/DatabaseView.svelte: in the trash (`readonly`) the related databases are not read, so a rollup shows empty with no fault, as a relation's cell does.
 - frontend/src/lib/database/rollup.ts (`rolled`): *Show original* over a checkbox shows a text of ticks (`✓, ✓`), and the unticked rows nothing.
-- backend/crates/seed/src/database.rs: the demo's databases have no sub-items; offidia's tasks could stand as a tree once the seed writes a relation to itself with the role of parent (D-064).
 - frontend/src/lib/collab/RowHead.svelte:290: *+ Add sub-item* on a row's page makes an empty row: a page has no view, so neither a filter's values nor the view's default template are put in, as *+ New sub-item* in a view puts them.
 - frontend/src/lib/collab/RowHead.svelte:257: the picker's rule on a row's page (never its own parent nor what stands under it) is pinned by the node tests of `pickRule` alone, no browser test opens the picker there.
 - frontend/src/lib/database/ui/DatabaseView.svelte:468: *Parent items only* (counts, calculations, CSV, the panel's next and previous) and the nested lines' wiring are pinned by the node tests of `subLines` and the table's test alone; no test mounts the whole view.
@@ -318,7 +317,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/automations.ts (`triggers`): the other side of a relation sets no automation off: a change written through it lands in the rows that hold the relation, and nothing compares its value before and after.
 - frontend/src/lib/collab/RowHead.svelte: the title typed on a row's own page sets no automation off (it is typed text, a keystroke at a time); only a title written in a view's cell does.
 - frontend/src/lib/database/ui/AutomationsMenu.svelte: the editor of a person's or a date's value inside the menu, the *+ Set another property* once every property is set, and an automation edited while another member deletes it have no browser test of their own.
-- backend/crates/seed/src/database.rs: the demo's databases have no dependencies; offidia's plan could show its arrows once the seed writes a relation to itself with the role `blocked_by` (D-065).
 - frontend/src/lib/collab/RowHead.svelte:380: the *Blocked by* line on a row's page is pinned by the node tests of `blockersOf` alone; no browser test opens a row's page with it.
 - frontend/src/lib/database/ui/CellValue.svelte:135: the blocked mark is tested in a table only; a board, a list, a gallery, a calendar and a timeline draw the same title cell with no test of their own.
 - frontend/src/lib/database/ui/DatabaseView.svelte:774: the rows that follow are tested moving after a bar dragged and a pasted cell; *Set a property*, Delete and a link made in a cell's picker go through the same write with no browser test of their own.
@@ -338,10 +336,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/feed-bodies.svelte.ts: the texts read are kept while the view stands, each row's last, with nothing let go as cards leave the window.
 - frontend/src/lib/database/ui/feed/feed.browser.test.ts: grouping, folding, ticks, *+ New*, the grip's drag and keys, and *Try again* on a card have no browser test of the feed's own (the reader's retry is pinned by its node test).
 - frontend/src/lib/database/ui/feed/FeedBody.svelte and DatabaseBlock.svelte: an element gone while the component stands (a post emptied by another member, a database trashed under its block) is met as null; no test reaches either.
-- backend/crates/seed/src/database.rs: the demo's databases have no automations; offidia's automations are left out of the seed and not counted among what it leaves (D-069).
-- backend/crates/seed/src/database.rs: the demo's databases have no layout of their rows' pages; offidia's layouts (pinned, sections, hidden, at the side, full width) are left out of the seed and not counted among what it leaves (D-070).
 - frontend/src/lib/collab/RowHead.svelte: the groups kept under the title while the comments stand open at the page's right, in the panel beside a view and in print have no browser test; the side's width rule is pinned at 1200 and 800 px only.
 - frontend/src/lib/database/ui/RowLayoutDialog.svelte: a section's order cannot be changed (sections stand in the order made); offidia moves them up and down.
+- backend/crates/seed/src/database.rs: offidia's demo document holds no layout of its rows' pages (`db.layout`), so the demo shows none; the seed writes one only from a document that holds it, tried by the seed's tests alone (D-070).
+- backend/crates/seed/src/database.rs: a view's `open` (offidia's way of opening a row: side panel, centre, full page) is neither written nor counted among what the seed leaves out.
 - frontend/src/lib/database/ui/ButtonCell.svelte:19: a button on a row's page and in the side panel is drawn off (*cannot be pressed here*): no owner there gives presses, so the row's page does not write a press's values into its own document as one step of its undo (D-071).
 - backend/crates/collab/src/copy.rs:321: a copy of a database re-points a relation's target and the rows its values name, not what a button's steps name: a set's related rows (`{value: {rows}}`) and an *Open a page* target still name the original's rows and pages.
 - frontend/src/lib/database/ui/DatabaseView.svelte:969: a press's icons are set by the page header's own call, outside Ctrl+Z; a refusal is said once with its count, with no *Try again*.

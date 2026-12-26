@@ -85,11 +85,93 @@ pub struct DatabaseIn {
     #[serde(default)]
     pub views: Vec<ViewIn>,
     #[serde(default)]
-    pub automations: Vec<serde_json::Value>,
+    pub automations: Vec<AutomationIn>,
+    /// Sub-items: the relation saying a row's parent and its other side.
     #[serde(default)]
-    pub subitems: Option<serde_json::Value>,
+    pub subitems: Option<SubItemsIn>,
+    /// Dependencies: the relation saying what a row waits for, its other side, and how rows move.
     #[serde(default)]
-    pub deps: Option<serde_json::Value>,
+    pub deps: Option<DepsIn>,
+    /// How the rows' pages lay out the properties.
+    #[serde(default)]
+    pub layout: Option<LayoutIn>,
+}
+
+/// offidia's sub-items: the pair of relations of a database to itself, the parent's side and the children's.
+#[derive(Debug, Default, Deserialize)]
+pub struct SubItemsIn {
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub children: Option<String>,
+}
+
+/// offidia's dependencies: the pair of relations of a database to itself, what a row waits for and what waits for it;
+/// how rows move (`overlap`, `gap`, `none`), whether weekends are skipped, and the date property that moves.
+#[derive(Debug, Default, Deserialize)]
+pub struct DepsIn {
+    #[serde(default, rename = "blockedBy")]
+    pub blocked_by: Option<String>,
+    #[serde(default)]
+    pub blocking: Option<String>,
+    #[serde(default)]
+    pub shift: Option<String>,
+    #[serde(default)]
+    pub weekends: Option<bool>,
+    #[serde(default)]
+    pub date: Option<String>,
+}
+
+/// One automation of offidia's: when it acts, and what it sets.
+#[derive(Debug, Deserialize)]
+pub struct AutomationIn {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub off: Option<bool>,
+    #[serde(default)]
+    pub trigger: TriggerIn,
+    /// Each `{ prop, value }`, `{ prop, now: true }` or `{ prop, clear: true }`.
+    #[serde(default)]
+    pub actions: Vec<serde_json::Value>,
+}
+
+/// When an automation acts: `add`, a row added; `edit`, a change of `prop`, to `to` when given (an option's id, or a
+/// tick).
+#[derive(Debug, Default, Deserialize)]
+pub struct TriggerIn {
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub prop: Option<String>,
+    #[serde(default)]
+    pub to: Option<serde_json::Value>,
+}
+
+/// offidia's layout of a row's page: the pinned properties in order, whether their names show, how each hides, the
+/// first group's order, the named sections with their properties in order, and three switches.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LayoutIn {
+    pub pin: Vec<String>,
+    pub pin_labels: Option<bool>,
+    pub hide: HashMap<String, String>,
+    pub main: Vec<String>,
+    pub sections: Vec<SectionIn>,
+    pub panel: Option<bool>,
+    pub icons: Option<bool>,
+    pub full_width: Option<bool>,
+}
+
+/// A named section of a row's page and its properties in order.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SectionIn {
+    pub id: String,
+    pub name: String,
+    pub props: Vec<String>,
 }
 
 /// A property of offidia's database: its type and what each type sets beside it.
@@ -166,6 +248,17 @@ pub struct ViewIn {
     pub group: Option<String>,
     #[serde(default, rename = "groupCfg")]
     pub group_cfg: Option<GroupIn>,
+    /// The property the groups are grouped by again, and how.
+    #[serde(default, rename = "subGroup")]
+    pub sub_group: Option<String>,
+    #[serde(default, rename = "subGroupCfg")]
+    pub sub_group_cfg: Option<GroupIn>,
+    /// How sub-items show: `parents`, `flat`, or nested when absent.
+    #[serde(default)]
+    pub sub: Option<String>,
+    /// The rows whose sub-items stand open.
+    #[serde(default, rename = "subOpen")]
+    pub sub_open: Vec<String>,
     #[serde(default)]
     pub date: Option<String>,
     #[serde(default)]
@@ -222,6 +315,9 @@ pub struct TimelineIn {
     pub table: Option<bool>,
     #[serde(default)]
     pub cols: Vec<String>,
+    /// `false` hides the arrows of dependencies.
+    #[serde(default)]
+    pub deps: Option<bool>,
 }
 
 /// What a form asks: its title, its description and its questions in order, none meaning every property a member
@@ -263,11 +359,22 @@ pub struct SortIn {
     pub desc: bool,
 }
 
-/// How a view shows its groups.
+/// How a view makes and shows its groups: by what (a date's unit or `relative`, a text's first letter, a status's
+/// group), a number's range, their order, empty ones hidden, and the groups folded and hidden by their keys.
 #[derive(Debug, Default, Deserialize)]
 pub struct GroupIn {
+    #[serde(default)]
+    pub by: Option<String>,
+    #[serde(default)]
+    pub step: Option<serde_json::Value>,
+    #[serde(default)]
+    pub sort: Option<String>,
     #[serde(default, rename = "hideEmpty")]
     pub hide_empty: bool,
+    #[serde(default)]
+    pub collapsed: Vec<String>,
+    #[serde(default)]
+    pub hidden: Vec<String>,
 }
 
 /// One entry of offidia's trash: a page that was deleted, with what was under it.
