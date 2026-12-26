@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 
 import { workspaceLinks } from '#lib/editor/model/export-links';
 import * as m from '#lib/paraglide/messages.js';
-import { databaseCsv, databaseHtml, databaseMarkdown, exportFields, rowHtml, rowMarkdown } from './database';
+import type { Database, Row } from '#lib/database/types';
+import { SHOWN_ROWS_MAX, databaseCsv, databaseHtml, databaseMarkdown, exportFields, rowHtml, rowMarkdown, shownHtml, shownMarkdown, shownTable } from './database';
 import { DATABASE, FIRST_VALUES, WORDS, row } from './test-database';
 
 const ORIGIN = 'https://titus.test';
@@ -20,6 +21,14 @@ describe('a database written out', () => {
 		// Catches: the properties in their own order, the hidden column left out or kept in its place, the title
 		// placed where the view moved it.
 		expect(exportFields(DATABASE).map((field) => field.id)).toEqual(['title', 'st', 'tags', 'amount', 'site', 'mail', 'by', 'note']);
+	});
+
+	it('leaves a button out, which holds nothing', () => {
+		// Catches: a button's column written, empty in every row (D-071).
+		const properties = DATABASE.properties.map((p) => (p.id === 'note' ? { ...p, type: 'button' as const } : p));
+		expect(exportFields({ ...DATABASE, properties }).map((field) => field.id)).not.toContain('note');
+		const table = shownTable({ ...DATABASE, properties }, ROWS, undefined, WORDS);
+		expect(table?.fields.map((field) => field.id)).not.toContain('note');
 	});
 
 	it('as a Markdown table: every row in its order, a cell as the app shows it, a link a link', () => {
@@ -106,3 +115,72 @@ describe('a row’s files written out', () => {
 		expect(rowHtml(FILES, HELD, WORDS, carried)).toContain('<a href="First/a.png">a.png</a>');
 	});
 });
+
+describe('a database shown in a page (D-073)', () => {
+	const doing = (id: string, title: string): Row => row(id, title, new Map([['st', { options: ['doing'] }]]));
+
+	it('as its first view: its shown columns in order, its saved filter and sorts', () => {
+		// Catches: every row written (the filter not applied); the rows in their own order (the sort not applied); a
+		// hidden column written, or the columns in the properties' order.
+		const table = shownTable(DATABASE, [row('r1', 'Done one', FIRST_VALUES), doing('r2', 'Bee'), doing('r3', 'Cee')], undefined, WORDS);
+		expect(table?.fields.map((field) => field.id)).toEqual(['title', 'st', 'tags', 'amount', 'site', 'mail', 'by']);
+		expect(table?.rows.map((one) => one.id)).toEqual(['r3', 'r2']);
+		expect(table?.more).toBe(0);
+		expect(shownMarkdown(table!, 'D', WORDS, LINKS).split('\n')).toEqual([
+			`| ${TITLE} | Status | Tags | Amount | Site | Mail | Made by |`,
+			'| --- | --- | --- | --- | --- | --- | --- |',
+			`| [Cee](${ORIGIN}/p/r3) | Doing |  |  |  |  | Ada |`,
+			`| [Bee](${ORIGIN}/p/r2) | Doing |  |  |  |  | Ada |`
+		]);
+	});
+
+	it('reads the block’s own place, grouped as its CSV orders it, each row once', () => {
+		// Catches: the database's own view read for a block with a place of its own; the groups' order lost; a row in
+		// two groups written twice.
+		const placed: Database = {
+			...DATABASE,
+			views: [
+				...DATABASE.views,
+				{ id: 'b1', name: '', kind: 'board', columns: [{ prop: 'title', hidden: false, wrap: false }, { prop: 'tags', hidden: false, wrap: false }], group: 'st', hideEmpty: false, filter: null, sorts: [], set: 's1' }
+			]
+		};
+		const both = row('r4', 'Both', new Map([['st', { options: ['done'] }]]));
+		const table = shownTable(placed, [doing('r2', 'Bee'), both, doing('r3', 'Cee')], 's1', WORDS);
+		expect(table?.fields.map((field) => field.id)).toEqual(['title', 'tags']);
+		expect(table?.rows.map((one) => one.id)).toEqual(['r4', 'r2', 'r3']);
+		const tagged: Database = { ...placed, views: placed.views.map((v) => (v.id === 'b1' ? { ...v, group: 'tags' } : v)) };
+		const twice = row('r5', 'Twice', new Map([['tags', { options: ['t1', 't2'] }]]));
+		const multi: Database = { ...tagged, properties: tagged.properties.map((p) => (p.id === 'tags' ? { ...p, options: [...p.options, { id: 't2', name: 'two' }] } : p)) };
+		expect(shownTable(multi, [twice], 's1', WORDS)?.rows.map((one) => one.id)).toEqual(['r5']);
+	});
+
+	it('stops at 1,000 rows and says how many more, leading to the database', () => {
+		// Catches: every row written past the limit; the rest left unsaid, or its line not leading to the database.
+		const many = Array.from({ length: SHOWN_ROWS_MAX + 2 }, (_, i) => doing(`r${i}`, `Row ${String(i).padStart(5, '0')}`));
+		const table = shownTable(DATABASE, many, undefined, WORDS)!;
+		expect(table.rows).toHaveLength(SHOWN_ROWS_MAX);
+		expect(table.more).toBe(2);
+		const more = m.export_db_more({ count: 2, n: '2' });
+		expect(shownMarkdown(table, 'D', WORDS, LINKS).endsWith(`\n\n[${more}](${ORIGIN}/p/D)`)).toBe(true);
+		expect(shownHtml(table, 'D', WORDS, LINKS).endsWith(`</table><p><a href="${ORIGIN}/p/D">${more}</a></p>`)).toBe(true);
+	});
+
+	it('writes no table for a form, and the place’s table for a place with no view standing', () => {
+		// Catches: a form written as a table of its answers; a place whose views are gone writing nothing, where the
+		// block itself shows a table of every property.
+		const form: Database = { ...DATABASE, views: [...DATABASE.views, { id: 'f1', name: '', kind: 'form', columns: [], hideEmpty: false, filter: null, sorts: [], set: 's2' }] };
+		expect(shownTable(form, [row('r1', 'One')], 's2', WORDS)).toBeNull();
+		const gone = shownTable(DATABASE, [row('r1', 'One', FIRST_VALUES)], 'nothing', WORDS);
+		expect(gone?.fields.map((field) => field.id)).toEqual(['title', 'note', 'st', 'tags', 'amount', 'site', 'mail', 'by']);
+		expect(gone?.rows.map((one) => one.id)).toEqual(['r1']);
+	});
+
+	it('in HTML: the shared cells, options as pills, the title a link', () => {
+		// Catches: a cell written apart from the database's own table (no pill, the title not leading to its row).
+		const table = shownTable(DATABASE, [doing('r2', '<i>Bee</i>')], undefined, WORDS)!;
+		const html = shownHtml(table, 'D', WORDS, LINKS);
+		expect(html).toContain(`<td><a href="${ORIGIN}/p/r2">&lt;i&gt;Bee&lt;/i&gt;</a></td><td><span class="pill">Doing</span></td>`);
+		expect(html.startsWith('<table class="database"><thead><tr>')).toBe(true);
+	});
+});
+

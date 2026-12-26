@@ -3,6 +3,7 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
+import type { Button } from './buttons';
 import type { ChartStored } from './chart';
 import type { DepShift } from './dependencies';
 import type { GroupSettings } from './group';
@@ -31,7 +32,8 @@ export type PropertyType =
 	| 'relation'
 	| 'files'
 	| 'formula'
-	| 'rollup';
+	| 'rollup'
+	| 'button';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'text',
@@ -53,7 +55,8 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'relation',
 	'files',
 	'formula',
-	'rollup'
+	'rollup',
+	'button'
 ];
 
 /** The types a menu offers to make or change a property into: every one but a relation, which needs the database it
@@ -68,7 +71,14 @@ const OWN_FACTS: ReadonlySet<PropertyType | 'title'> = new Set(['created_at', 'c
  * rollup (D-061), which their readers see under their result's type with `computed`. Whatever asks whether a value may
  * be written asks this. */
 export function isComputed(field: Pick<Field, 'type' | 'computed'>): boolean {
-	return field.computed === true || field.type === 'formula' || field.type === 'rollup' || OWN_FACTS.has(field.type);
+	return field.computed === true || field.type === 'formula' || field.type === 'rollup' || OWN_FACTS.has(field.type) || holdsNothing(field);
+}
+
+// A button (D-071) holds no value in a row: nothing is written into it, nor read from it by a filter, a sort, a group,
+// a calculation, a CSV, a paste, a formula or a rollup.
+/** Whether `field` holds no value at all: a button. */
+export function holdsNothing(field: Pick<Field, 'type'>): boolean {
+	return field.type === 'button';
 }
 
 /** The types a worked-out column's readers may see it under: a formula's results (D-057). */
@@ -82,6 +92,8 @@ export const ROLLUP_TYPES: readonly PropertyType[] = ['number', 'date', 'text', 
  * is worked out, as each of its result types; anything else as itself. What cleans a stored view before the results
  * are known keeps what fits any of them, so nothing of theirs is dropped for the word `formula` or `rollup`. */
 export function asSeen(field: Field): Field[] {
+	// a button is seen as no type at all: nothing filters, groups, calculates or lays days by it (D-071)
+	if (field.type === 'button') return [];
 	if (field.type === 'formula') return RESULT_TYPES.map((type) => ({ ...field, type }));
 	return field.type === 'rollup' ? ROLLUP_TYPES.map((type) => ({ ...field, type })) : [field];
 }
@@ -242,6 +254,8 @@ export interface Property {
 	shift?: Exclude<DepShift, 'overlap'>;
 	weekends?: true;
 	dates?: string;
+	/** A button's label, colour and steps (D-071). */
+	button?: Button;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -263,6 +277,8 @@ export interface Field {
 	rollup?: RollupCalc;
 	computed?: true;
 	role?: Role;
+	/** A button's label, colour and steps (D-071). */
+	button?: Button;
 }
 
 /** A column of a view: every live property and the title, in the view's order, the title first unless moved. */

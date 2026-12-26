@@ -117,7 +117,8 @@ export function yFits(field: Field): boolean {
 /** `stored` read against `database` (as its readers see it: each formula and rollup under its result's type). */
 export function chartOf(stored: ChartStored | undefined, database: Database): Chart {
 	const s = stored ?? {};
-	const props = database.properties;
+	// a button holds nothing to count by (D-071)
+	const props = database.properties.filter((p) => p.type !== 'button');
 	const named = (id: string | undefined): Field | undefined => (id === undefined ? undefined : props.find((p) => p.id === id));
 	const x = named(s.x) ?? props.find((p) => p.type === 'status') ?? props.find((p) => OPTION_TYPES.has(p.type)) ?? props[0];
 	const kind = s.kind ?? 'bar';

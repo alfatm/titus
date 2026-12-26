@@ -37,10 +37,24 @@ const rows = [
 ];
 
 describe('the groups of two levels', () => {
-	// Mutation: a group's own groups in an order of its rows (lanes not crossing the columns), a row with two tags in
-	// one of them only, or the second level drawn on a kind that groups once.
-	it('gives every group the same groups of the second level, a row in each it stands in', () => {
+	// Mutation: a table's group holding a value only another group's rows hold, or losing an option none of its rows does.
+	it('groups each group of a table by its own rows, every option standing', () => {
 		expect(shape(groupRows(rows, view({}), db, words()))).toEqual([
+			['a', [['x', ['r1', 'r2']], ['y', ['r2']]]],
+			['b', [['', ['r3']], ['x', []], ['y', ['r4']]]]
+		]);
+		const sized = [row('s1', { k: { options: ['a'] }, n: { number: 1 } }), row('s2', { k: { options: ['b'] }, n: { number: 2 } })];
+		expect(shape(groupRows(sized, view({ subgroup: 'n' }), db, words()))).toEqual([
+			['a', [['1', ['s1']]]],
+			['b', [['2', ['s2']]]]
+		]);
+	});
+
+	// Mutation: a column's own groups in an order of its rows (lanes not crossing the columns), a row with two tags in
+	// one of them only, or the second level drawn on a kind that groups once.
+	it('gives every column of a board the same lanes, a row in each it stands in', () => {
+		expect(shape(groupRows(rows, view({ kind: 'board' }), db, words()))).toEqual([
+			['', [['', []], ['x', []], ['y', []]]],
 			[
 				'a',
 				[

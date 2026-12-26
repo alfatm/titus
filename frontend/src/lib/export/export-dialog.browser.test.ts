@@ -48,6 +48,8 @@ const ASSET = 'ab'.repeat(32);
 /** A database standing in the tree, and its row, which the tree leaves out. */
 const BASE = '44444444-4444-4444-8444-444444444444';
 const ROW = '55555555-5555-4555-8555-555555555555';
+/** A page showing the database `BASE` in a block. */
+const SHOWS = '66666666-6666-4666-8666-666666666666';
 
 function envelope(body: unknown): Response {
 	return { ok: true, status: 200, json: async () => body } as Response;
@@ -125,6 +127,9 @@ function stored(id: string): string {
 	} else if (id === ROW) {
 		model.setTitle('Row one');
 		doc.getMap('values').set('st', { options: ['o1'] });
+	} else if (id === SHOWS) {
+		model.setTitle('Board');
+		model.insert({}, [{ type: 'database', indent: 0, page: BASE }]);
 	} else if (id === CHILD) {
 		model.setTitle('Child');
 		model.insert({}, [{ type: 'p', indent: 0, html: 'Child text' }]);
@@ -578,6 +583,44 @@ describe('Export… in the tree', () => {
 		const [blob, name] = downloadStub.mock.calls[0] as [Blob, string];
 		expect(name).toBe('Row one.md');
 		expect(await blob.text()).toBe('# Row one\n\nStatus: Done\n');
+	});
+
+	it('a page showing a database writes its table under the link; one whose rows cannot be read is named (D-073)', async () => {
+		// Catches: the database written as its link alone; its rows not read with the export's calls; a database that
+		// cannot be read leaving a file without its table, unsaid.
+		const standing = fetchStub.getMockImplementation()!;
+		const shows = wire(SHOWS, 'Board');
+		const tasks: Page = { ...wire(BASE, 'Tasks', SHOWS), database: true };
+		let rowsFail = false;
+		const row = {
+			id: ROW, title: 'Row one', position: 'a0', number: 1, created_by: 'm1', created_at: '2026-12-17T08:00:00.000Z',
+			edited_by: 'm1', edited_at: '2026-12-17T08:00:00.000Z', values: [{ property_id: 'st', options: ['o1'] }]
+		};
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: [...TREE, shows] });
+			if (path.endsWith('/api/pages/under')) return underOf([...TREE, shows, tasks], askedId(init));
+			if (path.endsWith('/api/databases/rows')) return rowsFail ? ({ ok: false, status: 500, json: async () => ({}) } as Response) : envelope({ data: [row] });
+			return standing(url, init);
+		});
+		mountShell();
+		await openFromTree(SHOWS);
+		if (checkbox('export-subpages')?.checked) checkbox('export-subpages')!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
+		const [blob, name] = downloadStub.mock.calls[0] as [Blob, string];
+		expect(name).toBe('Board.md');
+		const text = await blob.text();
+		expect(text).toContain(`[Tasks](${location.origin}/p/${BASE})\n\n| ${m.db_type_title()} | Status |`);
+		expect(text).toContain(`| [Row one](${location.origin}/p/${ROW}) | Done |`);
+
+		rowsFail = true;
+		downloadStub.mockReset();
+		await openFromTree(SHOWS);
+		if (checkbox('export-subpages')?.checked) checkbox('export-subpages')!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => dialog()?.querySelector('[role="alert"]')?.textContent).toContain(m.export_failed_pages({ names: 'Tasks' }));
+		expect(downloadStub).not.toHaveBeenCalled();
 	});
 
 	it('the dialog closes when its page leaves the tree, and Cancel aborts a read under way', async () => {

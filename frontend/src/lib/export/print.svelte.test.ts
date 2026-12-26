@@ -36,6 +36,19 @@ describe('the print', () => {
 		expect(doc).toContain(`<article id="x-${B}"><h1>Row</h1></article>`);
 	});
 
+	it('writes a database shown in a page as its table under its link, with the set’s links (D-073)', () => {
+		// Catches: the table left out of the print (the hook not handed into each page's links); a row of the set linked
+		// to the workspace.
+		const pages: ReadPage[] = [
+			{ id: A, title: 'Page', blocks: [{ id: 'd', type: 'database', pos: 'a', indent: 0, page: OUT, set: 's1' }] },
+			{ id: B, title: 'Row', blocks: [] }
+		];
+		const base = workspaceLinks(ORIGIN, 'Picture', true);
+		const links = { ...base, table: (id: string, set: string | undefined, format: 'md' | 'html', within: typeof base) => `<table data-of="${id}-${set}-${format}"><tr><td><a href="${within.page(B)}">Row</a></td></tr></table>` };
+		const doc = printDocument(pages, 'Untitled', () => 'Tasks', () => [], 'en', links);
+		expect(doc).toContain(`<p><a href="${ORIGIN}/p/${OUT}">Tasks</a></p><table data-of="${OUT}-s1-html"><tr><td><a href="#x-${B}">Row</a></td></tr></table>`);
+	});
+
 	it('pages in one document', () => {
 		// Catches: links into the set left at the workspace (a sub-page, a mention, a typed address of a block of one);
 		// a page outside the set sent inside it; the second page without its own `h1` or article; the breadcrumb of

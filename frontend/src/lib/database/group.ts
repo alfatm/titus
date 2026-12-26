@@ -449,14 +449,16 @@ export function groupRows(rows: readonly Row[], view: View, database: Database, 
 	const board = view.kind === 'board';
 	const tops = shownGroups(allGroups(rows, level, words, board), level, view.hideEmpty);
 	if (second === undefined) return tops;
-	// every group of the first level holds the second's groups in one order, so a board's lanes cross its columns
-	const subs = shownGroups(allGroups(rows, second, words), second, board && view.hideEmpty);
+	// a board's lanes cross its columns, so every column holds the same ones; elsewhere a group is grouped by its own
+	// rows alone, so a week or a text that stands in another group makes no empty one here
+	const lanes = board ? shownGroups(allGroups(rows, second, words), second, view.hideEmpty) : [];
 	return tops.map((was) => {
 		const top: Group = { ...was };
-		const own = new Set(top.rows.map((r) => r.id));
-		top.subgroups = subs
-			.map((sub) => ({ ...sub, key: subKey(top.key, sub.key), path: [top.key, sub.key], rows: sub.rows.filter((r) => own.has(r.id)), within: top }))
-			.filter((sub) => board || !view.hideEmpty || sub.rows.length > 0);
+		const own = new Set(board ? top.rows.map((r) => r.id) : []);
+		const subs = board
+			? lanes.map((lane) => ({ ...lane, rows: lane.rows.filter((r) => own.has(r.id)) }))
+			: shownGroups(allGroups(top.rows, second, words), second, view.hideEmpty);
+		top.subgroups = subs.map((sub) => ({ ...sub, key: subKey(top.key, sub.key), path: [top.key, sub.key], within: top }));
 		return top;
 	});
 }

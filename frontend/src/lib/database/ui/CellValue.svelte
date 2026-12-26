@@ -9,8 +9,9 @@
 	fault, D-057, D-061) shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. A row's files (D-059) show as links: a picture as its thumbnail of the line's
 	height, its name where it fails to load, any other file as its mark and name. A press on a picture opens the viewer over
 	the value's pictures here; another file is the browser's, a download or a new tab. It reads only through the model
-	(`rowValue`, `momentOf`, `shown`) and holds no button but those of the uploads into the cell (`rowFiles`): what a press
-	does is the owner's. `wrap` lets a long text and many pills break into lines.
+	(`rowValue`, `momentOf`, `shown`) and holds no button but those of the uploads into the cell (`rowFiles`) and a button
+	property's own (D-071, `rowButtons`): what a press does is the owner's. `wrap` lets a long text and many pills break
+	into lines.
 -->
 <script lang="ts">
 	import { Ban, Check, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, File as FileMark, Link, Presentation, TriangleAlert } from '@lucide/svelte';
@@ -24,6 +25,7 @@
 	import { momentOf, rowValue, shown } from '../values';
 	import type { Field, Row, Words } from '../types';
 	import { filesShown } from '../files';
+	import ButtonCell from './ButtonCell.svelte';
 	import FileUploadMarks from './FileUploadMarks.svelte';
 	import { rowFiles } from './files-context';
 	import { fieldName, madeAs } from './labels';
@@ -126,6 +128,8 @@
 			data-formula-fault
 			><TriangleAlert size={13} aria-hidden="true" /></span
 		>
+	{:else if field.type === 'button'}
+		<ButtonCell {field} {row} />
 	{:else if field.type === 'title'}
 		<!-- no blank between the parts: a wrapping cell keeps its blanks, and would show one before the title -->
 		<span class="tv"

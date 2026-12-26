@@ -46,6 +46,7 @@
 	import PropLine from './row-props/PropLine.svelte';
 	import { NO_LAYOUT, planRow } from '../row-layout';
 	import type { RowLayout } from '../row-layout';
+	import type { ValueChange } from '#lib/history/row-compare';
 
 	interface Props {
 		/** Read from the database's document by the owner. */
@@ -84,6 +85,8 @@
 		sideShut?: boolean;
 		/** The button at the side or the one under the title: fold away (true) or show. */
 		onside?(shut: boolean): void;
+		/** What a version of the row changed, by property (D-073); absent: the values alone. */
+		marks?: ReadonlyMap<string, ValueChange>;
 	}
 
 	let {
@@ -106,7 +109,8 @@
 		foot,
 		side = false,
 		sideShut = false,
-		onside
+		onside,
+		marks
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -515,6 +519,7 @@
 		onname={(f, anchor) => (propMenu = { field: f, anchor })}
 		{onretry}
 		{ongiveup}
+		mark={marks?.get(field.id)}
 	/>
 {/snippet}
 
@@ -612,6 +617,7 @@
 		{database}
 		view={null}
 		{words}
+		{members}
 		sample={row}
 		field={propMenu.field}
 		{edit}
@@ -628,7 +634,7 @@
 		{relations}
 		anchor={newProp}
 		onmade={(id, type) => {
-			if (type === 'formula' || type === 'rollup') openPropMenu(id);
+			if (type === 'formula' || type === 'rollup' || type === 'button') openPropMenu(id);
 			else made = id;
 		}}
 		onclose={() => (newProp = null)}

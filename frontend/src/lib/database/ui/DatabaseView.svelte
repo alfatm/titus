@@ -218,7 +218,7 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { download } from '#lib/export/download';
 	import { pickFile } from '#lib/editor/media/pick';
-	import { monthOf, todayOf } from '../calendar';
+	import { monthOf, nowOf, todayOf } from '../calendar';
 	import { addedValues, acting as actingCount, readAutomations, withAutomations } from '../automations';
 	import type { Acting } from '../automations';
 	import { csvFileName, groupedOnce, toCsv } from '../csv';
@@ -289,6 +289,14 @@
 	import DatabaseForm from './form/DatabaseForm.svelte';
 	import { FeedBodies } from '../feed-bodies.svelte';
 	import DatabaseFeed from './feed/DatabaseFeed.svelte';
+	import { PRESS_ASK, PRESS_MAX, planPress } from '../buttons';
+	import type { PressPart } from '../buttons';
+	import type { RelatedState } from '../types';
+	import { setRowButtons } from './button-context';
+	import type { PressQuestion } from './button-context';
+	import { buttonHint, faultWords } from './button-words';
+	import type { ButtonWords } from './button-words';
+	import ButtonAsk from './ButtonAsk.svelte';
 
 	let {
 		doc,
@@ -873,6 +881,160 @@
 	};
 	setRowFiles(rowFiles);
 	const drops = fileDrops(rowFiles, cellUnder);
+
+	// ---- Buttons (D-071) ----------------------------------------------------------------------------------------------
+
+	/** The presses running here, by `row prop`: a second press of one does nothing while it runs. */
+	let pressing = $state.raw<ReadonlySet<string>>(new Set());
+	/** The question a press asks now; null while none. */
+	let pressAsk = $state<PressQuestion | null>(null);
+
+	/** Ask `question` and wait for the answer: true for its yes. */
+	function askPress(question: Omit<PressQuestion, 'answer'>): Promise<boolean> {
+		return new Promise((done) => {
+			pressAsk = {
+				...question,
+				answer: (yes) => {
+					pressAsk = null;
+					done(yes);
+				}
+			};
+		});
+	}
+
+	/** What the words of this database's buttons read. */
+	const buttonWords = $derived<ButtonWords>({
+		database: raw,
+		id,
+		other: (db) => related.database(db),
+		title: (db) => (db === null || db === id ? m.db_btn_this_db() : (targets?.find((one) => one.id === db)?.title ?? words.untitled)),
+		words
+	});
+
+	/** Another database as a press reads it: its properties once read, else where it stands. */
+	function standing(db: string): Database | RelatedState {
+		if (db === id) return raw;
+		const state = related.state(db);
+		const read = related.database(db);
+		return state === 'ready' && read !== undefined ? read : state === 'ready' ? 'reading' : state;
+	}
+
+	/** Press `row`'s button `prop`: worked out whole first, refused whole when a step is at fault or a database it needs
+	 * cannot be read; asked first past `PRESS_ASK` rows, refused past `PRESS_MAX`; then each part between two questions
+	 * written as one step of Ctrl+Z, what follows a question refused left undone. */
+	async function pressButton(row: string, prop: string): Promise<void> {
+		const key = `${row} ${prop}`;
+		const button = raw.properties.find((p) => p.id === prop)?.button;
+		const pressed = all.find((one) => one.id === row);
+		if (readonly || pressing.has(key) || button === undefined || pressed === undefined) return;
+		const name = fieldName(fieldOf(raw, prop) ?? { id: prop, name: '', type: 'button', options: [] });
+		const worked = planPress(button, {
+			id,
+			database: raw,
+			seen: database,
+			other: standing,
+			row: pressed,
+			rows: (db) => (db === id ? all : related.source(db)?.rows),
+			automations,
+			acted: { ...acted(), now: nowOf(new Date()) },
+			words,
+			newRow: () => crypto.randomUUID()
+		});
+		if ('fault' in worked) {
+			toast(m.db_btn_refused({ n: worked.step + 1, why: faultWords(worked.fault, undefined, buttonWords) }));
+			return;
+		}
+		if (worked.changes > PRESS_MAX) {
+			toast(m.db_btn_too_many({ name, n: worked.changes }));
+			return;
+		}
+		pressing = new Set([...pressing, key]);
+		try {
+			if (worked.changes > PRESS_ASK) {
+				const yes = await askPress({ title: m.db_btn_many_title({ n: worked.changes }), text: m.db_btn_many_body({ name, n: worked.changes }), ok: m.db_btn_many_ok(), cancel: '' });
+				if (!yes) return;
+			}
+			const madeRows = new Map<string, string[]>();
+			for (let i = 0; i < worked.parts.length; i++) {
+				if (i > 0) {
+					const ask = worked.asks[i - 1];
+					const yes = await askPress({ title: name, text: ask.text === '' ? m.db_btn_ask_default() : ask.text, ok: ask.ok, cancel: ask.cancel });
+					if (!yes) break;
+				}
+				writePart(worked.parts[i], madeRows);
+			}
+			const madeIds = [...madeRows.values()].flat();
+			if (madeIds.length > 0) {
+				toast(m.db_btn_made({ n: madeIds.length }), {
+					action: {
+						label: m.toast_undo(),
+						run: () => {
+							for (const [db, ids] of madeRows) void (db === id ? store : related.store(db))?.trashMany(ids);
+						}
+					}
+				});
+			}
+		} finally {
+			const next = new Set(pressing);
+			next.delete(key);
+			pressing = next;
+		}
+	}
+
+	/** Write one part of a press: its cells as one step of Ctrl+Z, wherever their rows stand (this database's as a cell
+	 * written by hand, its automations and what waits moving along; another's as they are), its rows made, its icons
+	 * set, then what it opens. */
+	function writePart(part: PressPart, madeRows: Map<string, string[]>): void {
+		const mine = part.writes.filter((w) => w.db === id).map((w) => ({ row: w.row, field: w.field, value: w.value }));
+		const steps = plan();
+		const before = rowsById;
+		const step = withAutomations(automations, raw, mine, (row, p) => store.stored(row, p), acted());
+		const { changes, full } = setCells(store, related, step);
+		const more = steps === undefined ? [] : followed(steps, before, changes);
+		const theirs: CellChange[] = [];
+		const byDb = new Map<string, CellSet[]>();
+		for (const w of part.writes) {
+			if (w.db === id) continue;
+			byDb.set(w.db, [...(byDb.get(w.db) ?? []), { row: w.row, field: w.field, value: w.value }]);
+		}
+		for (const [db, cells] of byDb) theirs.push(...(related.store(db)?.set(cells, (target, one) => related.row(target, one)) ?? []));
+		undo?.record([...changes, ...more, ...theirs]);
+		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
+		for (const one of part.made) {
+			const into = one.db === id ? store : related.store(one.db);
+			const made = into?.create(into.rows.at(-1)?.id ?? null, [{ id: one.id, title: one.title, icon: null, values: one.values }]) ?? [];
+			madeRows.set(one.db, [...(madeRows.get(one.db) ?? []), ...made]);
+		}
+		void setIcons(part.icons);
+		for (const open of part.opens) {
+			if ('url' in open) window.open(open.url, '_blank', 'noopener');
+			else openRow(open.row, open.page || open.db === null ? 'page' : 'panel');
+		}
+	}
+
+	/** Set each row's icon, at most six at once; a refusal said once with how many. Not taken back by Ctrl+Z. */
+	async function setIcons(icons: PressPart['icons']): Promise<void> {
+		let refused = 0;
+		const queue = [...icons];
+		const next = async (): Promise<void> => {
+			for (let one = queue.shift(); one !== undefined; one = queue.shift()) {
+				try {
+					await api.pagesservice.setHeader.call({ id: one.row, icon: one.icon });
+				} catch {
+					refused++;
+				}
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(6, queue.length) }, next));
+		if (refused > 0) toast(m.db_btn_icons_refused({ n: refused }));
+	}
+
+	// svelte-ignore state_referenced_locally
+	setRowButtons({
+		off: (row, prop) => (readonly ? m.db_btn_off_trash() : pressing.has(`${row} ${prop}`) ? m.db_btn_off_running() : undefined),
+		press: (row, prop) => void pressButton(row, prop),
+		hint: (prop) => buttonHint(raw.properties.find((p) => p.id === prop)?.button, buttonWords)
+	});
 
 	/** A related row's title as it shows, the untitled word for none. */
 	function relatedTitle(target: string, row: string): string {
@@ -2144,6 +2306,12 @@
 		onimport={importRows}
 		oncancel={() => (csvFile = null)}
 	/>
+{/if}
+
+{#if pressAsk !== null}
+	{#key pressAsk}
+		<ButtonAsk question={pressAsk} />
+	{/key}
 {/if}
 
 <style>
