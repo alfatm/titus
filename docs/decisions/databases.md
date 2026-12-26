@@ -947,7 +947,7 @@ the member who presses it, which reads everything the steps need first and refus
 | Never | sorted, filtered, grouped, calculated, exported to CSV, pasted into, read by a formula or a rollup; its type is not changed, nor another changed to it |
 | Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps. On a row's page never hidden as empty: it holds no value, and is not empty |
 | A locked database | pressed as ever; its steps not changed |
-| A copy of the database | its steps name the copy's own properties, options and this database |
+| A copy of the database | its steps name the copy's own properties, options and this database; the databases they add to or read, the page they open, the rows a set writes and the related row a filter names are the copy's where those were copied too, as a relation's values are; what was not copied stays named |
 
 **Why:**
 - The presser's browser already holds the row, the database and what it relates to; reading the other databases the

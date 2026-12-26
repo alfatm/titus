@@ -985,6 +985,165 @@ fn a_relation_names_the_copies_of_the_pages_copied_with_it() -> erris::Result<()
     Ok(())
 }
 
+/// The pages a button's steps name (D-071) name the copies of those copied with it, as a relation's values do: the
+/// database a step adds to or reads, the database itself, the page it opens, the rows a set writes, the related row
+/// its filter names, in a nested filter too. A page outside the set, and every other key of a step, stay as they were.
+/// Mutation this catches: a step's `db`, `page` or `filter` copied as it stood; a set's `value.rows` left naming the
+/// original's rows; an id outside the set re-pointed; a step's other keys (its `text`, `target`) read as pages.
+#[test]
+fn a_buttons_steps_name_the_copies_of_the_pages_copied_with_it() -> erris::Result<()> {
+    let page_copy = Uuid::from_u128(0x9b9e);
+    let along = Uuid::from_u128(0xa1);
+    let along_copy = Uuid::from_u128(0xa2);
+    let outside = Uuid::from_u128(0xa3);
+    let row = Uuid::from_u128(0xb1);
+    let row_copy = Uuid::from_u128(0xb2);
+    let remap = HashMap::from([(PAGE, page_copy), (along, along_copy), (row, row_copy)]);
+    let id = |uuid: Uuid| Any::from(uuid.to_string());
+    let condition =
+        |value: Uuid| object(&[("prop", Any::from("rel")), ("is", Any::from("contains")), ("value", id(value))]);
+    let filter_of = |first: Uuid, nested: Uuid| {
+        let inner = object(&[("op", Any::from("or")), ("items", Any::from(vec![condition(nested)]))]);
+        object(&[("op", Any::from("and")), ("items", Any::from(vec![condition(first), inner]))])
+    };
+    let set_of = |ids: &[Uuid]| {
+        let rows = object(&[("rows", Any::from(ids.iter().map(|one| id(*one)).collect::<Vec<Any>>()))]);
+        object(&[("value", rows), ("mode", Any::from("add"))])
+    };
+    let plus = object(&[("plus", Any::from(1.0_f64))]);
+    let state = database_state(|txn, props, _views, _values| {
+        let button = props.insert(txn, "btn", MapPrelim::default());
+        button.insert(txn, "type", "button");
+        let steps = button.insert(txn, "steps", MapPrelim::default());
+        let add = steps.insert(txn, "s1", MapPrelim::default());
+        add.insert(txn, "kind", "add");
+        add.insert(txn, "db", along.to_string());
+        let out = steps.insert(txn, "s2", MapPrelim::default());
+        out.insert(txn, "kind", "add");
+        out.insert(txn, "db", outside.to_string());
+        let open = steps.insert(txn, "s3", MapPrelim::default());
+        open.insert(txn, "kind", "open");
+        open.insert(txn, "target", "page");
+        open.insert(txn, "page", row.to_string());
+        let edit = steps.insert(txn, "s4", MapPrelim::default());
+        edit.insert(txn, "kind", "edit");
+        edit.insert(txn, "target", "db");
+        edit.insert(txn, "db", PAGE.to_string());
+        edit.insert(txn, "filter", filter_of(row, outside));
+        let sets = edit.insert(txn, "sets", MapPrelim::default());
+        sets.insert(txn, "rel", set_of(&[row, outside]));
+        sets.insert(txn, "num", plus.clone());
+        let ask = steps.insert(txn, "s5", MapPrelim::default());
+        ask.insert(txn, "kind", "ask");
+        ask.insert(txn, "text", row.to_string());
+    });
+    let blocks = own_ids(&state)?;
+    let spec =
+        CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
+    let copied = copy_update(&state, &spec)?;
+    let update = be::some!(copied.update, "the copy holds something")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let props = be::some!(txn.get_map("props"), "the copy holds the properties")?;
+    let button = be::some!(map_at(&props, &txn, "btn"), "the button")?;
+    let steps = be::some!(map_at(&button, &txn, "steps"), "its steps")?;
+    let step = |key: &str| map_at(&steps, &txn, key);
+    let key_of = |step: Option<MapRef>, key: &str| step.and_then(|one| one.get(&txn, key));
+    be::eq!(key_of(step("s1"), "db"), Some(Out::Any(id(along_copy))), "a database copied along, its copy")?;
+    be::eq!(key_of(step("s2"), "db"), Some(Out::Any(id(outside))), "one outside, that database")?;
+    be::eq!(key_of(step("s3"), "page"), Some(Out::Any(id(row_copy))), "the page opened, its copy")?;
+    be::eq!(key_of(step("s3"), "target"), Some(Out::Any(Any::from("page"))), "the kind of target as it stood")?;
+    be::eq!(key_of(step("s4"), "db"), Some(Out::Any(id(page_copy))), "this database, its copy")?;
+    be::eq!(key_of(step("s4"), "filter"), Some(Out::Any(filter_of(row_copy, outside))), "the filter's related row")?;
+    let sets = be::some!(step("s4").and_then(|one| map_at(&one, &txn, "sets")), "the step's sets")?;
+    be::eq!(sets.get(&txn, "rel"), Some(Out::Any(set_of(&[row_copy, outside]))), "the rows a set writes")?;
+    be::eq!(sets.get(&txn, "num"), Some(Out::Any(plus)), "a set naming no page, as it stood")?;
+    be::eq!(key_of(step("s5"), "text"), Some(Out::Any(id(row))), "a question spelling an id, as it stood")?;
+    Ok(())
+}
+
+/// A view's filter (D-054) that names a related row names its copy when the row is copied along, in a nested group
+/// too; a row outside the set, and a condition on anything but a row, stay.
+/// Mutation this catches: a view's filter copied as it stood, so the copy's view shows the original's related rows; a
+/// condition's value re-pointed though the set does not hold it.
+#[test]
+fn a_views_filter_names_the_copy_of_a_related_row() -> erris::Result<()> {
+    let row = Uuid::from_u128(0xb1);
+    let row_copy = Uuid::from_u128(0xb2);
+    let outside = Uuid::from_u128(0xa3);
+    let remap = HashMap::from([(PAGE, Uuid::from_u128(0x9b9e)), (row, row_copy)]);
+    let condition =
+        |prop: &str, value: Any| object(&[("prop", Any::from(prop)), ("is", Any::from("contains")), ("value", value)]);
+    let filter_of = |first: Uuid| {
+        let inner = object(&[
+            ("op", Any::from("or")),
+            ("items", Any::from(vec![condition("rel", Any::from(outside.to_string()))])),
+        ]);
+        let items = vec![condition("rel", Any::from(first.to_string())), condition("name", Any::from("Plan")), inner];
+        object(&[("op", Any::from("and")), ("items", Any::from(items))])
+    };
+    let state = database_state(|txn, _props, views, _values| {
+        let view = views.insert(txn, "v1", MapPrelim::default());
+        view.insert(txn, "filter", filter_of(row));
+    });
+    let blocks = own_ids(&state)?;
+    let spec =
+        CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
+    let copied = copy_update(&state, &spec)?;
+    let update = be::some!(copied.update, "the copy holds something")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let views = be::some!(txn.get_map("views"), "the copy holds the views")?;
+    let view = be::some!(map_at(&views, &txn, "v1"), "the view")?;
+    be::eq!(view.get(&txn, "filter"), Some(Out::Any(filter_of(row_copy))), "the related row copied along, its copy")?;
+    Ok(())
+}
+
+/// A database's automations (D-069) go with its copy under their ids, a deleted one left behind, their sets as they
+/// stand but for the rows a set's value names, which name their copies as a relation's values do.
+/// Mutation this catches: `automations` not copied (a copy of the database losing them); a deleted automation carried;
+/// a set naming a row copied along left naming the original's.
+#[test]
+fn a_databases_automations_go_with_its_copy() -> erris::Result<()> {
+    let row = Uuid::from_u128(0xb1);
+    let row_copy = Uuid::from_u128(0xb2);
+    let remap = HashMap::from([(PAGE, Uuid::from_u128(0x9b9e)), (row, row_copy)]);
+    let done = object(&[("value", object(&[("check", Any::Bool(true))]))]);
+    let linked = |one: Uuid| object(&[("value", object(&[("rows", Any::from(vec![Any::from(one.to_string())]))]))]);
+    let on = object(&[("prop", Any::from("status"))]);
+    let doc = Doc::new();
+    let automations = doc.get_or_insert_map("automations");
+    {
+        let mut txn = doc.transact_mut();
+        let live = automations.insert(&mut txn, "a1", MapPrelim::default());
+        live.insert(&mut txn, "name", "Close");
+        live.insert(&mut txn, "pos", "a0");
+        live.insert(&mut txn, "on", on.clone());
+        let sets = live.insert(&mut txn, "sets", MapPrelim::default());
+        sets.insert(&mut txn, "done", done.clone());
+        sets.insert(&mut txn, "rel", linked(row));
+        let gone = automations.insert(&mut txn, "a2", MapPrelim::default());
+        gone.insert(&mut txn, "deleted", true);
+    }
+    let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let blocks = own_ids(&state)?;
+    let spec =
+        CopySpec { title: None, remap: &remap, top: PAGE, page: PAGE, blocks: &blocks, keep_lock: true, row: None };
+    let copied = copy_update(&state, &spec)?;
+    let update = be::some!(copied.update, "a database with automations copies to an update")?;
+    let copy = load(&update)?;
+    let txn = copy.transact();
+    let automations = be::some!(txn.get_map("automations"), "the copy holds the automations")?;
+    let keys: HashSet<String> = automations.keys(&txn).map(str::to_owned).collect();
+    be::eq!(keys, HashSet::from(["a1".to_owned()]), "the live automation under its id, the deleted left")?;
+    let live = be::some!(map_at(&automations, &txn, "a1"), "the automation")?;
+    be::eq!(live.get(&txn, "on"), Some(Out::Any(on)), "its trigger as it stands")?;
+    let sets = be::some!(map_at(&live, &txn, "sets"), "its sets")?;
+    be::eq!(sets.get(&txn, "done"), Some(Out::Any(done)), "a set naming no page, as it stood")?;
+    be::eq!(sets.get(&txn, "rel"), Some(Out::Any(linked(row_copy))), "a row copied along, its copy")?;
+    Ok(())
+}
+
 /// A row copied alone, related to itself and to a page under it that goes with it: its copy names the row it was made
 /// from, as every other related row, and the copy of the page under it.
 /// Mutation this catches: the page copied re-pointed at its own copy, so that the copy is related to itself and no more
