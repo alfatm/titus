@@ -92,6 +92,16 @@ function dropHidden(view: YEntry, level: LevelKey): void {
 	for (const key of hidden) view.delete(key);
 }
 
+/** Delete the property `view` groups by at `level` and every setting of it (D-072). */
+function dropLevel(view: YEntry, level: LevelKey): void {
+	const keys = settingKeys(level);
+	put(view, level, undefined);
+	put(view, keys.by, undefined);
+	put(view, keys.step, undefined);
+	put(view, keys.sort, undefined);
+	dropHidden(view, level);
+}
+
 /** A child map of `parent` under `key`, made when absent. */
 function child(parent: YEntry, key: string): YEntry {
 	const was = parent.get(key);
@@ -646,6 +656,8 @@ export class DatabaseEdit {
 			put(view, keys.by, undefined);
 			put(view, keys.step, undefined);
 			dropHidden(view, 'group');
+			// grouped by nothing, or by what the groups within were by: the second level goes whole
+			if (prop === null || view.get('subgroup') === prop) dropLevel(view, 'subgroup');
 			return put(view, 'group', prop ?? undefined);
 		});
 	}
@@ -753,7 +765,7 @@ export class DatabaseEdit {
 	/** The property view `viewId` groups by at `level`, as stored (a formula as every type its result may take). */
 	private groupedBy(viewId: string, level: LevelKey): Field[] | undefined {
 		const shown = this.shown(viewId);
-		const prop = level === 'group' ? shown?.view.group : undefined;
+		const prop = level === 'group' ? shown?.view.group : shown?.view.subgroup;
 		const p = prop === undefined ? undefined : shown?.database.properties.find((x) => x.id === prop);
 		return p === undefined ? undefined : asSeen(p);
 	}
@@ -766,6 +778,32 @@ export class DatabaseEdit {
 			if (view === undefined) return false;
 			if (rekey) dropHidden(view, level);
 			return put(view, key, value ?? undefined);
+		});
+	}
+
+	/** Group the groups of view `viewId` by property `prop` within each (D-072); null: by nothing. Refused while the
+	 * view groups by nothing, for the property it groups by, and for one of no type grouped by. What the groups within
+	 * were by, and the ones hidden, go with a change. */
+	setSubgroup(viewId: string, prop: string | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown?.view.group === undefined || prop === shown.view.group) return false;
+		if (prop !== null) {
+			const p = shown.database.properties.find((x) => x.id === prop);
+			if (p === undefined || !asSeen(p).some((f) => f.type !== 'title' && GROUPED_TYPES.has(f.type))) return false;
+		}
+		if ((this.live(this.views, viewId)?.get('subgroup') ?? null) === prop) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			if (view === undefined) return false;
+			if (prop === null) {
+				dropLevel(view, 'subgroup');
+				return true;
+			}
+			const keys = settingKeys('subgroup');
+			put(view, keys.by, undefined);
+			put(view, keys.step, undefined);
+			dropHidden(view, 'subgroup');
+			return put(view, 'subgroup', prop);
 		});
 	}
 

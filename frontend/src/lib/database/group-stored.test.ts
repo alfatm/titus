@@ -1,7 +1,7 @@
 /**
  * How a view's groups are made as the database's document stores it (D-072): each setting its own key, two members
- * changing two settings at once, a malformed setting, and the hidden groups going with what the groups were by. Each
- * test names the mutation it catches.
+ * changing two settings at once, a malformed setting, the hidden groups going with what the groups were by, and the
+ * groups within groups going with the first level. Each test names the mutation it catches.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -87,5 +87,64 @@ describe('the stored settings of a view’s groups', () => {
 		edit.setGroup(view, num);
 		expect(edit.setGroupStep(view, 10)).toBe(true);
 		expect(edit.setGroupBy(view, 'week')).toBe(false);
+	});
+});
+
+describe('the stored groups within groups', () => {
+	// Mutation: the same property taken at both levels, or a second level written while the view groups by nothing.
+	it('refuses the first level’s property and a second level without a first', () => {
+		const { doc, edit, view, date, text } = made();
+		expect(edit.setSubgroup(view, date)).toBe(false);
+		expect(edit.setSubgroup(view, text)).toBe(true);
+		expect(readDatabase(doc).views[0].subgroup).toBe(text);
+		const table = edit.addView('table', 'Plain') ?? '';
+		expect(edit.setSubgroup(table, text)).toBe(false);
+	});
+
+	// Mutation: the second level kept when the first goes (a stray level drawn once a first is chosen again), kept on a
+	// change of the first to its property (both levels by one property), or dropped in a second step.
+	it('goes whole with the first level, and with a change of the first to its property, in the same step', () => {
+		const { doc, edit, view, date, text, num } = made();
+		edit.setSubgroup(view, text);
+		edit.setGroupBy(view, 'alpha', 'subgroup');
+		edit.setGroupHidden(view, 'a', true, 'subgroup');
+		edit.setGroup(view, num);
+		expect(readDatabase(doc).views[0]).toMatchObject({ subgroup: text, subgrouping: { by: 'alpha', hidden: ['a'] } });
+		let updates = 0;
+		doc.on('update', () => updates++);
+		expect(edit.setGroup(view, text)).toBe(true);
+		expect(updates).toBe(1);
+		const entry = doc.getMap('views').get(view) as Y.Map<unknown>;
+		expect([...entry.keys()].filter((k) => k.startsWith('subgroup'))).toEqual([]);
+		edit.setSubgroup(view, date);
+		edit.setGroupSort(view, 'desc', 'subgroup');
+		edit.setGroup(view, null);
+		expect([...entry.keys()].filter((k) => k.startsWith('subgroup'))).toEqual([]);
+	});
+
+	// Mutation: the second level's settings written under the first's keys, or its unit kept for another property.
+	it('keeps the second level’s settings under keys of their own', () => {
+		const { doc, edit, view, text } = made();
+		edit.setGroupBy(view, 'week');
+		edit.setSubgroup(view, text);
+		expect(edit.setGroupBy(view, 'alpha', 'subgroup')).toBe(true);
+		expect(edit.setGroupBy(view, 'week', 'subgroup')).toBe(false);
+		expect(readDatabase(doc).views[0]).toMatchObject({ grouping: { by: 'week' }, subgrouping: { by: 'alpha' } });
+		edit.setSubgroup(view, null);
+		expect(readDatabase(doc).views[0].subgrouping).toBeUndefined();
+	});
+
+	// Mutation: a second level read with no first, or read by the first's property.
+	it('reads no second level beside no first, nor one by the first’s property', () => {
+		const { doc, view, date, text } = made();
+		const entry = doc.getMap('views').get(view) as Y.Map<unknown>;
+		doc.transact(() => entry.set('subgroup', date));
+		expect(readDatabase(doc).views[0].subgroup).toBeUndefined();
+		doc.transact(() => {
+			entry.set('subgroup', text);
+			entry.set('kind', 'table');
+			entry.delete('group');
+		});
+		expect(readDatabase(doc).views[0].subgroup).toBeUndefined();
 	});
 });

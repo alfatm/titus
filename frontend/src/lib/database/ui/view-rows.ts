@@ -3,11 +3,13 @@
 // keyboard writes: its new value in the group it lands in, its place among the rows.
 
 import * as m from '#lib/paraglide/messages.js';
+import { SUB_MARK, subKey } from '../group';
 import type { Group, Level } from '../group';
-import { movedValue } from '../group-move';
+import { movedCells } from '../group-move';
+import type { GroupCell } from '../group-move';
 import { byPosition } from '../sort';
 import { TITLE, fieldOf } from '../types';
-import type { Database, Field, Row, Value, View } from '../types';
+import type { Database, Field, Row, View } from '../types';
 import { momentOf, rowValue } from '../values';
 import { fieldName } from './labels';
 
@@ -84,24 +86,54 @@ export function placeAfter(all: readonly Row[], row: string, others: readonly Ro
 export interface MoveScope {
 	/** The rows shown, in their order. */
 	rows: readonly Row[];
-	/** `groupRows` of them; empty: not grouped. */
+	/** The groups that hold rows (`leavesOf` of `groupRows`), in order; empty: not grouped. */
 	groups: readonly Group[];
-	/** The level grouped by. */
-	level: Level | undefined;
+	/** The levels grouped by (`levelsOf`). */
+	levels: readonly Level[];
 	/** A sort stands: no place is chosen. */
 	sorted: boolean;
 }
 
-/** What a row moved writes: the value of the property grouped by, its place after a row (null: first). */
+/** What a row moved writes: the value of each property grouped by whose group changes, its place after a row (null:
+ * first). */
 export interface RowMove {
-	value?: Value | null;
+	cells?: GroupCell[];
 	after?: string | null;
+}
+
+/** The cells moving `row` from group `from` (null: none) into group `to` of `scope` writes, or the level that refuses
+ * the move whole (`movedCells`). The same group: no cell. */
+export function groupCells(scope: Pick<MoveScope, 'groups' | 'levels'>, row: Row, from: string | null, to: string): GroupCell[] | Level {
+	if (from === to) return [];
+	return movedCells(scope.levels, row, pathOf(scope.groups, from), pathOf(scope.groups, landing(scope.groups, from, to)));
+}
+
+/** The keys at each level of the group keyed `key` among `groups` (null: none). */
+function pathOf(groups: readonly Group[], key: string | null): readonly string[] {
+	if (key === null) return [];
+	return groups.find((g) => g.key === key)?.path ?? key.split(SUB_MARK);
+}
+
+/** The group that holds rows a row of group `from` lands in when dropped on group `to`: `to` itself, or for a group of
+ * the first level holding its own (D-072), the one of them by the group of the second level the row stood in. */
+export function landing(groups: readonly Group[], from: string | null, to: string): string {
+	if (to.includes(SUB_MARK) || groups.some((g) => g.key === to)) return to;
+	const sub = pathOf(groups, from)[1];
+	return sub === undefined ? to : subKey(to, sub);
+}
+
+/** Why group `to` of `scope` takes no `row` from group `from`, in words for a card or a row; undefined: it takes it. */
+export function refusalOf(scope: Pick<MoveScope, 'groups' | 'levels'>, row: Row, from: string | null, to: string, what: 'card' | 'row'): string | undefined {
+	if (scope.levels.length === 0) return undefined;
+	const cells = groupCells(scope, row, from, to);
+	return Array.isArray(cells) ? undefined : refusal(cells, what);
 }
 
 /**
  * What moving `row` from group `from` to slot `index` of group `to` (among its rows, itself left out; null: the group
- * alone, as on a folded heading) writes; groups are null when not grouped. Null: nothing (where it stood, a place
- * where a sort stands); 'refused': the group takes no row from `from`.
+ * alone, as on a folded heading) writes; groups are null when not grouped, and a group of the first level holding its
+ * own lands it as `landing` says. Null: nothing (where it stood, a place where a sort stands); 'refused': a level
+ * takes no row from `from`, and the move is refused whole.
  */
 export function rowMove(scope: MoveScope, row: Row, from: string | null, to: string | null, index: number | null): RowMove | 'refused' | null {
 	if (scope.groups.length === 0 || to === null) {
@@ -111,19 +143,22 @@ export function rowMove(scope: MoveScope, row: Row, from: string | null, to: str
 		const after = placeAfter(scope.rows, row.id, others, index);
 		return after === undefined ? null : { after };
 	}
-	const group = scope.groups.find((g) => g.key === to);
-	if (group === undefined || scope.level === undefined) return null;
-	const others = group.rows.filter((r) => r.id !== row.id);
-	if (from === to) {
-		if (scope.sorted || index === null || group.rows.findIndex((r) => r.id === row.id) === index) return null;
+	if (scope.levels.length === 0) return null;
+	const into = landing(scope.groups, from, to);
+	const group = scope.groups.find((g) => g.key === into);
+	// a group of the second level a row lands in may hold none of a group of the first and not be drawn
+	if (group === undefined && !into.includes(SUB_MARK)) return null;
+	const others = (group?.rows ?? []).filter((r) => r.id !== row.id);
+	if (from === into) {
+		if (scope.sorted || index === null || group === undefined || group.rows.findIndex((r) => r.id === row.id) === index) return null;
 		const after = placeAfter(scope.rows, row.id, others, index);
 		return after === undefined ? null : { after };
 	}
-	const value = movedValue(scope.level, row, from ?? '', to);
-	if (value === undefined) return 'refused';
-	if (scope.sorted || index === null) return { value };
+	const cells = groupCells(scope, row, from, to);
+	if (!Array.isArray(cells)) return 'refused';
+	if (scope.sorted || index === null) return { cells };
 	const after = placeAfter(scope.rows, row.id, others, Math.min(index, others.length));
-	return after === undefined ? { value } : { value, after };
+	return after === undefined ? { cells } : { cells, after };
 }
 
 /**

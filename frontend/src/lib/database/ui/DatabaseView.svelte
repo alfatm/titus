@@ -227,7 +227,7 @@
 	import type { CsvChoices, CsvPlan } from '../csv-merge';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
-	import { allGroups, groupRows, groupWait, levelOf } from '../group';
+	import { allGroups, groupRows, groupWait, laneKey, leavesOf, levelsOf } from '../group';
 	import type { Group, Level } from '../group';
 	import { presetValues } from '../group-move';
 	import { OwnView } from '../own-view.svelte';
@@ -529,16 +529,29 @@
 	const grouped = $derived(view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
 	// ---- How the view groups (D-072) ----
-	/** The level the view groups by, as it reads against the database. */
-	const groupLevel = $derived(grouped ? levelOf(view, database, words) : undefined);
-	/** Where the related database grouped by stands while it is not read: the view says so in place of its groups. */
-	const groupWaits = $derived(groupWait(groupLevel, database, words));
-	/** Every group of the rows this member sees, hidden and empty ones too, with their counts: the view's settings list
-	 * them. Worked out only while the settings are open. */
-	const groupsAll = $derived(groupLevel === undefined ? [] : allGroups(list, groupLevel, words, view.kind === 'board'));
-	/** What a row made in `group` is given by the view's levels. */
+	/** The levels the view groups by, as they read against the database: none, one, or two. */
+	const groupLevels = $derived(grouped ? levelsOf(view, database, words) : []);
+	/** The groups that hold rows, in order: each group's own groups in two levels. */
+	const leaves = $derived(leavesOf(groups));
+	/** Where a related database grouped by stands while it is not read: the view says so in place of its groups. */
+	const groupWaits = $derived(groupWait(groupLevels, database, words));
+	/** Every group of the rows this member sees at each level, hidden and empty ones too, with their counts: the view's
+	 * settings list them. Worked out only while the settings are open. */
+	const groupsAll = $derived(groupLevels[0] === undefined ? [] : allGroups(list, groupLevels[0], words, view.kind === 'board'));
+	const subgroupsAll = $derived(groupLevels[1] === undefined ? [] : allGroups(list, groupLevels[1], words));
+	/** What a row made in `group` is given by the view's levels: its key at each. */
 	function groupPresets(group: Group | null): Array<{ level: Level; key: string }> {
-		return group === null || groupLevel === undefined ? [] : [{ level: groupLevel, key: group.key }];
+		if (group === null) return [];
+		return groupLevels.flatMap((level, i) => {
+			const key = group.path[i];
+			return key === undefined ? [] : [{ level, key }];
+		});
+	}
+	/** Whether `group` is folded, or stands within a folded one; on a board, whether it stands in a folded lane. */
+	function shut(group: Group): boolean {
+		const sub = group.path[1];
+		if (view.kind === 'board') return sub !== undefined && folded.has(laneKey(sub));
+		return folded.has(group.key) || (group.within !== undefined && folded.has(group.within.key));
 	}
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
@@ -650,7 +663,7 @@
 		const base = { rows: rowsById, tree, open: query.trim() === '' ? opened : ('all' as const), add: !readonly };
 		const out = new Map<string | null, readonly SubLine[]>();
 		if (!grouped) out.set(null, subLines({ ...base, shown: list, dim: true }));
-		else for (const group of groups) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
+		else for (const group of leaves) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
 		return out;
 	});
 
@@ -1159,7 +1172,7 @@
 			titleName: fieldName({ id: TITLE, name: database.titleName, type: 'title', options: [] }),
 			properties: database.properties.map((p) => ({ ...p, name: fieldName(p) }))
 		};
-		const text = toCsv(grouped ? groupedOnce(groups) : list, view, named, words);
+		const text = toCsv(grouped ? groupedOnce(leaves) : list, view, named, words);
 		const viewName = view.name.trim() === '' ? kindLabel(view.kind) : view.name;
 		download(new Blob([text], { type: 'text/csv;charset=utf-8' }), csvFileName(source.getText('title').toString(), viewName, words.untitled));
 	}
@@ -1542,7 +1555,7 @@
 		if (view.kind === 'timeline') return timelineView?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
-			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
+			const card = leaves.find((g) => g.rows.length > 0)?.rows[0];
 			return card !== undefined && focusCard(card.id);
 		}
 		return focusRow(first.id);
@@ -1569,16 +1582,18 @@
 		if (view.kind === 'chart') return chartWalk?.view === view.id ? chartWalk.rows : list.map((row) => row.id);
 		if (nest !== null) {
 			const drawn: string[] = [];
+			const byKey = new Map(leaves.map((g) => [g.key, g]));
 			for (const [key, lines] of nest) {
-				if (key !== null && folded.has(key)) continue;
+				const group = key === null ? undefined : byKey.get(key);
+				if (group !== undefined && shut(group)) continue;
 				for (const one of lines) if (one.kind === 'row' && !one.dimmed) drawn.push(one.row.id);
 			}
 			return [...new Set(drawn)];
 		}
 		if (!grouped) return list.map((row) => row.id);
 		const ids = new Set<string>();
-		for (const group of groups) {
-			if (view.kind !== 'board' && folded.has(group.key)) continue;
+		for (const group of leaves) {
+			if (shut(group)) continue;
 			for (const row of group.rows) ids.add(row.id);
 		}
 		return [...ids];
@@ -1845,6 +1860,8 @@
 			{database}
 			{view}
 			{groups}
+			{folded}
+			onfold={fold}
 			total={all.length}
 			{words}
 			{edit}
@@ -2096,6 +2113,7 @@
 		{ownViews}
 		onlayout={() => (layoutOpen = true)}
 		groups={groupsAll}
+		subgroups={subgroupsAll}
 	/>
 {/if}
 

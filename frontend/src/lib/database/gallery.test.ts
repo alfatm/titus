@@ -50,9 +50,9 @@ describe('galleryLines', () => {
 	// Mutation: a group's cards run on in the line of the group before, a folded group's cards drawn, the cache not kept.
 	it('starts each group on a line of its own and keeps a line while its cards are the same', () => {
 		const groups: Group[] = [
-			{ key: 'x', of: { kind: 'none' }, label: '', rows: rows.slice(0, 3) },
-			{ key: 'y', of: { kind: 'none' }, label: '', rows: rows.slice(3) },
-			{ key: 'z', of: { kind: 'none' }, label: '', rows: [] }
+			{ key: 'x', of: { kind: 'none' }, label: '', path: ['x'], rows: rows.slice(0, 3) },
+			{ key: 'y', of: { kind: 'none' }, label: '', path: ['y'], rows: rows.slice(3) },
+			{ key: 'z', of: { kind: 'none' }, label: '', path: ['z'], rows: [] }
 		];
 		const cache = new Map();
 		const flat = viewLines(rows, groups, new Set(['z']), { add: true, groupFoot: false, foot: false }, new Map());
@@ -66,8 +66,8 @@ describe('galleryLines', () => {
 describe('walk', () => {
 	const rows: Row[] = ['a', 'b', 'c', 'd', 'e'].map((id) => row(id));
 	const groups: Group[] = [
-		{ key: 'x', of: { kind: 'none' }, label: '', rows: rows.slice(0, 3) },
-		{ key: 'y', of: { kind: 'none' }, label: '', rows: rows.slice(3) }
+		{ key: 'x', of: { kind: 'none' }, label: '', path: ['x'], rows: rows.slice(0, 3) },
+		{ key: 'y', of: { kind: 'none' }, label: '', path: ['y'], rows: rows.slice(3) }
 	];
 	const lines = galleryLines(viewLines(rows, groups, new Set(), { add: false, groupFoot: false, foot: false }, new Map()), 2, new Map());
 	const go = (from: string, key: Parameters<typeof walk>[2], page?: number): string | undefined => {

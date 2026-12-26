@@ -203,3 +203,27 @@ export function presetValues(filter: Filter | null, groups: ReadonlyArray<{ leve
 	}
 	return out;
 }
+
+/** A value a row moved between groups takes. */
+export interface GroupCell {
+	field: Field;
+	value: Value | null;
+}
+
+/**
+ * What moving `row` from the group at `from` to the group at `to` (their keys at each of `levels`, `Group.path`)
+ * writes: at each level whose key changes, `movedValue` there, as one move. The first level that cannot say its value
+ * refuses the move whole and is returned in place of the cells.
+ */
+export function movedCells(levels: readonly Level[], row: Row, from: readonly string[], to: readonly string[]): GroupCell[] | Level {
+	const out: GroupCell[] = [];
+	for (const [i, level] of levels.entries()) {
+		const a = from[i] ?? '';
+		const b = to[i] ?? '';
+		if (a === b) continue;
+		const value = movedValue(level, row, a, b);
+		if (value === undefined) return level;
+		out.push({ field: level.field, value });
+	}
+	return out;
+}

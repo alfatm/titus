@@ -286,6 +286,11 @@ export interface View {
 	group?: string;
 	/** How the groups are made (D-072), each setting kept under a key of its own beside `group`; absent: the defaults. */
 	grouping?: GroupSettings;
+	/** The property grouped by within each group (D-072): live, of a type grouped by, not `group`'s; read only beside a
+	 * `group`. Kept on every kind, drawn by a table, a list, a gallery and a board. */
+	subgroup?: string;
+	/** How the groups within groups are made, under keys of their own as `grouping`. */
+	subgrouping?: GroupSettings;
 	hideEmpty: boolean;
 	filter: Filter | null;
 	sorts: Sort[];

@@ -114,6 +114,32 @@ export interface Group {
 	of: GroupOf;
 	label: string;
 	rows: Row[];
+	/** Its key at each level: its own alone, or, within a group of the first level, that group's then its own. */
+	path: readonly string[];
+	/** Grouped in two levels: the groups of its rows by the second (D-072), each keyed by `subKey`. */
+	subgroups?: Group[];
+	/** A group of the second level: the group of the first it stands within. */
+	within?: Group;
+}
+
+/** The key of the group `sub` of the second level within group `top` of the first: one key a pair, for folding, the
+ * lines and the drops. */
+export function subKey(top: string, sub: string): string {
+	return `${top}${SUB_MARK}${sub}`;
+}
+
+/** What parts a key of the second level (`subKey`): no key of a group holds it. */
+export const SUB_MARK = '\u001f';
+
+/** The key a board's lane of group `sub` of the second level is folded by: apart from any group's key. */
+export function laneKey(sub: string): string {
+	return `${SUB_MARK}${SUB_MARK}${sub}`;
+}
+
+/** The groups that hold rows themselves, in order: each group's own groups when grouped in two levels, else the
+ * groups. */
+export function leavesOf(groups: readonly Group[]): Group[] {
+	return groups.flatMap((g) => g.subgroups ?? [g]);
 }
 
 /** The words of a status's groups, and offidia's colours of them. */
@@ -242,6 +268,20 @@ export function levelOf(view: View, database: Database, words: Pick<Words, 'now'
 	return levelFor(field, view.grouping, words);
 }
 
+/** The kinds that group in two levels (D-072): a table, a list and a gallery a head under a head, a board lanes across
+ * its columns. Any other keeps what is stored and groups once. */
+export const TWO_LEVELS: ReadonlySet<View['kind']> = new Set(['table', 'list', 'gallery', 'board']);
+
+/** The levels `view` groups by, in order: none, its first, or its first and second when its kind groups in two and the
+ * second stands, may be grouped by and is not the first's property. */
+export function levelsOf(view: View, database: Database, words: Pick<Words, 'now' | 'locale'>): Level[] {
+	const first = levelOf(view, database, words);
+	if (first === undefined) return [];
+	const field = view.subgroup === undefined || !TWO_LEVELS.has(view.kind) ? undefined : fieldOf(database, view.subgroup);
+	if (field === undefined || !groupable(field) || field.id === first.field.id) return [first];
+	return [first, levelFor(field, view.subgrouping, words)];
+}
+
 /** The date unit of a level: its own, month by default; null for *Relative*. */
 function unitOf(level: Level): DateUnit | null {
 	const by = level.by;
@@ -361,7 +401,7 @@ export function allGroups(rows: readonly Row[], level: Level, words: Words, none
 	const add = (key: string): Built => {
 		let g = groups.get(key);
 		if (g === undefined) {
-			g = { key, ...groupOf(level, key, words), rows: [] };
+			g = { key, ...groupOf(level, key, words), rows: [], path: [key] };
 			groups.set(key, g);
 		}
 		return g;
@@ -372,7 +412,7 @@ export function allGroups(rows: readonly Row[], level: Level, words: Words, none
 		add('1');
 		add('0');
 	}
-	const empty: Group = { key: '', of: { kind: 'none' }, label: '', rows: [] };
+	const empty: Group = { key: '', of: { kind: 'none' }, label: '', rows: [], path: [''] };
 	for (const row of rows) {
 		const keys = levelKeys(level, row, words);
 		if (keys.length === 0) empty.rows.push(row);
@@ -404,18 +444,31 @@ export function shownGroups(groups: readonly Group[], level: Level, hideEmpty: b
  * a board, hidden groups and with `hideEmpty` empty ones left out. Empty when the view groups by nothing.
  */
 export function groupRows(rows: readonly Row[], view: View, database: Database, words: Words): Group[] {
-	const level = levelOf(view, database, words);
+	const [level, second] = levelsOf(view, database, words);
 	if (level === undefined) return [];
-	return shownGroups(allGroups(rows, level, words, view.kind === 'board'), level, view.hideEmpty);
+	const board = view.kind === 'board';
+	const tops = shownGroups(allGroups(rows, level, words, board), level, view.hideEmpty);
+	if (second === undefined) return tops;
+	// every group of the first level holds the second's groups in one order, so a board's lanes cross its columns
+	const subs = shownGroups(allGroups(rows, second, words), second, board && view.hideEmpty);
+	return tops.map((was) => {
+		const top: Group = { ...was };
+		const own = new Set(top.rows.map((r) => r.id));
+		top.subgroups = subs
+			.map((sub) => ({ ...sub, key: subKey(top.key, sub.key), path: [top.key, sub.key], rows: sub.rows.filter((r) => own.has(r.id)), within: top }))
+			.filter((sub) => board || !view.hideEmpty || sub.rows.length > 0);
+		return top;
+	});
 }
 
-/** Where the related database a level groups by stands while it is not read, or cannot be: the view says so in
+/** Where a related database the levels group by stands while it is not read, or cannot be: the view says so in
  * place of its groups, as a chart waits (D-066). Undefined: nothing to wait for. */
-export function groupWait(level: Level | undefined, database: Database, words: Words): Exclude<RelatedShow, 'ready' | 'unlinked'> | undefined {
-	const field = level?.field;
-	if (field === undefined || words.related === undefined) return undefined;
-	const relation = field.type === 'relation' ? field : database.properties.find((p) => p.id === field.relation && p.type === 'relation');
-	if (relation === undefined) return undefined;
-	const state = words.related(relation);
-	return state === 'ready' || state === 'unlinked' ? undefined : state;
+export function groupWait(levels: readonly Level[], database: Database, words: Words): Exclude<RelatedShow, 'ready' | 'unlinked'> | undefined {
+	for (const { field } of levels) {
+		if (words.related === undefined) return undefined;
+		const relation = field.type === 'relation' ? field : database.properties.find((p) => p.id === field.relation && p.type === 'relation');
+		const state = relation === undefined ? 'ready' : words.related(relation);
+		if (state !== 'ready' && state !== 'unlinked') return state;
+	}
+	return undefined;
 }

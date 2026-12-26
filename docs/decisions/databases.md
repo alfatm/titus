@@ -921,7 +921,7 @@ arranging at once cannot lose each other's: a property's place on the property i
 - A layout kept as one value, as offidia keeps it: two members arranging at once would lose one's.
 - A layout a row: each row arranged apart is what a page's own blocks are for, and a database's rows are read alike.
 
-## D-072. A view groups by any plain value, each setting its own, groups hidden one by one (2026-12-27)
+## D-072. A view groups by any plain value, each setting its own, groups hidden one by one, in two levels (2026-12-27)
 
 **Problem:** the first wave grouped by options, a checkbox, people and a date by month alone, so a team could not see
 its tasks by week, its deals by size or its contacts by first letter, nor leave a group out of a board. offidia offers
@@ -944,6 +944,18 @@ all of it and keeps the settings in one value of its one document.
 | *+ New* in a group | starts with the group's value: a range's start, nothing for a first letter |
 | Where | a board, a table, a list, a gallery, a timeline, a feed; a chart keeps its own settings |
 
+**Groups within groups:** a view's groups may be grouped again by a second property, with the same settings.
+
+| What | The contract |
+|---|---|
+| Stored | the second property and its settings under keys of their own beside the first's; the first's property is refused for it; the first level taken away, or changed to the second's property, takes the second with it in the same step |
+| Where | a table, a list, a gallery: a second head under the first, folded on its own, with its own count, *+ New* starting with both values. A board: lanes across the columns, the columns' heads once at the top and kept in sight as the board scrolls, a lane's head folding it. A timeline, a feed, a chart, a calendar, a form: not offered; what is stored stays |
+| The groups | every group holds the same groups of the second level in one order; with *Hide empty* a table, a list and a gallery leave out a group's empty ones, a board only the lanes no card holds |
+| A row dragged or moved by the keys | takes the value of each level whose group changes, as one step of undo; a move either level refuses is refused whole and says why, as for one level. Dropped on a first-level head, it keeps its second-level group |
+| Sub-items | nested within a group within as within a group |
+| Large | windowed as one level: ten thousand rows in two levels draw only the lines near the window |
+| CSV export | the rows in the order they show, each once |
+
 **Why:**
 - A setting a key: two members changing the unit and the order at once keep both; a group hidden is a key, so two
   members hiding two groups keep both, and a hidden group never stands in a list another member rewrites.
@@ -952,6 +964,10 @@ all of it and keeps the settings in one value of its one document.
 - A move never guesses: a range or a first letter names many values, and refusing in words loses nothing.
 - The cost: a view carries a key a hidden group, which a change of what the groups are by deletes in its step; a
   relation's groups wait for its database to be read; a text grouped by value makes a group of every distinct text.
+- The same groups within every group keep a board's lanes straight across its columns; the cost is an empty group
+  within where a table does not hide empty ones.
+- A board in lanes scrolls inside itself both ways, so its columns' heads stay in sight; the cost is a board no taller
+  than the screen.
 
 **Rejected:**
 - The settings as one value, as offidia keeps them: two members' changes would take each other's away.

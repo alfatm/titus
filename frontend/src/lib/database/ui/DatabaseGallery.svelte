@@ -7,7 +7,8 @@
 	of cards near the window are drawn (`LinesWindow`), and only their rows' previews are wanted (`onwant`).
 
 	A press on a card opens its row; a drag moves it (`dragItem`), as a list's row: behind the card it lands after where
-	no sort stands, into another group by `movedValue`, onto a folded heading into that group alone; a group that takes no
+	no sort stands, into another group by `movedCells` (in two levels each level whose group changes, as one step), onto
+	a folded heading into that group alone; a group that takes no
 	row says why in its heading's title. The keyboard: one Tab stop, the arrows walking the cards as they are laid out
 	(`walk`), Home End PageUp PageDown; Enter opens a row, folds a heading, makes a row on *+ New*; the menu key or
 	Shift+F10 opens the row's menu; Alt+arrows move the row a place, said in a live region. Where rows are ticked, a
@@ -21,21 +22,20 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { cardColumns, cardMetrics, cardPreview, galleryLines, keyAt, placeOf, readsPages, rowsOf, walk } from '../gallery';
 	import type { Card, GalleryLine, PagePreview, WalkKey } from '../gallery';
-	import { levelOf } from '../group';
-	import { movedValue } from '../group-move';
+	import { SUB_MARK, leavesOf, levelsOf } from '../group';
 	import type { Group } from '../group';
 	import { TITLE, fieldOf } from '../types';
 	import type { Database, Field, ReadWords, Row, Value, View } from '../types';
 	import { dragItem, onDragEnd } from './drag-items';
 	import GalleryCard from './gallery/GalleryCard.svelte';
 	import { locateCard } from './gallery/drop';
-	import { groupLabel } from './group-label';
+	import { leafLabel } from './group-label';
 	import GroupHead from './GroupHead.svelte';
 	import { kindLabel } from './labels';
 	import { LINE_HEIGHT, viewLines } from './lines';
 	import type { LineCache } from './lines';
 	import { LinesWindow } from './lines-window.svelte';
-	import { faultsOf, refusal, rowFields, rowMove, rowStep } from './view-rows';
+	import { faultsOf, refusalOf, rowFields, rowMove, rowStep } from './view-rows';
 	import type { MoveScope } from './view-rows';
 
 	interface Props {
@@ -118,8 +118,20 @@
 
 	const fields = $derived(rowFields(database, view, view.cover));
 	const titleField = $derived(fieldOf(database, TITLE) as Field);
-	const groupLevel = $derived(levelOf(view, database, words));
-	const groupField = $derived(groupLevel?.field);
+	const groupLevels = $derived(levelsOf(view, database, words));
+	/** The properties grouped by at each level. */
+	const groupFields = $derived(groupLevels.map((level) => level.field));
+	/** The groups that hold rows, in order: each group's own in two levels (D-072). */
+	const leaves = $derived(leavesOf(groups));
+
+	/** Where a row of group `group` (null: none) is focused while it is folded away: on its group's heading, or on the
+	 * heading of the group of the first level it stands within (D-072); undefined while it is drawn. */
+	function headOf(group: string | null): ReturnType<typeof placeOf> {
+		if (group === null) return undefined;
+		if (folded.has(group)) return placeOf(lines, `h:${group}`);
+		const top = group.split(SUB_MARK)[0];
+		return top !== undefined && top !== group && folded.has(top) ? placeOf(lines, `h:${top}`) : undefined;
+	}
 	const metrics = $derived(cardMetrics(view.card));
 	const columns = $derived(cardColumns(width, view.card));
 	const cache: LineCache = new Map();
@@ -236,7 +248,7 @@
 			}
 		} else {
 			const key = p.group === null ? `r:${p.row}` : `g:${p.group}:r:${p.row}`;
-			found = placeOf(lines, key) ?? (p.group !== null && folded.has(p.group) ? placeOf(lines, `h:${p.group}`) : undefined);
+			found = placeOf(lines, key) ?? headOf(p.group);
 		}
 		if (found === undefined) return;
 		const place = found;
@@ -258,7 +270,7 @@
 		void tick().then(() => (said = text));
 	}
 
-	const moveScope = $derived<MoveScope>({ rows, groups, level: groupLevel, sorted });
+	const moveScope = $derived<MoveScope>({ rows, groups: leaves, levels: groupLevels, sorted });
 	/** Cards are dragged: not in the trash, nor where a sort stands and nothing is grouped. */
 	const movable = $derived(!readonly && (groups.length > 0 || !sorted));
 	/** The row being dragged and its group, once the drag has begun. */
@@ -269,14 +281,14 @@
 
 	/** Whether `row` of group `from` may land in group `to`. */
 	function takes(row: Row, from: string | null, to: string): boolean {
-		return groupLevel !== undefined && (to === from || movedValue(groupLevel, row, from ?? '', to) !== undefined);
+		return groupLevels.length > 0 && refusalOf(moveScope, row, from, to, 'row') === undefined;
 	}
 
 	/** Hand the owner what moving `row` from `from` to `to` at `index` writes; answers what came of it. */
 	function moveRow(row: Row, from: string | null, to: string | null, index: number | null): 'moved' | 'refused' | null {
 		const move = rowMove(moveScope, row, from, to, index);
 		if (move === null || move === 'refused') return move;
-		if (move.value !== undefined && groupField !== undefined) onset([{ row: row.id, field: groupField, value: move.value }]);
+		if (move.cells !== undefined && move.cells.length > 0) onset(move.cells.map((cell) => ({ row: row.id, ...cell })));
 		if (move.after !== undefined) onplace(row.id, move.after);
 		return 'moved';
 	}
@@ -294,7 +306,7 @@
 			scroller: win.scroller,
 			locate: (x, y) => {
 				if (dragging === null) dragging = { row, from };
-				return locateCard({ body: b, lines, rows, groups, sorted, takes: (to) => takes(row, from, to) }, row, x, y);
+				return locateCard({ body: b, lines, rows, groups: leaves, sorted, takes: (to) => takes(row, from, to) }, row, x, y);
 			},
 			drop: (target) => {
 				if (target !== null) moveRow(row, from, target.group, target.index);
@@ -323,13 +335,13 @@
 		const step = rowStep(moveScope, card.row, card.group, dir);
 		if (step === null) return;
 		const done = moveRow(card.row, card.group, step.to, step.index);
-		if (done === 'refused' && groupLevel !== undefined) say(refusal(groupLevel, 'row'));
+		if (done === 'refused') say(refusalOf(moveScope, card.row, card.group, step.to ?? '', 'row') ?? m.db_row_drop_none());
 		if (done !== 'moved') return;
 		pending = { row: card.row.id, group: step.to };
-		const group = step.to === null ? undefined : groups.find((g) => g.key === step.to);
+		const group = step.to === null ? undefined : leaves.find((g) => g.key === step.to);
 		if (group === undefined) say(m.db_row_moved_place({ n: (step.index ?? 0) + 1, count: rows.length }));
-		else if (step.to !== card.group) say(m.db_board_moved({ group: groupLabel(group, groupField) }));
-		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField) }));
+		else if (step.to !== card.group) say(m.db_board_moved({ group: leafLabel(group, groupFields) }));
+		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: leafLabel(group, groupFields) }));
 	}
 
 	function openRowMenu(row: string, anchor: HTMLElement | { x: number; y: number }): void {
@@ -432,7 +444,7 @@
 				<div class="gap" style:height={`${item.height}px`} aria-hidden="true"></div>
 			{:else}
 				{@const line = item.line}
-				{@const refuses = dragging !== null && line.kind === 'head' && groupField !== undefined && !takes(dragging.row, dragging.from, line.group.key)}
+				{@const refuses = dragging !== null && line.kind === 'head' && groupLevels.length > 0 && !takes(dragging.row, dragging.from, line.group.key)}
 				<div
 					class="ln"
 					class:cards={line.kind === 'cards'}
@@ -440,7 +452,7 @@
 					data-chunk={item.chunk}
 					data-key={item.key}
 					data-refuses={refuses ? '' : undefined}
-					title={refuses && groupLevel !== undefined ? refusal(groupLevel, 'row') : undefined}
+					title={refuses && dragging !== null ? refusalOf(moveScope, dragging.row, dragging.from, line.group.key, 'row') : undefined}
 				>
 					{#if line.kind === 'cards'}
 						<div role="row" class="grid" aria-rowindex={item.index + 1} style:grid-template-columns={`repeat(${columns}, minmax(0, 1fr))`} style:gap={`${metrics.gap}px`}>
@@ -473,7 +485,7 @@
 										<button
 											type="button"
 											tabindex="-1"
-											aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField) })}
+											aria-label={group === null ? m.db_new() : m.db_new_in({ name: leafLabel(group, groupFields) })}
 											onclick={() => add(group)}>+ {m.db_new()}</button
 										>
 									</div>
@@ -481,7 +493,7 @@
 							{/each}
 						</div>
 					{:else if line.kind === 'head'}
-						<GroupHead {line} field={groupField} {words} index={item.index + 1} span={columns} active={line.key === activeKey} {onfold} gutter={false} />
+						<GroupHead {line} field={groupFields[line.depth ?? 0]} {words} index={item.index + 1} span={columns} active={line.key === activeKey} {onfold} gutter={false} />
 					{:else}
 						<div role="row" class="tr" aria-rowindex={item.index + 1}>
 							<div role="gridcell" class="empty" aria-colspan={columns}>{total > 0 ? m.db_rows_no_match() : m.db_rows_none()}</div>
