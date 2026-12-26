@@ -12,7 +12,13 @@ vi.mock('$app/state', () => ({ page: route }));
 
 import { clampPanelWidth, closePanel, openInPanel, PANEL_DEFAULT, panelRow, readPanelWidth, storePanelWidth } from './row-panel.svelte';
 
-const at = (path: string): URL => new URL(path, 'https://test.example');
+const at = (path: string): URL => new URL(path, location.origin);
+
+/** The browser stands at `path`; the router heard of `routed`, the same unless the address was written past it. */
+function standAt(path: string, routed = path): void {
+	history.replaceState(null, '', path);
+	route.url = at(routed);
+}
 
 /** The window `width` px wide, for the rest of the test. */
 function windowWide(width: number): void {
@@ -46,10 +52,10 @@ describe('opening and closing', () => {
 	it('opened from a closed panel is a new step; from one row to another it replaces the step', async () => {
 		// Mutation caught: every opening a new step (Back walks the rows instead of closing the panel), or the first one
 		// replacing the database's step (Back leaves the database); the page behind scrolled or its focus reset.
-		route.url = at('/p/db-1?v=v1');
+		standAt('/p/db-1?v=v1');
 		await openInPanel('db-1', 'r-1');
 		expect(gotoStub).toHaveBeenLastCalledWith(at('/p/db-1?v=v1&row=r-1'), { replace: false, reset: false });
-		route.url = at('/p/db-1?v=v1&row=r-1');
+		standAt('/p/db-1?v=v1&row=r-1');
 		await openInPanel('db-1', 'r-2');
 		expect(gotoStub).toHaveBeenLastCalledWith(at('/p/db-1?v=v1&row=r-2'), { replace: true, reset: false });
 	});
@@ -57,15 +63,26 @@ describe('opening and closing', () => {
 	it("a row of a database shown in the panel opens beside that database, the page's view left behind", async () => {
 		// Mutation caught: the step replaced though the page behind changes, or the old database's view (`?v=`) carried
 		// onto another database.
-		route.url = at('/p/db-1?v=v1&row=sub-db');
+		standAt('/p/db-1?v=v1&row=sub-db');
 		await openInPanel('sub-db', 'r-9');
 		expect(gotoStub).toHaveBeenLastCalledWith(at('/p/sub-db?row=r-9'), { replace: false, reset: false });
+	});
+
+	it('keeps the view a tab wrote into the address without a navigation', async () => {
+		// Mutation caught: the address taken from the router, which never hears of a tab chosen: opening or closing the
+		// panel would bring the earlier view back into it.
+		standAt('/p/db-1?v=v2', '/p/db-1?v=v1');
+		await openInPanel('db-1', 'r-1');
+		expect(gotoStub).toHaveBeenLastCalledWith(at('/p/db-1?v=v2&row=r-1'), { replace: false, reset: false });
+		standAt('/p/db-1?v=v2&row=r-1', '/p/db-1?v=v1&row=r-1');
+		await closePanel();
+		expect(gotoStub).toHaveBeenLastCalledWith(at('/p/db-1?v=v2'), { replace: true, reset: false });
 	});
 
 	it('with no room for the panel the row opens as its page', async () => {
 		// Mutation caught: the panel opened in a window too narrow for it, or the width read the wrong way round.
 		windowWide(759);
-		route.url = at('/p/db-1');
+		standAt('/p/db-1');
 		await openInPanel('db-1', 'r-1');
 		expect(gotoStub).toHaveBeenLastCalledWith('/p/r-1');
 	});
@@ -73,7 +90,7 @@ describe('opening and closing', () => {
 	it('closed, the address loses its row in place of the step that opened it', async () => {
 		// Mutation caught: the row left in the address, the view chosen lost with it, or closing pushing a step (Back
 		// would open the panel again).
-		route.url = at('/p/db-1?v=v1&row=r-1');
+		standAt('/p/db-1?v=v1&row=r-1');
 		await closePanel();
 		expect(gotoStub).toHaveBeenLastCalledWith(at('/p/db-1?v=v1'), { replace: true, reset: false });
 	});

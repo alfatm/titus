@@ -2677,6 +2677,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/row-panel.browser.test.ts › Escape in an open value editor closes the editor, not the panel; on the panel's box it closes the panel: close on any Escape, ignoring a taken one.
 - frontend/src/lib/shell/row-panel.browser.test.ts › a card just made on a board opens in the panel with its title focused: open the new card without its title, or as a page.
 - frontend/src/lib/shell/row-panel.browser.test.ts › in a window with no room for it, a row opens as its page: drop the width check in openInPanel.
+- frontend/src/lib/shell/row-panel.svelte.test.ts › keeps the view a tab wrote into the address without a navigation: read the address from `page.url`.
+- frontend/src/lib/shell/Shell.svelte.test.ts › a window made narrow keeps the panel it shows: take the panel down on a resize.
+- frontend/src/lib/shell/row-panel.browser.test.ts › Open as page with both views holding something asks one question, and a later navigation its own: ask again in the page behind, or leave the grant standing.
+- frontend/src/lib/shell/row-panel.browser.test.ts › the panel still knows where its row stands: let the replaced view drop the rows after the new one kept them.
 - frontend/src/lib/collab/title-select.test.ts › the side panel's request lands where the address names the row beside its database: compare only the path, ignoring `row`.
 - frontend/src/lib/shell/Shell.svelte.test.ts › an address naming a row shows the panel beside the page, and closes it when the row leaves the address: panelShown not kept, or the panel drawn without a row.
 - frontend/src/lib/shell/Shell.svelte.test.ts › an address naming a row met in a window with no room for the panel goes to the row's page, in its place: go as a new step, or keep the panel.

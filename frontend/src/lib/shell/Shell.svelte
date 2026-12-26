@@ -87,12 +87,11 @@
 		if (el !== null) el.scrollTop = 0;
 	});
 
-	/** Whether the window has room for the side panel beside a database. */
-	let roomy = $state(panelRoom());
 	/** The row the address opens beside the page. */
 	const askedRow = $derived(openId === null ? null : panelRow(page.url));
-	/** The row the side panel shows: the one asked, while there is room for it. */
-	const shownRow = $derived(roomy ? askedRow : null);
+	/** The row the side panel shows: the one asked, when there is room for it as the address comes. A window made narrow
+	 * later keeps its panel: taken down with no navigation, it would take what is typed in it and not stored along. */
+	const shownRow = $derived(askedRow !== null && panelRoom() ? askedRow : null);
 	$effect.pre(() => {
 		panelShown.database = shownRow === null ? null : openId;
 		panelShown.row = shownRow;
@@ -100,7 +99,7 @@
 	// An address with a row met where the panel has no room goes to the row's page, in its place.
 	$effect(() => {
 		const row = askedRow;
-		if (row !== null && !roomy) void goto(`/p/${encodeURIComponent(row)}`, { replace: true });
+		if (row !== null && shownRow === null) void goto(`/p/${encodeURIComponent(row)}`, { replace: true });
 	});
 
 	/** The topbar button's look, the ⋯ and the star's alike; `ml-auto` rides the lock badge while it stands, else the
@@ -159,7 +158,6 @@
 	function onResize(): void {
 		cancelPeekIn();
 		cancelPeekOut();
-		roomy = panelRoom();
 	}
 
 	function peekLater(): void {
@@ -479,8 +477,6 @@
 		padding-left: 46px;
 	}
 
-	/* The scroll box is a stacking context of its own. offidia's note: without it, a block-level composited video or
-	   iframe can paint over the sidebar and its peeking cover in some browsers. */
 	/* The page and the side panel beside it share the rest of the main area's height. */
 	.split {
 		flex: 1;
@@ -489,6 +485,8 @@
 		position: relative;
 	}
 
+	/* The scroll box is a stacking context of its own. offidia's note: without it, a block-level composited video or
+	   iframe can paint over the sidebar and its peeking cover in some browsers. */
 	.scroller {
 		flex: 1;
 		min-width: 0;
@@ -511,6 +509,10 @@
 	@media print {
 		.topbar {
 			display: none;
+		}
+
+		.split {
+			display: block;
 		}
 
 		.scroller {

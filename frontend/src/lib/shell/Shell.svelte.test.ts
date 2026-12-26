@@ -667,6 +667,19 @@ describe('Shell side panel', () => {
 		expect({ ...panelShown }).toEqual({ database: null, row: null });
 	});
 
+	it('a window made narrow keeps the panel it shows', async () => {
+		// Mutation caught: the panel taken down by a resize: no guard is asked, so what is typed and not stored goes.
+		const state = await appPage();
+		state.params = { id: 'db', row: 'r1' };
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		Object.defineProperty(window, 'innerWidth', { value: 700, configurable: true });
+		window.dispatchEvent(new Event('resize'));
+		await tick();
+		expect(container.querySelector('[data-row-panel]')).not.toBeNull();
+		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
 	it('an address naming a row met in a window with no room for the panel goes to the row\'s page, in its place', async () => {
 		// Mutation caught: the panel squeezed into a narrow window, or the row's page pushed as a new step (Back would
 		// bounce to the address that sent it there).

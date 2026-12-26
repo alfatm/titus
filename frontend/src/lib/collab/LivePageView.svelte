@@ -57,6 +57,16 @@
 	/** The answer each navigation got: the page and the panel beside it both weigh it, and only the first one asks. */
 	const answers = new WeakMap<object, boolean>();
 
+	/** The member said to leave as the panel asked, before the navigation that follows: it asks no second time. */
+	let granted = false;
+
+	/** A leave already granted is this navigation's answer, whichever view weighs it first. */
+	function takeGrant(navigation: object): void {
+		if (!granted) return;
+		granted = false;
+		answers.set(navigation, true);
+	}
+
 	/** Whether the member leaves with what is not stored, asked once a navigation. */
 	function askOnce(navigation: object): boolean {
 		const was = answers.get(navigation);
@@ -1034,21 +1044,36 @@
 		return live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true;
 	}
 
-	/** The member already answered `leave` for the navigation that comes next: it asks no second time. */
-	let released = false;
 	/** How long `leave` waits for the edits to be stored before it asks. */
 	const LEAVE_WAIT_MS = 2000;
+	/** How often `leave` looks whether the rows of a database shown here are stored. */
+	const LEAVE_LOOK_MS = 50;
 
-	/** Whether the panel may show another row or close: what is open is settled, the edits are given a moment to be
-	 * stored, and only what is still not stored asks the leave question. */
-	export async function leave(): Promise<boolean> {
-		released = false;
-		if (!holding()) return true;
-		await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS)]);
-		if (destroyed || !holding()) return true;
-		const go = confirm(m.page_leave_confirm());
-		released = go;
-		return go;
+	/** The rows on their way to the server stored, or `ms` gone by. */
+	async function rowsSaved(ms: number): Promise<void> {
+		for (let left = ms; left > 0 && rowsSaving; left -= LEAVE_LOOK_MS) {
+			await new Promise((resolve) => setTimeout(resolve, LEAVE_LOOK_MS));
+		}
+	}
+
+	/** The panel leaves this page by the navigation `go`: what is open is settled, the edits are given a moment to be
+	 * stored, and only what is still not stored asks the leave question. Declined, nothing goes. */
+	export async function leave(go: () => Promise<void>): Promise<void> {
+		if (holding()) {
+			await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS), rowsSaved(LEAVE_WAIT_MS)]);
+			// gone meanwhile by another navigation, which weighed what it held
+			if (destroyed) return;
+			if (holding()) {
+				const free = confirm(m.page_leave_confirm());
+				if (!free) return;
+				granted = true;
+			}
+		}
+		try {
+			await go();
+		} finally {
+			granted = false;
+		}
 	}
 
 	beforeNavigate((navigation) => {
@@ -1057,9 +1082,8 @@
 		const to = navigation.willUnload ? null : navigation.to;
 		const stays = to !== null && (panel ? panelRow(to.url) === id : to.url.pathname === navigation.from?.url.pathname);
 		const unsaved = holding();
-		const answered = released;
-		released = false;
-		const blocked = !answered && leaveBlocked(unsaved, navigation.type, stays, () => askOnce(navigation));
+		takeGrant(navigation);
+		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => askOnce(navigation));
 		if (blocked) navigation.cancel();
 		gotoHash = !blocked && navigation.type === 'goto' ? blockIdOf(navigation.to?.url.hash ?? '') : null;
 	});

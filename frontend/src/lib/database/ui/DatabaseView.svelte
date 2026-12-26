@@ -228,9 +228,10 @@
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
-	/** The view asked for: the address's, else the one last opened here; one that no longer stands gives way to the first. */
+	/** The view asked for: the address's, else the one last opened here; one that no longer stands gives way to the first.
+	 * The address names the view of the page's database, never of one shown in the panel. */
 	// svelte-ignore state_referenced_locally
-	let chosen = $state<string | null>(new URL(location.href).searchParams.get('v') ?? seenView(memberId, id));
+	let chosen = $state<string | null>((panel ? null : new URL(location.href).searchParams.get('v')) ?? seenView(memberId, id));
 	const view = $derived(database.views.find((one) => one.id === chosen) ?? database.views[0]);
 	const shown = $derived(own.effective(view, database));
 
@@ -242,6 +243,7 @@
 		opening = null;
 		chosen = viewId;
 		keepSeenView(memberId, id, viewId);
+		if (panel) return;
 		const url = new URL(location.href);
 		url.searchParams.set('v', viewId);
 		try {

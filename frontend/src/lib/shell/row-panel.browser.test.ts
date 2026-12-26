@@ -18,6 +18,7 @@ import { page as browserPage, userEvent } from 'vitest/browser';
 import { goto } from '$app/navigation';
 
 import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import { api } from '#lib/api';
 import type { DatabaseRow, Page, PagePlace } from '#lib/api/generated';
 import LivePageView from '#lib/collab/LivePageView.svelte';
@@ -334,6 +335,23 @@ describe('opening a row beside its database', () => {
 	});
 });
 
+describe('the database locked meanwhile', () => {
+	it('the panel still knows where its row stands', async () => {
+		// Mutation caught: the view made afresh by the lock losing its rows to the one it replaces: previous and next dead.
+		const { room: db } = databaseRoom();
+		const h = await mountAt(`/p/${DB}?row=r1`, [wireRow('r1', 'One'), wireRow('r2', 'Two')]);
+		await joinPage(h, db, ['r1', 'r2']);
+		await joinPanel('r1', rowRoom('One'), db);
+		expect(text(inPanel('[data-panel-position]'))).toBe('1 / 2');
+		const lock = (pageMenu.entries?.() ?? []).find((one) => entryText(one) === m.page_lock());
+		if (lock === undefined || !('action' in lock)) throw new Error('no lock row');
+		lock.action?.();
+		await expect.poll(() => inPage(h, '[data-database] [data-row="r1"]')).not.toBeNull();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(text(inPanel('[data-panel-position]'))).toBe('1 / 2');
+	});
+});
+
 describe('what stays the page\'s', () => {
 	it("the window's title, the ⋯ and the search's document stay the database's while a row stands beside it", async () => {
 		// Mutation caught: the panel's view claiming what is one a window — the tab's title, the topbar's ⋯ (its rows
@@ -463,6 +481,27 @@ describe('nothing typed is lost', () => {
 		await expect.poll(() => lastGoto(), { timeout: 4000 }).toBe(`/p/${DB}?row=r2`);
 		expect(ask).toHaveBeenCalledTimes(1);
 		expect(vi.mocked(goto).mock.calls.length).toBe(calls + 1);
+	});
+
+	it('Open as page with both views holding something asks one question, and a later navigation its own', async () => {
+		// Mutation caught: the page behind asking again after the panel's question was answered, or that answer standing
+		// on for a navigation it was not given to.
+		const { room: db } = databaseRoom();
+		const h = await mountAt(`/p/${DB}?row=r1`, [wireRow('r1', 'One')]);
+		await joinPage(h, db, ['r1']);
+		await joinPanel('r1', rowRoom('One'), db);
+		for (const socket of [...socketsOf('r1'), ...socketsOf(DB)]) socket.serverClose(1006);
+		await userEvent.click(inPage(h, '[data-edit="title"]') as HTMLElement);
+		await userEvent.keyboard('{End}!');
+		await userEvent.click(inPanel('[data-edit="title"]') as HTMLElement);
+		await userEvent.keyboard('{End}!');
+		const ask = vi.spyOn(window, 'confirm').mockImplementation(() => true);
+		await userEvent.click(inPanel('[data-panel-page]') as HTMLElement);
+		await expect.poll(() => lastGoto(), { timeout: 4000 }).toBe('/p/r1');
+		expect(ask).toHaveBeenCalledTimes(1);
+		const later = { type: 'goto', willUnload: false, from: { url: route.url }, to: { url: new URL('/p/elsewhere', ORIGIN) }, cancel: () => {} };
+		for (const guard of [...guards]) guard(later);
+		expect(ask).toHaveBeenCalledTimes(2);
 	});
 
 	it('Back with both views holding something asks one question', async () => {

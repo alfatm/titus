@@ -91,8 +91,7 @@
 		if (busy) return;
 		busy = true;
 		try {
-			const free = view === undefined ? true : await view.leave();
-			if (free) await go();
+			await (view === undefined ? go() : view.leave(go));
 		} finally {
 			busy = false;
 		}

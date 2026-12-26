@@ -31,9 +31,11 @@ export function panelRoom(): boolean {
 	return window.innerWidth >= PANEL_ROOM;
 }
 
-/** The address of `database` with `row` in its panel; a view chosen there (`?v=`) stays while the database does. */
+/** The address of `database` with `row` in its panel; a view chosen there (`?v=`) stays while the database does. Read from
+ * the browser, not the router: a tab chosen is written into the address without a navigation, which `page.url` never
+ * hears of. */
 function panelHref(database: string, row: string): URL {
-	const url = new URL(page.url.href);
+	const url = new URL(location.href);
 	const path = `/p/${encodeURIComponent(database)}`;
 	if (url.pathname !== path) url.search = '';
 	url.pathname = path;
@@ -63,7 +65,7 @@ export async function openInPanel(database: string, row: string, options: { titl
 
 /** Close the panel: the address without its row, in place of the step that opened it. */
 export async function closePanel(): Promise<void> {
-	const url = new URL(page.url.href);
+	const url = new URL(location.href);
 	url.searchParams.delete('row');
 	await goto(url, { replace: true, reset: false });
 }
