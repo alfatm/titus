@@ -237,7 +237,7 @@
 	import { DatabaseWork } from '../worked';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepOpen, keepSeenView, openRows, seenView } from '../views-seen';
-	import { NO_TREE, parentProperty, pickRule, subLines, treeOf } from '../sub-items';
+	import { NO_TREE, doneField, doneOf, parentProperty, pickRule, subLines, treeOf } from '../sub-items';
 	import type { SubLine } from '../sub-items';
 	import type { SubView } from './sub-rows';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
@@ -570,6 +570,18 @@
 	}
 
 	const rowsById = $derived(new Map(all.map((row) => [row.id, row])));
+	/** Each parent's sub-items and how many are done, for the cards of a board and a gallery: worked out once a change. */
+	const badges = $derived.by(() => {
+		const out = new Map<string, { done: number | null; total: number }>();
+		if (parentField === undefined || (view.kind !== 'board' && view.kind !== 'gallery')) return out;
+		const field = doneField(database);
+		for (const [parent, ids] of tree.children) {
+			const children = ids.map((child) => rowsById.get(child)).filter((row): row is Row => row !== undefined);
+			out.set(parent, doneOf(children, field));
+		}
+		return out;
+	});
+	const badgeOf = (row: string): { done: number | null; total: number } | null => badges.get(row) ?? null;
 	/** The nested lines, by group (null: not grouped): a grouped view brings in no parent from elsewhere; everything is
 	 * open while the search box holds words. */
 	const nest = $derived.by((): ReadonlyMap<string | null, readonly SubLine[]> | null => {
@@ -1453,6 +1465,7 @@
 			onretry={retryCell}
 			ongiveup={giveUpCell}
 			ongroup={openSettings}
+			subOf={badgeOf}
 		/>
 	{:else if view.kind === 'calendar'}
 		<DatabaseCalendar
@@ -1502,6 +1515,7 @@
 			onwant={(wanted) => previews.want(wanted)}
 			{ticked}
 			ontick={tickRow}
+			subOf={badgeOf}
 		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList

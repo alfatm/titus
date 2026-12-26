@@ -16,7 +16,8 @@ import { userEvent } from 'vitest/browser';
 
 import '../../app.css';
 import { api } from '#lib/api';
-import type { Page, PagePlace } from '#lib/api/generated';
+import type { DatabaseRow, Page, PagePlace } from '#lib/api/generated';
+import { goto } from '$app/navigation';
 import { DatabaseEdit } from '#lib/database/edit';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
@@ -39,7 +40,8 @@ const toastStub = vi.hoisted(() => vi.fn());
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
 
 const MEMBER = 'u-1';
-const DB = 'db-1';
+// a page id as the server draws it: a relation of the database to itself names it (D-064)
+const DB = '0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6';
 /** Each test opens a row of its own: `places` keeps its answers for the whole tab. */
 let rowCount = 0;
 
@@ -97,7 +99,8 @@ const open: View[] = [];
  * page (no row); or `template`: the page is a row template of the database (D-060), with nothing above it. */
 function mountRow(parent: 'database' | 'page' | 'template' = 'database'): View {
 	rowCount += 1;
-	const id = `row-${rowCount}`;
+	// a page id as the server draws it: a relation's value names nothing else
+	const id = `00000000-0000-4000-8000-${String(rowCount).padStart(12, '0')}`;
 	const client = testQueryClient();
 	const dbPage = pageOf(DB, 'Tasks', true, null);
 	const above = parent === 'database' ? dbPage : pageOf('plain-1', 'Plain', false, null);
@@ -412,5 +415,52 @@ describe("the database's room beside the row's", () => {
 		await unmount(v.app);
 		v.container.remove();
 		expect(dbSocket.closeCode).not.toBeNull();
+	});
+});
+
+describe("a row's page with sub-items", () => {
+	/** A row as the server answers it, naming `parent` by `prop` and ticked `done` when asked. */
+	function wireRow(id: string, title: string, values: DatabaseRow['values'] = []): DatabaseRow {
+		return { id, title, position: `a-${id}`, number: 1, created_by: MEMBER, created_at: '2026-12-18T00:00:00.000Z', edited_by: MEMBER, edited_at: '2026-12-18T00:00:00.000Z', values };
+	}
+
+	const [ROOT, MIDDLE, FIRST, SECOND, ELSEWHERE] = ['a0', 'a1', 'c1', 'c2', 'c3'].map((one) => `${one}000000-0000-4000-8000-000000000000`);
+
+	it('shows its parents as a path, its sub-items with how many are done, and makes one with + Add sub-item', async () => {
+		// Mutation caught: the path drawn leaf first or missing a level, done counted from the wrong rows, a sub-item that is
+		// not this row's listed, the new row not naming this row as its parent, or its page not opened once stored.
+		const { room: db, edit } = databaseRoom();
+		const done = edit.addProperty({ type: 'checkbox', name: 'Done' }) as string;
+		const parent = edit.turnOnSubItems(DB, { parent: 'Parent item', children: 'Sub-items' }) as string;
+		const row = rowRoom({ [parent]: { rows: [MIDDLE] } });
+		const v = mountRow();
+		const under = (id: string, check = false): DatabaseRow['values'] => [{ property_id: parent, rows: [id] }, ...(check ? [{ property_id: done, checked: true }] : [])];
+		vi.spyOn(api.databasesservice.rows, 'call').mockImplementation(async () => [
+			wireRow(ROOT, 'Root'),
+			wireRow(MIDDLE, 'Middle', under(ROOT)),
+			wireRow(v.id, 'Row', under(MIDDLE)),
+			wireRow(FIRST, 'First', under(v.id, true)),
+			wireRow(SECOND, 'Second', under(v.id)),
+			wireRow(ELSEWHERE, 'Elsewhere', under(ROOT))
+		]);
+		const create = vi.spyOn(api.databasesservice.createRows, 'call').mockImplementation(async ({ rows }) =>
+			rows.map((one) => wireRow(one.id, one.title ?? '', (one.values ?? []).map((value) => ({ property_id: value.property_id, rows: value.rows }))))
+		);
+		await joinBoth(v, row, db);
+		await expect.poll(() => v.container.querySelector('[data-row-subs]')).not.toBeNull();
+		const path = v.container.querySelector('[data-sub-path]');
+		expect([...(path?.querySelectorAll('[data-sub-link]') ?? [])].map(text)).toEqual(['Root', 'Middle']);
+		expect(text(v.container.querySelector('[data-sub-done]'))).toBe('1/2 done (50%)');
+		const kids = [...v.container.querySelectorAll<HTMLElement>('[data-sub-child]')];
+		expect(kids.map((one) => one.dataset.subChild)).toEqual([FIRST, SECOND]);
+		expect(kids.map((one) => one.hasAttribute('data-done'))).toEqual([true, false]);
+		expect(kids[0].querySelector('a')?.getAttribute('href')).toBe(`/p/${FIRST}`);
+
+		(v.container.querySelector('[data-sub-add-page]') as HTMLElement).click();
+		await expect.poll(() => create.mock.calls.length).toBe(1);
+		const sent = create.mock.calls[0][0];
+		expect(sent.after_id).toBe(SECOND);
+		expect(sent.rows[0].values).toEqual([{ property_id: parent, rows: [v.id] }]);
+		await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe(`/p/${sent.rows[0].id}`);
 	});
 });

@@ -65,6 +65,7 @@
 
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
+	import { goto } from '$app/navigation';
 	import { onDestroy } from 'svelte';
 	import type * as Y from 'yjs';
 
@@ -86,6 +87,8 @@
 	import { withFaults } from '#lib/database/ui/formula-words';
 	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
+	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
+	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
 	import { LOCAL } from '#lib/editor/model/page';
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
@@ -248,7 +251,11 @@
 	const targets = $derived(treeQuery.data === undefined ? undefined : relatedTargets(treeQuery.data, rowDb.id, words.untitled));
 	/** What a relation's picker and its making are given: the related rows, what this row keeps unseen as its document
 	 * holds it, and the databases. */
-	const relations = relationsOf(related, (_row, prop) => values.get(prop), () => targets);
+	const relations = {
+		...relationsOf(related, (_row, prop) => values.get(prop), () => targets),
+		// a row is never offered as its own parent, nor what stands under it (D-064)
+		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows)
+	};
 
 	/** The other sides among the properties: a change of one is written into the rows that hold the relation, and what
 	 * of it is not stored there is said at its value, as a view's cell says it. */
@@ -264,6 +271,40 @@
 	function retryMirror(prop: string): void {
 		if (retryMirrors(related, mirrors, live.id, prop)) askAgain();
 	}
+
+	/** Sub-items (D-064): the row's parents and sub-items, from the database's rows joined for its relation to itself, so
+	 * nothing is read twice; this row as its own document holds it. Not on a template, which stands in no tree. */
+	const parentField = $derived(template ? undefined : parentProperty(rowDb.database, rowDb.id));
+	const ownRows = $derived(parentField === undefined ? undefined : related.source(rowDb.id)?.rows);
+	const treeRows = $derived.by(() => {
+		if (ownRows === undefined) return undefined;
+		const standing = ownRows.some((one) => one.id === live.id);
+		return standing ? ownRows.map((one) => (one.id === live.id ? held : one)) : [...ownRows, held];
+	});
+	const tree = $derived(parentField === undefined || treeRows === undefined ? NO_TREE : treeOf(treeRows, parentField.id));
+	const treeById = $derived(new Map((treeRows ?? []).map((one) => [one.id, one])));
+	/** A sub-item made here, opened once the server holds it. */
+	let opening = $state<string | null>(null);
+
+	/** *+ Add sub-item*: a row last among this row's sub-items, naming it as its parent. */
+	function addSub(): void {
+		const store = related.store(rowDb.id);
+		if (parentField === undefined || store === null || !store.loaded) return;
+		const after = tree.children.get(live.id)?.at(-1) ?? live.id;
+		const made = store.create(after, [{ title: '', icon: null, values: new Map([[parentField.id, { rows: [live.id] }]]) }])[0];
+		if (made !== undefined) opening = made;
+	}
+
+	$effect(() => {
+		const made = opening;
+		if (made === null) return;
+		// the rows change as the server answers the creation: `made` is asked again then
+		const shows = ownRows?.some((one) => one.id === made) === true;
+		const stored = shows && related.store(rowDb.id)?.made(made) === true;
+		if (!stored) return;
+		opening = null;
+		void goto(`/p/${encodeURIComponent(made)}`);
+	});
 
 	/** The wait for the database's document came round. */
 	let late = $state(false);
@@ -308,6 +349,16 @@
 		onretry={retryMirror}
 		ongiveup={(prop) => giveUpMirrors(related, mirrors, live.id, prop)}
 	/>
+	{#if parentField !== undefined && treeRows !== undefined}
+		<RowSubItems
+			row={live.id}
+			{tree}
+			rows={treeById}
+			done={doneField(rowDb.database)}
+			untitled={words.untitled}
+			onadd={readonly || locked ? null : addSub}
+		/>
+	{/if}
 {:else if !readonly && failed}
 	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>
 {:else if !readonly && late}

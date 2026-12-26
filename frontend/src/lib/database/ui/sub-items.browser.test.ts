@@ -12,8 +12,10 @@ import * as Y from 'yjs';
 import '../../../app.css';
 import { DatabaseEdit } from '../edit';
 import { observeDatabase, readDatabase } from '../read';
-import { parentProperty, subLines, treeOf } from '../sub-items';
+import { doneField, doneOf, parentProperty, subLines, treeOf } from '../sub-items';
+import { groupRows } from '../group';
 import type { Database, Field, Row, Value } from '../types';
+import DatabaseBoard from './DatabaseBoard.svelte';
 import DatabaseTable from './DatabaseTable.svelte';
 import type { SubView } from './sub-rows';
 import { MEMBERS, dragTo, frames, makeRow, placed, words } from './table/table-harness';
@@ -285,5 +287,66 @@ describe("the view's settings", () => {
 		await expect.poll(() => document.querySelector('[data-sub-pair]')?.textContent).toContain('Parent item (parent)');
 		expect(document.querySelector('[data-sub-mode]')).not.toBeNull();
 		expect(document.querySelector('[data-sub-progress]')).not.toBeNull();
+	});
+});
+
+describe("a board's cards", () => {
+	it('show how many sub-items are done, with a bar, and the count alone where nothing says done', async () => {
+		// Mutation caught: the badge on a card without sub-items, done counted from another property, or the bar drawn
+		// where nothing says done.
+		const base = makeDatabase();
+		const db = readDatabase(base.doc);
+		const field = parentProperty(db, SELF) as Field;
+		const done = db.properties.find((p) => p.name === 'Done') as Field;
+		const under = (id: string, check = false): Record<string, Value> => ({ [field.id]: { rows: [id] }, ...(check ? { [done.id]: { check: true } } : {}) });
+		const rows = [makeRow('a', 'Alpha'), makeRow('a1', 'One', under('a', true)), makeRow('a2', 'Two', under('a')), makeRow('b', 'Beta')];
+		const tree = treeOf(rows, field.id);
+		const byId = new Map(rows.map((r) => [r.id, r]));
+		const badge = (by: Field | undefined) => (row: string) => {
+			const ids = tree.children.get(row);
+			return ids === undefined ? null : doneOf(ids.map((id) => byId.get(id) as Row), by);
+		};
+		const view = { ...db.views[0], kind: 'board' as const, group: done.id };
+		const draw = (by: Field | undefined) => {
+			const target = document.createElement('div');
+			document.body.append(target);
+			const app = mount(DatabaseBoard, {
+				target,
+				props: {
+					database: db,
+					view,
+					groups: groupRows(rows, view, db, words),
+					total: rows.length,
+					words,
+					edit: null,
+					sorted: false,
+					onset: () => {},
+					onplace: () => {},
+					onadd: () => {},
+					onopen: () => {},
+					rowEntries: () => [],
+					onretry: () => {},
+					ongiveup: () => {},
+					ongroup: () => {},
+					subOf: badge(by)
+				}
+			});
+			cleanups.push(() => {
+				void unmount(app);
+				target.remove();
+			});
+			return target;
+		};
+		const box = draw(doneField(db));
+		await tick();
+		const card = (id: string) => box.querySelector(`[data-board-card][data-row="${id}"]`) as HTMLElement;
+		expect(card('a').querySelector('[data-sub-badge]')?.textContent).toContain('↳ 1/2');
+		expect(card('a').querySelector('[data-sub-badge] .bar')).not.toBeNull();
+		expect(card('b').querySelector('[data-sub-badge]')).toBeNull();
+		const bare = draw(undefined);
+		await tick();
+		const plain = bare.querySelector('[data-board-card][data-row="a"] [data-sub-badge]') as HTMLElement;
+		expect(plain.textContent).toContain('↳ 2');
+		expect(plain.querySelector('.bar')).toBeNull();
 	});
 });

@@ -78,6 +78,8 @@
 		ticked?: ReadonlySet<string>;
 		/** A card's tick pressed or Shift+Space; `run`: with Shift, the rows between. */
 		ontick?(row: string, run: boolean): void;
+		/** A row's sub-items and how many are done (D-064); null: it has none, or sub-items are off. */
+		subOf?(row: string): { done: number | null; total: number } | null;
 	}
 
 	let {
@@ -103,7 +105,8 @@
 		preview,
 		onwant,
 		ticked = new Set<string>(),
-		ontick
+		ontick,
+		subOf = () => null
 	}: Props = $props();
 
 	let root = $state<HTMLElement | undefined>(undefined);
@@ -460,6 +463,7 @@
 										ongiveup={(prop) => ongiveup(card.row.id, prop)}
 										ticked={ontick === undefined ? null : ticked.has(card.row.id)}
 										ontick={(run) => ontick?.(card.row.id, run)}
+										sub={subOf(card.row.id)}
 									/>
 								{:else}
 									{@const group = card.group}

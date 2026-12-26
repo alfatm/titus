@@ -1447,6 +1447,8 @@
 	"db_sub_path": "Parent items",
 	"db_sub_done_line": "{done}/{total} done ({pct}%)",
 	"db_sub_add": "Add sub-item",
+	"db_sub_done_mark": "Done",
+	"db_sub_open_mark": "Not done",
 	"db_paste_why_loop": "{name}: a row under itself or its own sub-item",
 	"shortcuts_sub_open": "Open / fold a row's sub-items in a database",
 	"shortcuts_sub_move": "Move a database's row under the row above / out to its parent's level",
