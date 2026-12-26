@@ -24,10 +24,10 @@
 //! icons and blocks offidia shows, in the words offidia's own dictionary translates them into. offidia has no
 //! Russian dictionary, so nothing here is.
 //!
-//! What Titus has no place for yet is left out and counted, not approximated: pages that are databases and
-//! the rows in them wait for the databases wave, and so does every block of a type Titus's editor has none
-//! for — offidia's columns and the cells in them, buttons, synced blocks, and the blocks that are a database view.
-//! A file offidia keeps itself is no upload of Titus's, so a video's, an audio's or a PDF's file, a bookmark's
+//! What Titus has no place for yet is left out and counted, not approximated: every block of a type its editor has
+//! none for (buttons, synced blocks), and of offidia's databases the button property, the timeline, chart, form and
+//! feed views, automations, sub-items and dependencies. The files of a database's rows are uploaded to the
+//! development object store, as a member's are; the file of a video's, an audio's or a PDF's block, a bookmark's
 //! picture and a cover that is a picture are left out of the blocks and pages that stand; so is a page's lock.
 #![expect(
     clippy::disallowed_macros,
@@ -35,6 +35,9 @@
 )]
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+mod database;
+#[cfg(test)]
+mod database_tests;
 mod dataset;
 #[cfg(test)]
 mod dataset_tests;
@@ -46,11 +49,20 @@ mod seed;
 mod seed_db_tests;
 
 use erris::prelude::*;
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 /// The name of the one command that closes a pending schema — the same one the server's own refusal names.
 const MIGRATE_UP: &str = "titus-server migrate up";
+
+/// What was left out, each with its count, as the report writes it.
+fn counted(left: &BTreeMap<String, usize>) -> String {
+    if left.is_empty() {
+        return "nothing".to_string();
+    }
+    left.iter().map(|(what, held)| format!("{what}×{held}")).collect::<Vec<_>>().join(", ")
+}
 
 /// Read the environment, refuse what must not be filled, and write offidia's demo — reporting the outcome to
 /// the terminal as it goes.
@@ -67,11 +79,10 @@ async fn run() -> erris::Result<()> {
         ));
     }
     let (demo, english) = dataset::demo()?;
-    // Appending touches only PostgreSQL; the store rides along the way the server builds its journal and
-    // answers nothing this run does.
+    // Appending touches only PostgreSQL; the store takes the files the demo's rows hold.
     let store = Arc::new(s3store::S3Store::new(&config.s3)?);
-    let journal = journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default());
-    let outcome = seed::run(&pool, &journal, &config.oidc.issuer, &demo, &english).await?;
+    let journal = journal::PgJournal::new(pool.clone(), Arc::clone(&store), journal::SealLimits::default());
+    let outcome = seed::run(&pool, &journal, &*store, &config.oidc.issuer, &demo, &english).await?;
 
     let keys: Vec<&str> = outcome.members.iter().map(|(key, _id)| key.as_str()).collect();
     println!("members: {} ({})", outcome.members.len(), keys.join(", "));
@@ -81,20 +92,25 @@ async fn run() -> erris::Result<()> {
         }
         None => {
             println!(
-                "pages: {} created ({} in the trash), {} left for the databases wave, {} marks left out for \
-                 being an `asset:` picture",
-                outcome.created, outcome.trashed, outcome.databases, outcome.icons
+                "pages: {} created ({} in the trash), {} marks left out for being an `asset:` picture",
+                outcome.created, outcome.trashed, outcome.icons
             );
-            let kinds =
-                outcome.blocks.iter().map(|(kind, held)| format!("{kind}×{held}")).collect::<Vec<_>>().join(" ");
+            println!(
+                "databases: {} among them, with {} rows, {} row templates and {} files; left out: {}",
+                outcome.databases,
+                outcome.rows,
+                outcome.row_templates,
+                outcome.files,
+                counted(&outcome.left)
+            );
             let skipped = outcome.blocks.values().sum::<usize>();
             if outcome.blocks.is_empty() && outcome.subpages == 0 {
                 println!("blocks: every block of the demo is one Titus shows");
             } else {
                 println!(
-                    "blocks: {} skipped ({kinds}), {} sub-page blocks pointing at a page that waits with the \
-                     databases",
+                    "blocks: {} skipped ({}), {} sub-page blocks pointing at a page the document does not carry",
                     skipped.saturating_add(outcome.subpages),
+                    counted(&outcome.blocks),
                     outcome.subpages
                 );
             }

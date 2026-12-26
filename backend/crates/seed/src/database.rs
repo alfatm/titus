@@ -1,0 +1,454 @@
+//! offidia's databases as Titus keeps them (D-052): a database's properties and views, written into its page's
+//! document as the web client reads them, and a row's values, written into the row's.
+//!
+//! offidia keeps both sides of a paired relation and the values of both; Titus keeps the first of a pair and reads the
+//! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
+//! database block goes to the database's document under that block's id as its place (D-056). What Titus has none
+//! for — a button property, a timeline, a chart, a form, a feed, an automation, sub-items, dependencies — is left out
+//! and counted by [`left_out`].
+
+use crate::dataset::{ASSET, DatabaseIn, Demo, OffidiaPage, PropertyIn, ViewIn, translate};
+use crate::doc::Reading;
+use erris::prelude::*;
+use model::values::FileRef;
+use serde_json::{Value as Json, json};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
+
+/// The id of the title's column, offidia's and Titus's alike.
+const TITLE: &str = model::values::TITLE_ID;
+
+/// The kinds of view Titus draws, offidia's names and its own alike.
+const VIEW_KINDS: [&str; 5] = ["table", "board", "list", "calendar", "gallery"];
+
+/// One entry of a document's map of maps: the key it stands under, its plain fields, and the maps of maps inside it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: String,
+    pub fields: Vec<(&'static str, Any)>,
+    pub under: Vec<(&'static str, Vec<Entry>)>,
+}
+
+/// A database's document beside its title and icon: the entries of its roots `props` and `views`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DatabaseOut {
+    pub props: Vec<Entry>,
+    pub views: Vec<Entry>,
+}
+
+/// What stands across the databases of one document, read once.
+#[derive(Debug, Default)]
+pub struct Book<'a> {
+    /// Each database by its page's id.
+    databases: HashMap<&'a str, &'a DatabaseIn>,
+    /// The other side of a pair to the side that holds the values: the one met first.
+    mirrors: HashMap<&'a str, &'a str>,
+    /// The views other pages' blocks keep of a database, each with its block's id, by the database's page.
+    placed: HashMap<&'a str, Vec<(&'a str, Vec<ViewIn>)>>,
+}
+
+impl<'a> Book<'a> {
+    /// The databases of `demo`, its trash's among them.
+    pub fn read(demo: &'a Demo) -> erris::Result<Self> {
+        let mut book = Self::default();
+        for page in every_page(demo) {
+            if let Some(database) = &page.db {
+                book.databases.insert(page.id.as_str(), database);
+                for property in database.props.iter().filter(|property| property.kind == "relation") {
+                    let pair = property.pair.as_deref();
+                    // A pair met before from its other side makes this one the side read backwards.
+                    let own = pair.filter(|pair| !book.mirrors.contains_key(pair));
+                    let met = own.filter(|own| book.databases.values().any(|held| holds(held, own, &property.id)));
+                    if let Some(own) = met {
+                        book.mirrors.insert(property.id.as_str(), own);
+                    }
+                }
+            }
+            for block in &page.blocks {
+                let field = |key: &str| block.get(key).and_then(Json::as_str);
+                let (Some("database"), Some(id), Some(database)) = (field("type"), field("id"), field("db")) else {
+                    continue;
+                };
+                let Some(views) = block.get("views") else {
+                    continue;
+                };
+                let views: Vec<ViewIn> = serde_json::from_value(views.clone())
+                    .wrap_report(format_args!("reading the views of the database block `{id}`"))?;
+                book.placed.entry(database).or_default().push((id, views));
+            }
+        }
+        Ok(book)
+    }
+
+    /// The database `page` is a row of: its parent, when that is one.
+    pub fn over(&self, page: &OffidiaPage) -> Option<&'a DatabaseIn> {
+        page.parent.as_deref().and_then(|parent| self.databases.get(parent).copied())
+    }
+}
+
+/// Whether `database` holds the relation `own`, met before `other`: a relation paired with another of its own
+/// database meets both sides in one database, the first of them being the one that stands earlier.
+fn holds(database: &DatabaseIn, own: &str, other: &str) -> bool {
+    let at = |id: &str| database.props.iter().position(|property| property.id == id);
+    match (at(own), at(other)) {
+        (Some(own), Some(other)) => own < other,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+/// Every page of the document, the trash's after the standing ones.
+fn every_page(demo: &Demo) -> impl Iterator<Item = &OffidiaPage> {
+    demo.pages.iter().chain(demo.trash.iter().flat_map(|entry| &entry.pages))
+}
+
+/// The assets the document's rows name as their files, by id: what the run uploads before it writes a row.
+pub fn row_files(demo: &Demo) -> BTreeSet<&str> {
+    let values = every_page(demo).filter_map(|page| page.props.as_ref()).flat_map(|props| props.values());
+    let files = values.filter_map(Json::as_array).flatten();
+    files.filter_map(|file| file.get("src").and_then(Json::as_str)).filter_map(|src| src.strip_prefix(ASSET)).collect()
+}
+
+/// The type Titus calls offidia's `kind` by; `None` for one it has none for.
+fn property_type(kind: &str) -> Option<&str> {
+    match kind {
+        "text" | "number" | "checkbox" | "select" | "multi_select" | "status" | "date" | "url" | "email" | "phone"
+        | "files" | "relation" | "formula" | "rollup" => Some(kind),
+        "unique_id" => Some("row_number"),
+        "created_time" => Some("created_at"),
+        "last_edited_time" => Some("edited_at"),
+        _other => None,
+    }
+}
+
+/// What of the database `page` Titus has none for, each by its name and how many: the property types and view kinds
+/// it does not draw, the views placed in other pages among them, automations, sub-items and dependencies.
+pub fn left_out(page: &OffidiaPage, book: &Book<'_>) -> BTreeMap<String, usize> {
+    let mut left: BTreeMap<String, usize> = BTreeMap::new();
+    let Some(database) = &page.db else {
+        return left;
+    };
+    let mut count = |what: String, many: usize| {
+        if many > 0 {
+            let held = left.entry(what).or_insert(0);
+            *held = held.saturating_add(many);
+        }
+    };
+    for property in &database.props {
+        let known = property.kind == TITLE || property_type(&property.kind).is_some();
+        count(format!("{} property", property.kind), usize::from(!known));
+    }
+    let placed = book.placed.get(page.id.as_str()).into_iter().flatten().flat_map(|(_block, views)| views);
+    for view in database.views.iter().chain(placed) {
+        let known = VIEW_KINDS.contains(&view.kind.as_str());
+        count(format!("{} view", view.kind), usize::from(!known));
+    }
+    count("automation".to_string(), database.automations.len());
+    count("sub-items".to_string(), usize::from(database.subitems.is_some()));
+    count("dependencies".to_string(), usize::from(database.deps.is_some()));
+    left
+}
+
+/// The database `page` holds as its document stores it, its names translated; `None` for a page that is none.
+pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -> erris::Result<Option<DatabaseOut>> {
+    let Some(database) = &page.db else {
+        return Ok(None);
+    };
+    let mut props: Vec<Entry> = Vec::with_capacity(database.props.len());
+    let mut keys = Keys::default();
+    for property in &database.props {
+        let name = translate(reading.english, &property.id, &property.name);
+        if property.kind == TITLE {
+            // The entry under the title's id renames its column and is nothing else.
+            props.push(Entry { id: TITLE.to_string(), fields: vec![("name", Any::from(name))], under: Vec::new() });
+            continue;
+        }
+        let Some(kind) = property_type(&property.kind) else {
+            continue;
+        };
+        let mut fields = vec![("name", Any::from(name)), ("type", Any::from(kind)), ("pos", Any::from(keys.next()?))];
+        fields.extend(settings_of(property, database, book, reading)?);
+        let mut options: Vec<Entry> = Vec::with_capacity(property.options.len());
+        let mut keys = Keys::default();
+        for option in &property.options {
+            let name = translate(reading.english, &option.id, &option.name);
+            let mut fields = vec![("name", Any::from(name)), ("pos", Any::from(keys.next()?))];
+            // `default` is offidia's word for no colour.
+            let color = option.color.as_deref().filter(|color| *color != "default");
+            fields.extend(color.map(|color| ("color", Any::from(color))));
+            fields.extend(option.group.as_deref().map(|group| ("group", Any::from(group))));
+            options.push(Entry { id: option.id.clone(), fields, under: Vec::new() });
+        }
+        let under = if options.is_empty() { Vec::new() } else { vec![("options", options)] };
+        props.push(Entry { id: property.id.clone(), fields, under });
+    }
+    let mut views: Vec<Entry> = Vec::new();
+    let mut keys = Keys::default();
+    let own = database.views.iter().map(|view| (None, view));
+    let placed = book.placed.get(page.id.as_str()).into_iter().flatten();
+    let placed = placed.flat_map(|(block, views)| views.iter().map(move |view| (Some(*block), view)));
+    for (set, view) in own.chain(placed) {
+        if VIEW_KINDS.contains(&view.kind.as_str()) {
+            views.push(view_of(view, set, keys.next()?, database, reading));
+        }
+    }
+    Ok(Some(DatabaseOut { props, views }))
+}
+
+/// What a property carries beside its name, type and options, under Titus's names.
+fn settings_of(
+    property: &PropertyIn,
+    database: &DatabaseIn,
+    book: &Book<'_>,
+    reading: &Reading<'_>,
+) -> erris::Result<Vec<(&'static str, Any)>> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    // Titus has no currencies: a sum of money keeps its grouping and loses its sign.
+    let format = match property.format.as_deref() {
+        Some("percent") => Some("percent"),
+        Some("comma" | "won" | "dollar") => Some("comma"),
+        _other => None,
+    };
+    fields.extend(format.map(|format| ("format", Any::from(format))));
+    match property.kind.as_str() {
+        "relation" => {
+            let database = property.db.as_deref().and_then(|database| reading.pages.get(database));
+            let database =
+                database.ok_or_report(format_args!("the relation `{}` names no database the run made", property.id))?;
+            fields.push(("target", Any::from(database.to_string())));
+            let mirror = book.mirrors.get(property.id.as_str());
+            fields.extend(mirror.map(|own| ("mirror", Any::from(*own))));
+        }
+        "formula" => {
+            let expr = property.expr.as_deref().unwrap_or_default();
+            fields.push(("expr", Any::from(expr_of(property, expr, database, reading))));
+        }
+        "rollup" => {
+            fields.extend(property.rel.as_deref().map(|relation| ("relation", Any::from(relation))));
+            fields.extend(property.target.as_deref().map(|of| ("of", Any::from(of))));
+            // offidia's `count` is the related rows counted: Titus's calculation of that name counts them.
+            let calc = property.calc.as_deref().map(|calc| if calc == "count" { "count_all" } else { calc });
+            fields.extend(calc.map(|calc| ("calc", Any::from(calc))));
+        }
+        "unique_id" => fields.extend(property.prefix.as_deref().map(|prefix| ("prefix", Any::from(prefix)))),
+        _other => {}
+    }
+    Ok(fields)
+}
+
+/// A formula as Titus stores it (D-057): offidia's text in English, each `prop("Name")` naming its property by id.
+fn expr_of(property: &PropertyIn, expr: &str, database: &DatabaseIn, reading: &Reading<'_>) -> String {
+    let mut text = translate(reading.english, &property.id, expr);
+    for named in &database.props {
+        let name = translate(reading.english, &named.id, &named.name);
+        text = text.replace(&format!("prop(\"{name}\")"), &format!("prop(\"#{}\")", named.id));
+    }
+    text
+}
+
+/// One view as the database's document stores it, at `pos`, belonging to the place `set` (none: the database's own).
+fn view_of(view: &ViewIn, set: Option<&str>, pos: String, database: &DatabaseIn, reading: &Reading<'_>) -> Entry {
+    let name = translate(reading.english, &view.id, &view.name);
+    let mut fields = vec![("name", Any::from(name)), ("kind", Any::from(view.kind.as_str())), ("pos", Any::from(pos))];
+    fields.extend(set.map(|set| ("set", Any::from(set))));
+    let named =
+        [("group", &view.group), ("date", &view.date), ("cover", &view.cover), ("card", &view.card)].into_iter();
+    fields.extend(named.filter_map(|(key, value)| value.as_deref().map(|value| (key, Any::from(value)))));
+    let hide_empty = view.group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
+    fields.extend(hide_empty.then(|| ("hideEmpty", Any::from(true))));
+    if !view.filters.is_empty() {
+        let items: Vec<Json> = view.filters.iter().map(filter_of).collect();
+        fields.push(("filter", any_of(&json!({ "op": "and", "items": items }))));
+    }
+    if !view.sorts.is_empty() {
+        let sorts: Vec<Json> = view
+            .sorts
+            .iter()
+            .map(
+                |sort| {
+                    if sort.desc { json!({ "prop": sort.prop, "desc": true }) } else { json!({ "prop": sort.prop }) }
+                },
+            )
+            .collect();
+        fields.push(("sorts", any_of(&Json::Array(sorts))));
+    }
+    let mut cols: Vec<Entry> = Vec::new();
+    for property in &database.props {
+        let known = property.kind == TITLE || property_type(&property.kind).is_some();
+        let mut fields: Vec<(&'static str, Any)> = Vec::new();
+        fields.extend(view.hidden.contains(&property.id).then(|| ("hidden", Any::from(true))));
+        fields.extend(view.widths.get(&property.id).map(|width| ("width", any_of(width))));
+        fields.extend(view.calc.get(&property.id).map(|calc| ("calc", Any::from(calc.as_str()))));
+        if known && !fields.is_empty() {
+            cols.push(Entry { id: property.id.clone(), fields, under: Vec::new() });
+        }
+    }
+    let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
+    Entry { id: view.id.clone(), fields, under }
+}
+
+/// One condition of offidia's, or a group of them, as Titus writes it (D-054): the operator under `is`, a group's
+/// word under `op`. The operators bear the same names in both.
+fn filter_of(node: &Json) -> Json {
+    if let Some(items) = node.get("items").and_then(Json::as_array) {
+        let op = if node.get("group").and_then(Json::as_str) == Some("or") { "or" } else { "and" };
+        let items: Vec<Json> = items.iter().map(filter_of).collect();
+        return json!({ "op": op, "items": items });
+    }
+    let mut condition = serde_json::Map::new();
+    for (theirs, ours) in [("prop", "prop"), ("op", "is"), ("value", "value")] {
+        if let Some(value) = node.get(theirs) {
+            condition.insert(ours.to_string(), value.clone());
+        }
+    }
+    Json::Object(condition)
+}
+
+/// The values of the row `page` of `database`, by property id, each its kind's object (`model::values`): the options
+/// chosen, a date with its end, the related rows as the pages the run made, a file as the upload `files` holds for its
+/// asset. A property that keeps no value of its own — worked out, the other side of a relation, one Titus has none
+/// for — writes none, nor does an empty one; a value the shape does not admit is refused, never left out unsaid.
+pub fn values_of(
+    page: &OffidiaPage,
+    database: &DatabaseIn,
+    book: &Book<'_>,
+    reading: &Reading<'_>,
+    files: &HashMap<String, pages::assets::AssetRow>,
+) -> erris::Result<Vec<(String, Json)>> {
+    let mut values: Vec<(String, Json)> = Vec::new();
+    let Some(held) = &page.props else {
+        return Ok(values);
+    };
+    for property in &database.props {
+        let raw = held.get(&property.id).filter(|raw| !is_empty(raw));
+        let kept = !book.mirrors.contains_key(property.id.as_str());
+        let (Some(raw), true) = (raw, kept) else {
+            continue;
+        };
+        let value = match property.kind.as_str() {
+            "text" | "url" | "email" | "phone" => json!({ "text": raw }),
+            "number" => json!({ "number": raw }),
+            "checkbox" => json!({ "check": true }),
+            "select" | "status" => json!({ "options": [raw] }),
+            "multi_select" => json!({ "options": raw }),
+            "date" => {
+                match raw.as_str().and_then(|range| range.split_once('/')) {
+                    Some((date, end)) => json!({ "date": date, "end": end }),
+                    None => json!({ "date": raw }),
+                }
+            }
+            "relation" => {
+                let rows = raw.as_array().map(Vec::as_slice).unwrap_or_default();
+                let rows: Option<Vec<String>> = rows
+                    .iter()
+                    .map(|row| row.as_str().and_then(|row| reading.pages.get(row)).map(ToString::to_string))
+                    .collect();
+                let rows = rows.ok_or_report(format_args!(
+                    "the row `{}` relates by `{}` to a page the run did not make",
+                    page.id, property.id
+                ))?;
+                json!({ "rows": rows })
+            }
+            "files" => {
+                let list = raw.as_array().map(Vec::as_slice).unwrap_or_default();
+                let list: Option<Vec<Json>> = list.iter().map(|file| file_of(file, page, reading, files)).collect();
+                let list = list.ok_or_report(format_args!(
+                    "the row `{}` names under `{}` a file the run did not upload",
+                    page.id, property.id
+                ))?;
+                json!({ "files": list })
+            }
+            _none_kept => continue,
+        };
+        let admitted = model::values::read(&property.id, &value).is_some();
+        if !admitted {
+            return Err(erris::report!(
+                "the row `{}` holds under `{}` no value of Titus's: {value}",
+                page.id,
+                property.id
+            ));
+        }
+        values.push((property.id.clone(), value));
+    }
+    Ok(values)
+}
+
+/// Whether offidia's value says nothing: absent, unticked, an empty text or an empty list.
+fn is_empty(raw: &Json) -> bool {
+    match raw {
+        Json::Null | Json::Bool(false) => true,
+        Json::String(text) => text.is_empty(),
+        Json::Array(list) => list.is_empty(),
+        _other => false,
+    }
+}
+
+/// One file of a row: a link as it stands, an asset of the document's as the upload the run made of it; `None` when
+/// the run made none.
+fn file_of(
+    file: &Json,
+    page: &OffidiaPage,
+    reading: &Reading<'_>,
+    files: &HashMap<String, pages::assets::AssetRow>,
+) -> Option<Json> {
+    let src = file.get("src").and_then(Json::as_str)?;
+    let name = file.get("name").and_then(Json::as_str)?;
+    let name = translate(reading.english, &page.id, name);
+    let Some(asset) = src.strip_prefix(ASSET) else {
+        return Some(FileRef { src: src.to_string(), name, media_type: None, size: None }.to_json());
+    };
+    let row = files.get(asset)?;
+    let size = u64::try_from(row.size).ok();
+    let src = format!("{ASSET}{}", row.id);
+    Some(FileRef { src, name, media_type: Some(row.media_type.clone()), size }.to_json())
+}
+
+/// Plain JSON as the document keeps it: a whole number an integer, as the browser writes one.
+pub fn any_of(json: &Json) -> Any {
+    match json {
+        Json::Null => Any::Null,
+        Json::Bool(flag) => Any::from(*flag),
+        Json::Number(number) => {
+            match (number.as_i64(), number.as_f64()) {
+                (Some(whole), _) => Any::from(whole),
+                (None, Some(number)) => Any::from(number),
+                (None, None) => Any::Null,
+            }
+        }
+        Json::String(text) => Any::from(text.as_str()),
+        Json::Array(items) => Any::from(items.iter().map(any_of).collect::<Vec<Any>>()),
+        Json::Object(fields) => {
+            Any::from(fields.iter().map(|(key, value)| (key.clone(), any_of(value))).collect::<HashMap<String, Any>>())
+        }
+    }
+}
+
+/// Write `entries` into `map`, each a map under its id, the maps inside it likewise.
+pub fn write_entries(txn: &mut TransactionMut<'_>, map: &MapRef, entries: &[Entry]) {
+    for entry in entries {
+        let held = map.insert(txn, entry.id.as_str(), MapPrelim::default());
+        for (key, value) in &entry.fields {
+            held.insert(txn, *key, value.clone());
+        }
+        for (key, under) in &entry.under {
+            let inner = held.insert(txn, *key, MapPrelim::default());
+            write_entries(txn, &inner, under);
+        }
+    }
+}
+
+/// The order keys of one list, each after the one before.
+#[derive(Debug, Default)]
+struct Keys {
+    last: Option<String>,
+}
+
+impl Keys {
+    /// The key after the one drawn last, the first the first there is.
+    fn next(&mut self) -> erris::Result<String> {
+        let key = model::position::key_between(self.last.as_deref(), None)
+            .wrap_report(format_args!("drawing the order key after {:?}", self.last))?;
+        self.last = Some(key.clone());
+        Ok(key)
+    }
+}

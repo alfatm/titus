@@ -367,10 +367,10 @@ describe('a cell as read', () => {
 		};
 	}
 
-	function show(field: Field, r: Row): HTMLElement {
+	function show(field: Field, r: Row, wrap = false): HTMLElement {
 		const target = document.createElement('div');
 		document.body.append(target);
-		const app = mount(CellValue, { target, props: { field, row: r, words } });
+		const app = mount(CellValue, { target, props: { field, row: r, words, wrap } });
 		cleanups.push(() => {
 			void unmount(app);
 			target.remove();
@@ -395,5 +395,22 @@ describe('a cell as read', () => {
 		const pill = st.querySelector<HTMLElement>('[data-option-pill]');
 		expect(pill?.textContent).toBe(' , Done');
 		expect(pill?.getBoundingClientRect().width).toBeGreaterThan(10);
+	});
+
+	it('starts a title at the edge of its cell, and keeps one with an emoji on the same line as one without', async () => {
+		// Mutation caught: a blank left in the markup before the title, which a card's wrapping cell shows; the emoji
+		// set below the title's line, which makes its row's title stand higher than its neighbours'.
+		const bare = show(plain('title'), { ...row({}), title: 'Same' }, true);
+		const marked = show(plain('title'), { ...row({}), title: 'Same', icon: '🎨' }, true);
+		await tick();
+		const title = (cell: HTMLElement): DOMRect => {
+			const text = [...(cell.querySelector('.tv')?.childNodes ?? [])].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.includes('Same'));
+			const range = document.createRange();
+			range.selectNode(text as Node);
+			return range.getBoundingClientRect();
+		};
+		expect(bare.querySelector('.tv')?.textContent).toBe('Same');
+		const within = (cell: HTMLElement): number => title(cell).top - cell.getBoundingClientRect().top;
+		expect(Math.abs(within(marked) - within(bare))).toBeLessThanOrEqual(1);
 	});
 });

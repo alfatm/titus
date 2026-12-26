@@ -106,63 +106,26 @@ fn the_dictionary_looks_up_the_place_then_the_string() -> erris::Result<()> {
     Ok(())
 }
 
-/// The seeded set: a database, a row of one and a row under the other are all left out, their standing
-/// siblings are written, and every written page hangs under one written before it. Beside the embedded
-/// document, the two shapes offidia's document does not show — a row at the top level, and a plain page under
-/// a database — each with the sibling that must still be written.
+/// The plan holds every page of offidia's, databases and rows among them, each under one planned before it, and the
+/// trash entry its root first wherever the entry keeps it.
 ///
-/// Mutation this catches: the database arm dropped — `p-dm-tasks` is created as a plain page, a tree the app
-/// shows as an empty one, and `p-row` likewise; the row arm dropped — `p-dm-t1` and `p-help-r1` are created as
-/// ordinary pages, and the top-level `p-row` stands with a `props` Titus cannot show; the ancestor rule
-/// dropped — `p-under-db` is created under a database that was never written.
+/// Mutation this catches: a page left out of the plan — its links and relations name a page the run never made; the
+/// trash's root planned where the entry lists it — the run marks another page of the entry.
 #[test]
-fn the_databases_and_their_rows_wait_while_their_siblings_are_written() -> erris::Result<()> {
+fn the_plan_holds_every_page_and_a_trash_entrys_root_first() -> erris::Result<()> {
     let (demo, _english) = demo()?;
+    let written = ids(&plan(&demo).standing);
+    be::eq!(written.len(), 30, "all of offidia's thirty pages")?;
+    for kept in ["p-start", "p-dm-tasks", "p-dm-t1", "p-dm-tpl", "p-help-r1"] {
+        be::sure!(written.contains(&kept), "`{kept}` is planned")?;
+    }
+    let entries = trash("p-x", "p-a", &format!("[{}, {}]", page("p-y", "\"p-a\""), page("p-x", "\"p-a\"")));
+    let demo = be::ok!(parse(&doc(&one("p-a", "null"), &entries)), "an entry listing its root second reads")?;
     let plan = plan(&demo);
-    let written = ids(&plan.standing);
-    for left in ["p-dm-tasks", "p-dm-t1", "p-help-r1"] {
-        be::sure!(!written.contains(&left), "`{left}` is a database or a row: it waits for that wave")?;
-    }
-    for kept in ["p-start", "p-demo", "p-dm-proj"] {
-        be::sure!(written.contains(&kept), "`{kept}` is a standing page: it is written")?;
-    }
-    be::eq!(written.len(), 10, "ten of offidia's thirty pages stand")?;
-    be::eq!(plan.databases, 20, "the other twenty are databases, rows, or below either")?;
-    for (index, page) in plan.standing.iter().enumerate() {
-        let parent = page.parent.as_deref();
-        let parent_index = parent.and_then(|parent| written.iter().position(|id| *id == parent));
-        let Some(at) = parent_index else {
-            be::sure!(parent.is_none(), "`{}` hangs under `{parent:?}`, which is not written", page.id)?;
-            continue;
-        };
-        let earlier = be::some!(written.get(at), "the plan wrote a page at {at}")?;
-        be::sure!(at < index, "`{earlier}` is created before `{}` hangs under it", page.id)?;
-    }
-    let entry = be::some!(plan.trash.first(), "the document's one trash entry is planned")?;
-    be::eq!(entry.root.id.as_str(), "p-dm-old", "its root")?;
-    be::eq!(entry.from, Some("p-start"), "came from offidia's start page")?;
-
-    let edges = be::ok!(
-        parse(&doc(
-            &format!(
-                "[{}, {}, {}, {}]",
-                fielded("p-row", "null", r#""props": {"title": "x"}"#),
-                fielded("p-db", "null", r#""db": {"columns": []}"#),
-                page("p-under-db", "\"p-db\""),
-                page("p-plain", "null")
-            ),
-            "[]",
-        )),
-        "a document with a row, a database and a page under either reads"
-    )?;
-    let edges = ids(&dataset::plan(&edges).standing);
-    be::eq!(edges.as_slice(), ["p-plain"], "only the plain page is written")?;
+    let entry = be::some!(plan.trash.first(), "the entry is planned")?;
+    be::eq!(ids(&entry.pages).as_slice(), ["p-x", "p-y"], "its root first")?;
+    be::eq!(entry.from, Some("p-a"), "with the parent it came from")?;
     Ok(())
-}
-
-/// One page of a minimal document with one extra field of offidia's, spelled as raw JSON.
-fn fielded(id: &str, parent: &str, extra: &str) -> String {
-    format!(r#"{{"id": "{id}", "title": "{id}", "parent": {parent}, "blocks": [], {extra}}}"#)
 }
 
 /// A page id standing twice is refused; the same document with two ids is accepted.
@@ -250,7 +213,7 @@ fn a_page_without_an_id_is_refused_beside_one_that_carries_it() -> erris::Result
 }
 
 /// The document's shape is read as far as Titus stores it and no further: fields the seed has no place for
-/// (`cover`, `fav`, `tpl`) ride along without a refusal, and a page whose `blocks` are absent reads as one
+/// (`fav`) ride along without a refusal, and a page whose `blocks` are absent reads as one
 /// with none.
 ///
 /// Mutation this catches: `deny_unknown_fields` added — offidia's format carries much the seed ignores, so

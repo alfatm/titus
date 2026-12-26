@@ -124,10 +124,12 @@
 			><TriangleAlert size={13} aria-hidden="true" /></span
 		>
 	{:else if field.type === 'title'}
-		<span class="tv">
-			{#if row.icon !== null}<span class="ic"><IconMark value={row.icon} /></span>{/if}
-			{#if row.title === ''}<span class="faint">{words.untitled}</span>{:else}{row.title}{/if}
-		</span>
+		<!-- no blank between the parts: a wrapping cell keeps its blanks, and would show one before the title -->
+		<span class="tv"
+			>{#if row.icon !== null}<span class="ic"><IconMark value={row.icon} /></span>{/if}{#if row.title === ''}<span class="faint"
+					>{words.untitled}</span
+				>{:else}{row.title}{/if}</span
+		>
 	{:else if field.type === 'checkbox'}
 		{@const on = value !== undefined}
 		<span class="box" class:on role="img" aria-label={`${fieldName(field)}: ${on ? m.db_checked() : m.db_unchecked()}`}>
@@ -248,8 +250,12 @@
 
 	.ic {
 		display: inline-flex;
+		margin-right: 6px;
+	}
+
+	/* An emoji is text and stands on the title's line; a drawn mark is a box with no line of its own. */
+	.ic:has(:global(.icon-mark)) {
 		vertical-align: -3px;
-		margin-right: 4px;
 	}
 
 	.faint {
