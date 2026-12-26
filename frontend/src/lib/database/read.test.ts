@@ -130,6 +130,27 @@ describe('readDatabase', () => {
 		expect(table.group).toBeUndefined();
 	});
 
+	// Mutation: a calendar read as a table, a stored date of another type or deleted taken, or no fallback to the first
+	// date property.
+	it('lays a calendar by its own date property, else the first date one', () => {
+		const doc = docOf(
+			{
+				n: entry({ name: 'N', type: 'number', pos: 'a1' }),
+				d1: entry({ name: 'D1', type: 'date', pos: 'a2' }),
+				d2: entry({ name: 'D2', type: 'date', pos: 'a3' }),
+				gone: entry({ name: 'G', type: 'date', pos: 'a4', deleted: true })
+			},
+			{ own: entry({ kind: 'calendar', pos: 'a0', date: 'd2' }), num: entry({ kind: 'calendar', pos: 'a1', date: 'n' }), dead: entry({ kind: 'calendar', pos: 'a2', date: 'gone' }) }
+		);
+		expect(readDatabase(doc).views.map((v) => [v.kind, v.date])).toEqual([
+			['calendar', 'd2'],
+			['calendar', 'd1'],
+			['calendar', 'd1']
+		]);
+		const none = docOf({ n: entry({ name: 'N', type: 'number', pos: 'a1' }) }, { c: entry({ kind: 'calendar', pos: 'a0', date: 'n' }) });
+		expect(readDatabase(none).views[0].date).toBeUndefined();
+	});
+
 	// Mutation: no view shown while none stands, or the table read under an id a first change would not write.
 	it('shows a table over every property while no view stands', () => {
 		const doc = docOf({ a: entry({ name: 'A', type: 'text', pos: 'a1' }) }, { default: entry({ kind: 'board', deleted: true }) });

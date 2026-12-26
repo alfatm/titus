@@ -51,8 +51,8 @@ export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(['created_at', 
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar'];
 
 /** A number's format; absent: plain. */
 export type NumberFormat = 'comma' | 'percent';
@@ -193,6 +193,8 @@ export interface View {
 	hideEmpty: boolean;
 	filter: Filter | null;
 	sorts: Sort[];
+	/** The date property a calendar lays its days by: its own when it stands and is a date, else the first date. */
+	date?: string;
 }
 
 /** A row as the server answers it, its values by property id. */

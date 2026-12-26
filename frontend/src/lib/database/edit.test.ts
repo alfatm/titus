@@ -219,6 +219,31 @@ describe('views', () => {
 		expect(edit.saveFilters(table.id, null, [])).toBe(true);
 		expect(readDatabase(doc).views[0].filter).toBeNull();
 	});
+
+	// Mutation: a calendar made or turned to writing a date of its own, a date property refused or one of another type
+	// taken, the same choice written again, or the choice dropped when the view turns into a table and back.
+	it('lays a calendar by the first date until one is chosen, and keeps the choice through its kinds', () => {
+		const { doc, edit, updates } = fresh();
+		const n = edit.addProperty({ type: 'number', name: 'N' }) ?? '';
+		const due = edit.addProperty({ type: 'date', name: 'Due' }) ?? '';
+		const start = edit.addProperty({ type: 'date', name: 'Start' }) ?? '';
+		const cal = edit.addView('calendar', '') ?? '';
+		const stored = (): unknown => (doc.getMap('views').get(cal) as Y.Map<unknown>).get('date');
+		expect(stored()).toBeUndefined();
+		expect(readDatabase(doc).views.find((v) => v.id === cal)?.date).toBe(due);
+		expect(edit.setDate(cal, n)).toBe(false);
+		expect(edit.setDate(cal, start)).toBe(true);
+		const before = updates();
+		expect(edit.setDate(cal, start)).toBe(false);
+		expect(updates()).toBe(before);
+		expect(edit.setKind(cal, 'table')).toBe(true);
+		expect(edit.setKind(cal, 'calendar')).toBe(true);
+		expect(stored()).toBe(start);
+		expect(readDatabase(doc).views.find((v) => v.id === cal)).toMatchObject({ kind: 'calendar', date: start });
+		const [table] = readDatabase(doc).views;
+		expect(edit.setKind(table.id, 'calendar')).toBe(true);
+		expect((doc.getMap('views').get(table.id) as Y.Map<unknown>).has('date')).toBe(false);
+	});
 });
 
 describe('undo', () => {

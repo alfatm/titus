@@ -10,6 +10,7 @@
 	import { ChevronLeft, ChevronRight } from '@lucide/svelte';
 	import { tick } from 'svelte';
 
+	import { addDays, addMonths, firstWeekday as weekStart, monthTitle, monthWeeks, todayOf, utcOf, weekdayNames, weekdayOf } from '#lib/database/calendar';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let {
@@ -24,30 +25,12 @@
 		onpick: (day: string) => void;
 	} = $props();
 
-	/** `YYYY-MM-DD` of a UTC moment's fields. */
-	const dayOf = (at: Date): string => at.toISOString().slice(0, 10);
-
-	/** A day as a UTC moment at its midnight. */
-	function utcOf(value: string): Date {
-		const [y, mo, d] = value.split('-').map(Number);
-		return new Date(Date.UTC(y, mo - 1, d));
-	}
-
 	/** `value` moved by `n` days, or by `n` months (the day kept within the month). */
 	function plus(value: string, n: number, months = false): string {
-		const at = utcOf(value);
-		if (!months) return dayOf(new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + n)));
-		const last = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + n + 1, 0)).getUTCDate();
-		return dayOf(new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + n, Math.min(at.getUTCDate(), last))));
+		return months ? addMonths(value, n) : addDays(value, n);
 	}
 
-	/** This browser's today. */
-	function todayOf(): string {
-		const now = new Date();
-		return dayOf(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
-	}
-
-	const firstWeekday = $derived(locale.startsWith('en') ? 0 : 1);
+	const firstWeekday = $derived(weekStart(locale));
 	const fmt = (opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
 		new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' });
 
@@ -62,25 +45,12 @@
 		month = day.slice(0, 8) + '01';
 	});
 
-	const today = $derived(todayOf());
-	const title = $derived.by(() => {
-		const words = fmt({ month: 'long', year: 'numeric' }).format(utcOf(month));
-		return words.charAt(0).toLocaleUpperCase(locale) + words.slice(1);
-	});
+	const today = $derived(todayOf(new Date()));
+	const title = $derived(monthTitle(month, locale));
 	const whole = $derived(fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
-	const weekdays = $derived(
-		Array.from({ length: 7 }, (_, i) => {
-			const at = new Date(Date.UTC(2023, 0, 1 + ((firstWeekday + i) % 7))); // 2023-01-01 was a Sunday
-			return { short: fmt({ weekday: 'short' }).format(at), long: fmt({ weekday: 'long' }).format(at) };
-		})
-	);
+	const weekdays = $derived(weekdayNames(locale, firstWeekday));
 	/** Six weeks from the week that holds the month's first day. */
-	const weeks = $derived.by(() => {
-		const first = utcOf(month);
-		const back = (first.getUTCDay() - firstWeekday + 7) % 7;
-		const start = plus(month, -back);
-		return Array.from({ length: 6 }, (_, w) => Array.from({ length: 7 }, (_, d) => plus(start, w * 7 + d)));
-	});
+	const weeks = $derived(monthWeeks(month, firstWeekday, 6));
 
 	/** Show the month `n` months from the shown one, the keyboard's day moved with it. */
 	function turn(n: number): void {
@@ -97,7 +67,7 @@
 	}
 
 	function onKeydown(event: KeyboardEvent): void {
-		const weekday = (utcOf(focus).getUTCDay() - firstWeekday + 7) % 7;
+		const weekday = weekdayOf(focus, firstWeekday);
 		const moves: Record<string, () => string> = {
 			ArrowLeft: () => plus(focus, -1),
 			ArrowRight: () => plus(focus, 1),

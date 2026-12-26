@@ -1,8 +1,8 @@
 <!--
 	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
 	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
-	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board or a
-	list, as the view's kind says.
+	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list
+	or a calendar, as the view's kind says. The month a calendar shows is kept for its view while the page stands.
 
 	The rows are the page's (`PageRows`, made by the page, which outlives this view: a lock remakes the editor and this
 	view with it, and what was typed must not go with them). What this member sees is worked out here, each step only
@@ -151,6 +151,7 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { download } from '#lib/export/download';
 	import { pickFile } from '#lib/editor/media/pick';
+	import { monthOf, todayOf } from '../calendar';
 	import { csvFileName, groupedOnce, toCsv } from '../csv';
 	import { csvInto, readCsvFile, writeInto } from '../csv-into';
 	import type { CsvInto } from '../csv-into';
@@ -164,11 +165,12 @@
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
 	import { fieldOf, TITLE } from '../types';
-	import type { Database, Row, Sort } from '../types';
+	import type { Database, Row, Sort, Value } from '../types';
 	import { DatabaseUndo } from '../undo';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
+	import DatabaseCalendar from './DatabaseCalendar.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
@@ -275,7 +277,8 @@
 	});
 	const sorted = $derived(applySorts(kept, shown.sorts, database, words));
 	const list = $derived(holdPlace(sorted, held, heldOrder));
-	const grouped = $derived(view.kind === 'board' || view.group !== undefined);
+	// A calendar lays its rows by their dates: a grouping stored for another kind stays stored and groups nothing here.
+	const grouped = $derived(view.kind !== 'calendar' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
@@ -337,18 +340,32 @@
 		undo?.record(changes);
 	}
 
-	/** A new row with what the filter shown and its group say: after the group's last row, after the last row, or first
-	 * from the bar. Its id; null when none is made. */
-	function addRow(group: Group | null, first: boolean): string | null {
+	/** A new row with what the filter shown and its group say, and on a calendar its `day`: after the group's last row,
+	 * after the last row, or first from the bar. Its id; null when none is made. */
+	function addRow(group: Group | null, first: boolean, day?: string): string | null {
 		if (readonly) return null;
 		const groupBy = view.group;
 		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		if (day !== undefined && view.date !== undefined) values.set(view.date, { date: day });
 		let after: string | null = null;
 		if (!first) after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		const [row] = store.create(after, [{ title: '', icon: null, values }]);
 		if (row === undefined) return null;
 		made.add(row);
 		return row;
+	}
+
+	/** Rows a paste lays past the table's last, in one creation after it: what the filter and `group` say, under what
+	 * was pasted. */
+	function addRows(group: Group | null, made: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>): void {
+		if (readonly || made.length === 0) return;
+		const groupBy = view.group;
+		const preset = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
+		store.create(
+			after,
+			made.map((one) => ({ title: one.title, icon: null, values: new Map([...preset, ...one.values]) }))
+		);
 	}
 
 	/** A board's new row: made, then opened once it is stored, its title to be typed. */
@@ -365,11 +382,12 @@
 		});
 	});
 
-	/** *New* in the bar: a row first; the table edits its title, a list focuses its line, a board opens it. */
+	/** *New* in the bar: a row first; the table edits its title, a list focuses its line, a board opens it, and a
+	 * calendar opens it on today in its month, else on the first day of the month shown. */
 	function newFromBar(): void {
-		const row = addRow(null, true);
+		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined);
 		if (row === null) return;
-		if (view.kind === 'board') {
+		if (view.kind === 'board' || view.kind === 'calendar') {
 			opening = row;
 			return;
 		}
@@ -605,6 +623,9 @@
 
 	let table = $state<DatabaseTable | undefined>(undefined);
 	let listView = $state<DatabaseList | undefined>(undefined);
+	let calendar = $state<DatabaseCalendar | undefined>(undefined);
+	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
+	const months = new SvelteMap<string, string>();
 
 	/** What stands in an open editor is written now; false: it is no value, and the editor stays open on it. */
 	export function settle(): boolean {
@@ -632,6 +653,7 @@
 	/** The focus to the view's first cell, or its first card; false when it holds none. */
 	export function focusFirst(): boolean {
 		const first = list[0];
+		if (view.kind === 'calendar') return calendar?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
 			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
@@ -644,14 +666,17 @@
 	function focusRow(row: string): boolean {
 		if (view.kind === 'board') return focusCard(row);
 		if (view.kind === 'list') return listView?.focusRow(row) === true;
+		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
 	}
 
 	// ---- The side panel ---------------------------------------------------------------------------------------------
 
-	/** The rows shown, in the order drawn, a folded group's left out: what the panel's previous and next walk. */
+	/** The rows shown, in the order drawn, a folded group's left out, a calendar's in the month it shows: what the
+	 * panel's previous and next walk. */
 	const drawnOrder = $derived.by(() => {
+		if (view.kind === 'calendar') return calendar?.order() ?? [];
 		if (!grouped) return list.map((row) => row.id);
 		const ids = new Set<string>();
 		for (const group of groups) {
@@ -814,6 +839,28 @@
 			ongiveup={(row, prop) => store.giveUp(row, prop)}
 			ongroup={openSettings}
 		/>
+	{:else if view.kind === 'calendar'}
+		<DatabaseCalendar
+			bind:this={calendar}
+			bind:month={() => months.get(view.id) ?? monthOf(todayOf(today)), (next) => months.set(view.id, next)}
+			{database}
+			{view}
+			rows={list}
+			total={all.length}
+			{words}
+			{edit}
+			{readonly}
+			{unstored}
+			onset={set}
+			onadd={(day) => {
+				const row = addRow(null, false, day);
+				if (row !== null) opening = row;
+			}}
+			{onopen}
+			{rowEntries}
+			onretry={retryCell}
+			ongiveup={(row, prop) => store.giveUp(row, prop)}
+		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList
 			bind:this={listView}
@@ -856,6 +903,8 @@
 			onplace={(row, after) => store.place(row, after)}
 			sorted={shown.sorts.length > 0}
 			onadd={(group) => addRow(group, false)}
+			onaddrows={addRows}
+			onstep={(write) => (undo === null ? write() : undo.together(write))}
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}

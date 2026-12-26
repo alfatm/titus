@@ -534,6 +534,17 @@ export class DatabaseEdit {
 		});
 	}
 
+	/** Lay view `viewId`'s calendar by property `prop`, a date one. Kept whatever kind the view is turned into. */
+	setDate(viewId: string, prop: string): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || !shown.database.properties.some((p) => p.id === prop && p.type === 'date')) return false;
+		if (this.live(this.views, viewId)?.get('date') === prop) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'date', prop);
+		});
+	}
+
 	setHideEmpty(viewId: string, hideEmpty: boolean): boolean {
 		const shown = this.shown(viewId);
 		if (shown === undefined || shown.view.hideEmpty === hideEmpty) return false;
