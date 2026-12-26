@@ -46,7 +46,7 @@
 	import type { DatabaseEdit } from '../edit';
 	import { fieldsOf } from '../formula/columns';
 	import { toTyped } from '../formula/names';
-	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
+	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf, holdsNothing, isRelation } from '../types';
 	import type { Database, Field, NumberFormat, Option, PropertyType, ReadWords, RollupCalc, Row, Sort, StatusGroup, View } from '../types';
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
@@ -120,6 +120,7 @@
 		madeAs(given) === 'formula' && (given.expr ?? '') === '' ? 'formula' : given.type === 'button' && edit !== null && (given.button?.steps.length ?? 0) === 0 ? 'button' : null
 	);
 	let formula = $state<FormulaEditor | undefined>(undefined);
+	let button = $state<ButtonEditor | undefined>(undefined);
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let typeButton = $state<HTMLButtonElement | null | undefined>(undefined);
 	let closed = false;
@@ -247,7 +248,7 @@
 	}
 
 	/** The other side of this relation on its database: null none, undefined not read yet. */
-	const other = $derived(field?.type === 'relation' && field.mirror === undefined && field.target !== undefined ? relations?.otherSide(field.target, field.id) : undefined);
+	const other = $derived(field !== undefined && isRelation(field) && field.mirror === undefined && field.target !== undefined ? relations?.otherSide(field.target, field.id) : undefined);
 	/** The relation this other side reads. */
 	const sideOf = $derived(field?.type === 'relation' && field.mirror !== undefined ? relations?.sideOf(field) : undefined);
 	let showing = $state(false);
@@ -281,7 +282,7 @@
 	// ---- A rollup ---------------------------------------------------------------------------------------------------
 
 	/** This database's relations, which a rollup may read. */
-	const relationsHere = $derived(database.properties.filter((p) => p.type === 'relation'));
+	const relationsHere = $derived(database.properties.filter(isRelation));
 	/** The relation the rollup reads, while it stands. */
 	const rollupRelation = $derived(relationsHere.find((p) => p.id === field?.relation));
 	/** What is known of a related database's properties, here or further away. */
@@ -334,6 +335,11 @@
 	bind:open={() => true, () => {}}
 	onOpenChange={(next, details) => {
 		if (next) return;
+		// the page picker a button's step opened stands outside the menu: the menu stays while it is up
+		if (button?.picking() === true) {
+			details.cancel();
+			return;
+		}
 		if (panel !== null && details.reason === 'escape-key') {
 			details.cancel();
 			panel = null;
@@ -381,7 +387,7 @@
 						</button>
 						<span class="hd">{fieldName(field)}</span>
 					</div>
-					<ButtonEditor {database} {field} {edit} {words} {members} {relations} {ondeleted} />
+					<ButtonEditor bind:this={button} {database} {field} {edit} {words} {members} {relations} {ondeleted} />
 				{:else if panel !== null && panel !== 'button' && edit !== null}
 					<OptionEdit {field} optionId={panel.option} {edit} ondone={() => (panel = null)} {ondeleted} />
 				{:else}
@@ -405,7 +411,7 @@
 							<span class="hd">{fieldName(field)}</span>
 						{/if}
 					</div>
-					{#if field.type === 'relation'}
+					{#if type === 'relation'}
 						<div class="row" data-relation-of>
 							<span class="lb">{field.mirror === undefined ? m.db_relation_names() : m.db_relation_side_of({ name: sideOf === undefined ? '…' : fieldName(sideOf) })}</span>
 							{#if field.target !== undefined}
@@ -493,15 +499,18 @@
 					{#if view !== null || (edit !== null && !isTitle)}
 						<div class="acts">
 							{#if view !== null}
-								<button type="button" class="pb" onclick={() => act(() => onsort?.({ prop: given.id }))}>
-									<ArrowUp size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_asc()}</span>
-								</button>
-								<button type="button" class="pb" onclick={() => act(() => onsort?.({ prop: given.id, desc: true }))}>
-									<ArrowDown size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_desc()}</span>
-								</button>
-								<button type="button" class="pb" onclick={() => act(() => onfilter?.(given.id))}>
-									<ListFilter size={14} aria-hidden="true" /><span class="lb">{m.db_prop_filter()}</span>
-								</button>
+								<!-- a button holds nothing to sort or filter by (D-071) -->
+								{#if !holdsNothing(given)}
+									<button type="button" class="pb" onclick={() => act(() => onsort?.({ prop: given.id }))}>
+										<ArrowUp size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_asc()}</span>
+									</button>
+									<button type="button" class="pb" onclick={() => act(() => onsort?.({ prop: given.id, desc: true }))}>
+										<ArrowDown size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_desc()}</span>
+									</button>
+									<button type="button" class="pb" onclick={() => act(() => onfilter?.(given.id))}>
+										<ListFilter size={14} aria-hidden="true" /><span class="lb">{m.db_prop_filter()}</span>
+									</button>
+								{/if}
 								{#if edit !== null}
 									{#if !isTitle}
 										<button type="button" class="pb" onclick={() => act(() => edit?.setHidden(view.id, given.id, true))}>

@@ -89,7 +89,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071), a number as money (built) |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form (built, D-067), feed (built, D-068) |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
+| Working with rows | filters with and/or groups, sorts, grouping (D-072), calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -211,6 +211,10 @@ Where the database's page differs from offidia, as a member meets it:
 | Rows a press added | said with *Undo*, which sends them to the trash; offidia says how many | a row is a page made on the server, which no Ctrl+Z takes back |
 | A press that changes values, and who may press | anyone who may edit the rows, a locked database too; offidia only in its edit mode, a locked page refused | the lock holds the properties, not the rows (D-039) |
 | A button's press on a card or a row | presses, never opens the row; Enter and Space on its cell in a table press it | a press that also opened the row would hide what it did |
+| How the groups are made | each setting its own key on the view, every hidden group one more (D-072); offidia keeps them in one value | two members changing two settings keep both |
+| A week's first day in a group | the member's calendar's; offidia always Sunday | a week reads as the member's calendar shows it |
+| A row moved into a range of numbers or a first letter | refused, said at the group; offidia writes the range's start, and leaves a letter unsaid | which number or text was meant is not guessed |
+| Grouped by a relation whose database is not read | the view waits, or says it cannot be read; offidia reads every database at once | a group of *No …* standing for a moment would move rows under the pointer |
 | A number as money | eleven currencies beside plain, with separators and percent: ruble, dollar, euro, pound, yen, yuan, won, tenge, lira, rupee and franc, stored by their ISO codes and offered under a heading of their own; an amount written as the reader's language writes it, with the narrow sign, two decimals where it has any and none where it is whole, never any for the yen and the won; in cells, calculations, a chart, a rollup and a formula alike; offidia has the won and the dollar, each written one way | a team counts in its own money, and reads an amount as its own language writes one |
 | Money typed, pasted or imported | a currency's sign or code before the number or after it is left out; a column of a CSV or a Notion export whose every filled cell bears one sign becomes a number in that currency, `¥` alone the yen's; mixed signs make a plain number; a CSV writes the bare number; offidia leaves out `₩` and `$` alone | an amount pasted from a bank or a spreadsheet reads whole, and the file a spreadsheet reads holds numbers |
 
@@ -951,16 +955,18 @@ the member who presses it, which reads everything the steps need first and refus
 | What | The contract |
 |---|---|
 | Stored | on the property in the database's document: a label (blank: the property's name), a colour, and a map of steps, ordered and deleted as views are, each step's sets a map by property, so two members editing two sets keep both. At most 20 steps, 20 sets each |
-| Steps | *Edit properties*, *Add a row* (here or in another database), *Open a page or link* (the pressed row, a row made, a page, an `http(s)` or `mailto` address with `{{Property}}` filled in, in a new tab), *Ask first* (a question, its two answers), *Set the icon* |
-| Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter |
+| Steps | *Edit properties*, *Add a row* (here or in another database), *Open a page or link* (the pressed row, a row made, a page chosen by the app's page picker, an `http(s)` or `mailto` address with `{{Property}}` filled in, in a new tab), *Ask first* (a question, its two answers), *Set the icon* |
+| Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter: edited in the button's editor by the view's own filter editor, with how many rows pass now, and not offered for a database that cannot be read |
 | What a step sets | what an automation sets (D-069), and: a list added to, taken from or turned over; a number moved by +n or −n; a checkbox flipped; *Now*; the pressed row or a made row in a relation; a copy of another property of the same kind; a formula's result over the pressed row; a text with `{{Property}}` filled in, stored by id; the title too. Never files, a worked-out property or an other side |
 | A press | refused whole, with the step and why in words, when a step is at fault or a database it needs cannot be read; past 50 rows changed it asks with the number, past 500 it is refused |
+| After a question | the rest is worked out again from the rows as they stand once it is answered: what a colleague wrote meanwhile is read, not overwritten. A fault found then stops the press, says which step, and what was written before the question stays |
 | Writes | the values between two questions are one step of Ctrl+Z; at most six calls at once, a refusal said once with *Try again*; rows added said with *Undo*, which trashes them; *Ask first* refused leaves the rest undone; automations and dependencies follow in the pressed row's database only |
-| While it runs | the button is off and says so |
+| On a row's page | in the panel beside a view too: the row's values, its title among them, go into its document, one step of the page's Ctrl+Z with what the automations write after them; the other rows are written as the other side of a relation is from there, said with *Undo*. The databases the steps read are read when it is pressed, never as the page opens, and kept while the page stands |
+| While it runs | the button is off and says so, while what it needs is read too; off on the trash's version, on a template and on a locked row, saying why |
 | Never | sorted, filtered, grouped, calculated, exported to CSV, pasted into, read by a formula or a rollup; its type is not changed, nor another changed to it |
-| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps |
+| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps. On a row's page never hidden as empty: it holds no value, and is not empty |
 | A locked database | pressed as ever; its steps not changed |
-| A copy of the database | its steps name the copy's own properties, options and this database |
+| A copy of the database | its steps name the copy's own properties, options and this database; the databases they add to or read, the page they open, the rows a set writes and the related row a filter names are the copy's where those were copied too, as a relation's values are; what was not copied stays named |
 
 **Why:**
 - The presser's browser already holds the row, the database and what it relates to; reading the other databases the
@@ -971,13 +977,68 @@ the member who presses it, which reads everything the steps need first and refus
   on its own.
 - The cost: a press acts only where a browser of this version presses. An icon set is not taken back by Ctrl+Z (a row's
   icon is its page's header, written by its own call). Rows of another database read by a filter are seen without
-  their formulas' results.
+  their formulas' results, and so are the rows of its own database on a row's page.
+- Worked out again after each question: the press reads the rows twice, but a question that stood a while never writes
+  what was true before it.
 
 **Rejected:**
 - Steps run by the server: every row a press touches read again on the server, a second writer of rows beside their
   member, and an undo that cannot take its writes back.
 - A press half done (offidia's: skip what finds nothing, run the rest): the member cannot tell from the outcome which
   steps acted.
+
+## D-072. A view groups by any plain value, each setting its own, groups hidden one by one, in two levels (2026-12-27)
+
+**Problem:** the first wave grouped by options, a checkbox, people and a date by month alone, so a team could not see
+its tasks by week, its deals by size or its contacts by first letter, nor leave a group out of a board. offidia offers
+all of it and keeps the settings in one value of its one document.
+
+**Decision:** a view groups by any property but the title, files, an ID and a button, with offidia's settings.
+
+| What | The contract |
+|---|---|
+| Stored | on the view, each setting under a key of its own beside the property; every hidden group a key of its own. Malformed, or no longer fitting the property, reads as the default; a view storing none groups as before |
+| A date, a moment | by day, week (from the member's calendar's first day), month (the default), year, or *Relative*: last 30 days, last 7 days, yesterday, today, tomorrow, next 7 days, next 30 days, the months beyond; *today* is the view's clock |
+| A number | by value, or by ranges of 1, 10, 100, 1,000 or 10,000, named in its format |
+| A text, a link, an e-mail, a phone | by value, or by its first character as a reader sees one, upper case in the page's language |
+| A status | by option, or by its group: to do, doing, done |
+| A relation, either side | a group each related row, named by its title as it reads now; while the related database is read, or cannot be, the view says so in place of its groups |
+| A formula, a rollup | by its result's type, with the same settings |
+| The groups' order | the default (options' order, days forward, numbers and names up), ascending or descending; no value first |
+| Hidden one by one | in the view's settings the first 60 groups with their counts and a tick each, and how many are hidden; a hidden group's rows are not shown. A change of what the groups are by drops what was hidden |
+| A row moved into a group | a date keeps its time, its day of the month (cut to the month's length), in a week its weekday, a range its length; *Relative* takes offidia's day for the group; a number and a text by value, never into a range or a first letter, which refuse and say so; a status by its group takes the group's first option; a relation loses one row and gains the other. The other side of a relation and worked-out values refuse, as before |
+| *+ New* in a group | starts with the group's value: a range's start, nothing for a first letter |
+| Where | a board, a table, a list, a gallery, a timeline, a feed; a chart keeps its own settings |
+
+**Groups within groups:** a view's groups may be grouped again by a second property, with the same settings.
+
+| What | The contract |
+|---|---|
+| Stored | the second property and its settings under keys of their own beside the first's; the first's property is refused for it; the first level taken away, or changed to the second's property, takes the second with it in the same step |
+| Where | a table, a list, a gallery: a second head under the first, folded on its own, with its own count, *+ New* starting with both values. A board: lanes across the columns, the columns' heads once at the top and kept in sight as the board scrolls, a lane's head folding it. A timeline, a feed, a chart, a calendar, a form: not offered; what is stored stays |
+| The groups | in a table, a list and a gallery each group is grouped by its own rows, an option none of them holds standing empty unless *Hide empty*; a board's columns hold the same lanes in one order, and with *Hide empty* lose only the lanes no card holds |
+| A row dragged or moved by the keys | takes the value of each level whose group changes, as one step of undo; a move either level refuses is refused whole and says why, as for one level. Dropped on a first-level head, it keeps its second-level group |
+| Sub-items | nested within a group within as within a group |
+| Large | windowed as one level: ten thousand rows in two levels draw only the lines near the window |
+| CSV export | the rows in the order they show, each once |
+
+**Why:**
+- A setting a key: two members changing the unit and the order at once keep both; a group hidden is a key, so two
+  members hiding two groups keep both, and a hidden group never stands in a list another member rewrites.
+- One reading of a row's groups, shared by every layout and the chart, so a card lands in the group it was dropped
+  into and a new row shows where it was made.
+- A move never guesses: a range or a first letter names many values, and refusing in words loses nothing.
+- The cost: a view carries a key a hidden group, which a change of what the groups are by deletes in its step; a
+  relation's groups wait for its database to be read; a text grouped by value makes a group of every distinct text.
+- The same lanes in every column keep a board straight; a table grouped so would repeat under each group every week or
+  text that stands only in another.
+- A board in lanes scrolls inside itself both ways, so its columns' heads stay in sight; the cost is a board no taller
+  than the screen.
+
+**Rejected:**
+- The settings as one value, as offidia keeps them: two members' changes would take each other's away.
+- A third level of grouping: two already show a quarter by its weeks or a team by its owners; a third would draw
+  heads deeper than the rows they hold.
 
 ## D-073. A version of a row reads its values with the database as it stands; a database shown in a page exports its view (2026-12-27)
 

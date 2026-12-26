@@ -221,7 +221,7 @@
 		{@const group = part.group}
 		{@const open = group === null || !folded.has(group.key)}
 		{#if group !== null}
-			{@const label = groupLabel(group, groupField, words)}
+			{@const label = groupLabel(group, groupField)}
 			<div class="fd-group" data-feed-group={group.key}>
 				<button type="button" class="fd-fold" aria-expanded={open} title={open ? m.db_group_fold() : m.db_group_unfold()} onclick={() => onfold(group.key, open)}>
 					{#if open}<ChevronDown size={14} aria-hidden="true" />{:else}<ChevronRight size={14} aria-hidden="true" />{/if}
@@ -231,7 +231,7 @@
 			</div>
 		{/if}
 		{#if open}
-			<div class="fd-list" role="feed" aria-label={group === null ? m.db_feed_label() : groupLabel(group, groupField, words)}>
+			<div class="fd-list" role="feed" aria-label={group === null ? m.db_feed_label() : groupLabel(group, groupField)}>
 				{#each part.rows as row, i (row.id)}
 					{@const faults = faultsOf(unstored, database, row.id)}
 					{@const shown = fields.filter((f) => holds(f, row))}
@@ -295,7 +295,7 @@
 				{/if}
 			</div>
 			{#if !readonly}
-				<button type="button" class="fd-add" aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField, words) })} onclick={() => onadd(group)} data-feed-add>+ {m.db_new()}</button>
+				<button type="button" class="fd-add" aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField) })} onclick={() => onadd(group)} data-feed-add>+ {m.db_new()}</button>
 			{/if}
 		{/if}
 	{/each}

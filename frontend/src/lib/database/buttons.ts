@@ -463,11 +463,19 @@ export interface PressPart {
 	opens: PressOpen[];
 }
 
-/** A press worked out: parts, a question between each two; how many rows it changes, those it makes aside. */
+/** A press worked out: parts, a question between each two (with the place of its step); how many rows it changes, those
+ * it makes aside. */
 export interface Press {
 	parts: PressPart[];
-	asks: Array<{ text: string; ok: string; cancel: string }>;
+	asks: Array<{ step: number; text: string; ok: string; cancel: string }>;
 	changes: number;
+}
+
+/** Where a press goes on after a question: the place of the first step to work out, and the rows the parts before it
+ * made, by the step that made each. */
+export interface PressFrom {
+	at: number;
+	made: ReadonlyMap<string, { id: string; db: string }>;
 }
 
 /** What a press reads beside the faults' world: the rows as each database's readers see them, the pressed row among
@@ -613,10 +621,13 @@ interface Working {
  * The steps between two questions are one part; a row made is given the values its step and the steps after it in the
  * same part set, and, in this database, what its automations set on a row added; a cell written twice holds its last
  * value. An open of nothing that stands (a made row not made, a page of no shape) is passed over.
+ *
+ * After a question the rest is worked out again from `from.at` over the world as it stands then (`from.made`: the rows
+ * the parts before made), so what a colleague wrote while the question stood is read, not overwritten.
  */
-export function planPress(button: Button, world: PressWorld): Press | PressRefused {
+export function planPress(button: Button, world: PressWorld, from: PressFrom = { at: 0, made: new Map() }): Press | PressRefused {
 	const steps = button.steps;
-	for (let i = 0; i < steps.length; i++) {
+	for (let i = from.at; i < steps.length; i++) {
 		const fault = stepFault(steps, i, world, world.words);
 		if (fault !== null) return { step: i, fault };
 	}
@@ -624,6 +635,10 @@ export function planPress(button: Button, world: PressWorld): Press | PressRefus
 	const asks: Press['asks'] = [];
 	const made = new Map<string, string>();
 	const madeDb = new Map<string, string>();
+	for (const [step, one] of from.made) {
+		made.set(step, one.id);
+		madeDb.set(step, one.db);
+	}
 	const changed = new Set<string>();
 	const ownFields = fieldMap(world.seen);
 	let part: PressPart = { writes: [], made: [], icons: [], opens: [] };
@@ -671,7 +686,8 @@ export function planPress(button: Button, world: PressWorld): Press | PressRefus
 			const db = madeDb.get(target.step);
 			if (id === undefined || db === undefined) return [];
 			const w = [...working.values()].find((one) => one.row.id === id);
-			const row = w?.row ?? emptyRow(id);
+			// made by a part before a question: as its database's rows hold it now, once there
+			const row = w?.row ?? world.rows(db)?.find((one) => one.id === id) ?? emptyRow(id);
 			return [{ db, row }];
 		}
 		if (target.of === 'rel') {
@@ -704,11 +720,11 @@ export function planPress(button: Button, world: PressWorld): Press | PressRefus
 			else w.values.set(prop, next);
 		}
 	};
-	for (let i = 0; i < steps.length; i++) {
+	for (let i = from.at; i < steps.length; i++) {
 		const step = steps[i];
 		if (step.kind === 'ask') {
 			flush();
-			asks.push({ text: fillTemplate(step.text, world.row, ownFields, world.words), ok: step.ok, cancel: step.cancel });
+			asks.push({ step: i, text: fillTemplate(step.text, world.row, ownFields, world.words), ok: step.ok, cancel: step.cancel });
 			continue;
 		}
 		if (step.kind === 'open') {
@@ -762,6 +778,23 @@ function emptyRow(id: string): Row {
 }
 
 // ---- The databases a button names -------------------------------------------------------------------------------------
+
+/** The databases whose rows a press of `button` reads, this one (`own`) among them when a step reads or adds to its rows:
+ * what a row's page, which reads no database's rows of its own, reads for the press. */
+export function pressDatabases(button: Button, database: Database, own: string): string[] {
+	const out = new Set<string>();
+	for (const step of button.steps) {
+		if (step.kind === 'add') out.add(step.db ?? own);
+		if (step.kind !== 'edit' && step.kind !== 'icon') continue;
+		const target = step.target;
+		if (target.of === 'db') out.add(target.db ?? own);
+		if (target.of === 'rel') {
+			const rel = fieldOf(database, target.prop);
+			if (rel?.type === 'relation' && rel.target !== undefined) out.add(rel.target);
+		}
+	}
+	return [...out];
+}
 
 /** The other databases the buttons of `database` name: what a press reads beside its own (a relation's are read
  * already). */

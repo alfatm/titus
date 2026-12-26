@@ -2,8 +2,9 @@
 // other side names is joined once, its document (for its properties) and its rows (for their titles and for the other
 // side read backwards). The page keeps them, since a lock remakes the view and what was typed into a related row must
 // not go with it: every hold the page has on its own rows it has on these. A database a button's steps add rows to or
-// change is joined so too, so a press finds it read (D-071), and each database further away that a rollup reads there,
-// at most three away (D-061). A database with none of these joins nothing.
+// change is joined so too, so a press finds it read (D-071); on a row's page, which reads no database's rows as it opens,
+// once a press needs it, and from then on while the page stands, so the press's *Undo* finds it. So is each database
+// further away that a rollup reads there, at most three away (D-061). A database with none of these joins nothing.
 //
 // A cell of the other side holds nothing: setting it writes into the rows that hold the relation, raw, one change each,
 // and the page's one Ctrl+Z takes them back with the step's other cells, a row's id naming the store it is in.
@@ -55,6 +56,8 @@ export interface RelatedDeps {
 	/** The page's own database, which a relation to itself reads: its page always, its rows when the page reads them (a
 	 * database's page does, a row's page does not). Never made, left or destroyed here. */
 	own?: { page: RelatedPage; rows?: RelatedRows };
+	/** A database only a button names is joined while a press holds it (`hold`), not as the page opens: a row's page. */
+	buttonsOnPress?: boolean;
 }
 
 export type { RelatedState };
@@ -131,6 +134,8 @@ export class RelatedDatabases {
 	/** The properties last followed, followed again when a database joined changes its own. */
 	#followed: Database | null = null;
 	#again = false;
+	/** The databases a press held read: kept while the page stands. */
+	readonly #held = new Set<string>();
 	readonly #deps: RelatedDeps;
 	#leaveTimer: ReturnType<typeof setTimeout> | null = null;
 	#destroyed = false;
@@ -146,7 +151,7 @@ export class RelatedDatabases {
 		if (this.#destroyed) return;
 		this.#followed = database;
 		this.#named = this.namedBy(database);
-		this.joinNamed();
+		this.joinAll(this.#named);
 		this.leave();
 	}
 
@@ -157,15 +162,47 @@ export class RelatedDatabases {
 		for (const property of database.properties) {
 			if (property.type === 'relation' && property.target !== undefined) named.add(property.target);
 		}
-		for (const target of buttonDatabases(database, this.id)) named.add(target);
+		if (this.#deps.buttonsOnPress !== true) for (const target of buttonDatabases(database, this.id)) named.add(target);
 		for (const target of reachedBy(this.id, database, (t) => this.database(t))) named.add(target);
 		return named;
 	}
 
-	/** Join each database named and not joined yet. */
-	private joinNamed(): void {
+	/** Hold `targets` read, each joined once, while the page stands: what a press reads beside what the properties name. */
+	hold(targets: readonly string[]): void {
+		if (this.#destroyed) return;
+		for (const target of targets) this.#held.add(target);
+		this.joinAll(targets);
+	}
+
+	/** Answered once none of `targets` is being read any more, or after `ms`. */
+	settled(targets: readonly string[], ms = READ_WAIT_MS): Promise<void> {
+		const reading = (): boolean => !this.#destroyed && targets.some((target) => this.state(target) === 'reading');
+		if (!reading()) return Promise.resolve();
+		return new Promise((resolve) => {
+			let done = false;
+			let stop: (() => void) | null = null;
+			const finish = (): void => {
+				if (done) return;
+				done = true;
+				clearTimeout(timer);
+				// the watch is ended once it has run out, never from inside its own run
+				queueMicrotask(() => stop?.());
+				resolve();
+			};
+			const timer = setTimeout(finish, ms);
+			stop = $effect.root(() => {
+				$effect(() => {
+					if (!reading()) finish();
+				});
+			});
+			if (done) stop();
+		});
+	}
+
+	/** Join each of `targets` not joined yet. */
+	private joinAll(targets: Iterable<string>): void {
 		let next: Map<string, Joined> | null = null;
-		for (const target of this.#named) {
+		for (const target of targets) {
 			if (this.#joined.has(target)) continue;
 			next ??= new Map(this.#joined);
 			next.set(target, this.join(target));
@@ -324,7 +361,7 @@ export class RelatedDatabases {
 			const database = this.#followed;
 			if (this.#destroyed || database === null) return;
 			this.#named = new Set([...this.#named, ...this.namedBy(database)]);
-			this.joinNamed();
+			this.joinAll(this.#named);
 		});
 	}
 
@@ -358,7 +395,7 @@ export class RelatedDatabases {
 		let next: Map<string, Joined> | null = null;
 		let waiting = false;
 		for (const [target, joined] of this.#joined) {
-			if (this.#named.has(target)) continue;
+			if (this.#named.has(target) || this.#held.has(target)) continue;
 			if (joined.unsaved()) {
 				waiting = true;
 				continue;
@@ -631,7 +668,8 @@ export function relationsOf(
 			const edit = related.edit(target);
 			if (edit === null || !edit.deleteProperty(other)) return null;
 			return () => void edit.restoreProperty(other);
-		}
+		},
+		hold: (targets) => related.hold(targets)
 	};
 }
 

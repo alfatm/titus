@@ -37,6 +37,7 @@ import {
 } from '@lucide/svelte';
 
 import type { Page } from '#lib/api/generated';
+import type { PageTarget } from '#lib/editor/page-ops';
 import * as m from '#lib/paraglide/messages.js';
 import { pathOf } from '#lib/search/search';
 import { opKind } from '../filter';
@@ -290,6 +291,12 @@ export function wordsOf(members: readonly { id: string; name: string }[], now: D
 
 /** The databases of `tree` a relation may name (D-055): the database `self` first (one the tree leaves out, under the
  * words *This database*), then the others in the tree's order, each with the titles above it. */
+/** Every page of the tree as the app's page picker lists one: its title, its icon, its parent's title. */
+export function pageTargets(tree: readonly Page[]): PageTarget[] {
+	const titles = new Map(tree.map((page) => [page.id, page.title]));
+	return tree.map((page) => ({ id: page.id, title: page.title, icon: page.icon ?? null, parentTitle: page.parent_id == null ? '' : (titles.get(page.parent_id) ?? '') }));
+}
+
 export function relatedTargets(tree: readonly Page[], self: string, untitled: string): RelatedTarget[] {
 	const out: RelatedTarget[] = [];
 	for (const page of tree) {

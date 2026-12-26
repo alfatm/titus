@@ -333,7 +333,7 @@ describe('a press worked out', () => {
 		const second = edit(f);
 		f.buttons.setStepSet(f.button, second, f.ids.num, { plus: 1 });
 		const p = press(f, row(R1, { [f.ids.text]: { text: 'bug' } }));
-		expect(p.asks).toEqual([{ text: 'Close bug?', ok: 'Close', cancel: '' }]);
+		expect(p.asks).toEqual([{ step: 1, text: 'Close bug?', ok: 'Close', cancel: '' }]);
 		expect(writes(p, 0)).toEqual([[R1, f.ids.check, { check: true }]]);
 		expect(writes(p, 1)).toEqual([[R1, f.ids.num, { number: 1 }]]);
 	});

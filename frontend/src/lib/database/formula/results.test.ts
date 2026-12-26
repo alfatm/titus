@@ -161,7 +161,8 @@ describe('what a view sets on a formula', () => {
 		const out = withResults(raw, withFormulas([], fieldsOf(raw), formulasOf(raw), words()).columns).views[0];
 		expect(out.filter).toBeNull();
 		expect(out.columns.find((c) => c.prop === f)?.calc).toBeUndefined();
-		expect(out.group).toBeUndefined();
+		// a text is grouped by too (D-072): the group stands
+		expect(out.group).toBe(f);
 		expect(out.date).toBeUndefined();
 		expect(out.sorts).toEqual([{ prop: f }]);
 		const view = doc.getMap('views').get(raw.views[0].id) as Y.Map<unknown>;
@@ -175,11 +176,12 @@ describe('what a view sets on a formula', () => {
 		expect(again.columns.find((c) => c.prop === f)?.calc).toBe('sum');
 	});
 
-	// Mutation: a board whose formula group no longer fits left grouped by nothing instead of its first status.
-	it('falls a board back to its first status when its formula group no longer fits', () => {
-		const db0 = database([prop('s', 'status'), formula('f', '"x"')]);
-		const db = { ...db0, views: [view(db0, { kind: 'board', group: 'f' })] };
-		expect(seen(db, []).db.views[0].group).toBe('s');
+	// Mutation: a board whose worked-out group no longer fits (a rollup of files, D-072) left grouped by nothing instead
+	// of its first status.
+	it('falls a board back to its first status when its worked-out group no longer fits', () => {
+		const db0 = database([prop('s', 'status'), prop('r', 'rollup', { relation: 'x', of: 'y', rollup: 'show' })]);
+		const db = { ...db0, views: [view(db0, { kind: 'board', group: 'r' })] };
+		expect(withResults(db, new Map([['r', { type: 'files' as const }]])).views[0].group).toBe('s');
 	});
 });
 

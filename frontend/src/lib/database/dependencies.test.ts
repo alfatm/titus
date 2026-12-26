@@ -63,14 +63,16 @@ function shift(rows: Row[], changes: CellChange[], settings: DepSettings = OVERL
 
 describe('the property and its settings', () => {
 	// Mutation: the role read off another database's relation or an other side, the last of two taken, or a relation
-	// holding the role `parent` offered for dependencies (one relation holding both roles).
+	// holding the role `parent` offered for dependencies (one relation holding both roles), or a rollup showing a
+	// relation's rows offered as a relation.
 	it('is the first relation to this database holding its value and carrying the role', () => {
 		const side = prop('s', 'relation', { target: SELF, mirror: 'w' });
 		const other = prop('o', 'relation', { target: OTHER, role: 'blocked_by' });
 		const second = prop('w2', 'relation', { target: SELF, role: 'blocked_by' });
 		const parent = prop('p', 'relation', { target: SELF, role: 'parent' });
 		const plain = prop('n', 'relation', { target: SELF });
-		const db = database([other, side, W, second, parent, plain]);
+		const rolled: Property = { ...prop('r', 'relation', { target: SELF }), computed: true };
+		const db = database([other, side, W, second, parent, plain, rolled]);
 		expect(blockedByProperty(db, SELF)?.id).toBe('w');
 		expect(blockingProperty(db, W)?.id).toBe('s');
 		expect(blockedByProperty(database([other, side]), SELF)).toBeUndefined();

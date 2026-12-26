@@ -227,8 +227,9 @@
 	import type { CsvChoices, CsvPlan } from '../csv-merge';
 	import { DatabaseEdit } from '../edit';
 	import { applyFilter } from '../filter';
-	import { groupRows, presetValues } from '../group';
-	import type { Group } from '../group';
+	import { allGroups, groupRows, groupWait, laneKey, leavesOf, levelsOf } from '../group';
+	import type { Group, Level } from '../group';
+	import { presetValues } from '../group-move';
 	import { OwnView } from '../own-view.svelte';
 	import { RowPreviews } from '../previews.svelte';
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
@@ -274,7 +275,7 @@
 	import type { RowFiles } from './files-context';
 	import { filterBy } from './filter-edit';
 	import { withFaults } from './formula-words';
-	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
+	import { fieldName, kindLabel, pageTargets, relatedTargets, wordsOf } from './labels';
 	import AutomationsMenu from './AutomationsMenu.svelte';
 	import RowsBar from './RowsBar.svelte';
 	import { duplicateRowTemplate, makeRowTemplate, templateName, trashRowTemplate } from './row-template-acts';
@@ -288,14 +289,13 @@
 	import DatabaseForm from './form/DatabaseForm.svelte';
 	import { FeedBodies } from '../feed-bodies.svelte';
 	import DatabaseFeed from './feed/DatabaseFeed.svelte';
-	import { PRESS_ASK, PRESS_MAX, planPress } from '../buttons';
-	import type { PressPart } from '../buttons';
+	import type { PressWrite } from '../buttons';
 	import type { RelatedState } from '../types';
 	import { setRowButtons } from './button-context';
-	import type { PressQuestion } from './button-context';
 	import { buttonHint, faultWords } from './button-words';
 	import type { ButtonWords } from './button-words';
 	import ButtonAsk from './ButtonAsk.svelte';
+	import { ButtonPresses } from './press.svelte';
 
 	let {
 		doc,
@@ -535,6 +535,31 @@
 	// kind stays stored and groups nothing here.
 	const grouped = $derived(view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
+	// ---- How the view groups (D-072) ----
+	/** The levels the view groups by, as they read against the database: none, one, or two. */
+	const groupLevels = $derived(grouped ? levelsOf(view, database, words) : []);
+	/** The groups that hold rows, in order: each group's own groups in two levels. */
+	const leaves = $derived(leavesOf(groups));
+	/** Where a related database grouped by stands while it is not read: the view says so in place of its groups. */
+	const groupWaits = $derived(groupWait(groupLevels, database, words));
+	/** Every group of the rows this member sees at each level, hidden and empty ones too, with their counts: the view's
+	 * settings list them. Worked out only while the settings are open. */
+	const groupsAll = $derived(groupLevels[0] === undefined ? [] : allGroups(list, groupLevels[0], words, view.kind === 'board'));
+	const subgroupsAll = $derived(groupLevels[1] === undefined ? [] : allGroups(list, groupLevels[1], words));
+	/** What a row made in `group` is given by the view's levels: its key at each. */
+	function groupPresets(group: Group | null): Array<{ level: Level; key: string }> {
+		if (group === null) return [];
+		return groupLevels.flatMap((level, i) => {
+			const key = group.path[i];
+			return key === undefined ? [] : [{ level, key }];
+		});
+	}
+	/** Whether `group` is folded, or stands within a folded one; on a board, whether it stands in a folded lane. */
+	function shut(group: Group): boolean {
+		const sub = group.path[1];
+		if (view.kind === 'board') return sub !== undefined && folded.has(laneKey(sub));
+		return folded.has(group.key) || (group.within !== undefined && folded.has(group.within.key));
+	}
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
 	function holdPlace(rowsNow: Row[], row: string | null, order: string[] | null): Row[] {
@@ -645,7 +670,7 @@
 		const base = { rows: rowsById, tree, open: query.trim() === '' ? opened : ('all' as const), add: !readonly };
 		const out = new Map<string | null, readonly SubLine[]>();
 		if (!grouped) out.set(null, subLines({ ...base, shown: list, dim: true }));
-		else for (const group of groups) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
+		else for (const group of leaves) out.set(group.key, subLines({ ...base, shown: group.rows, dim: false }));
 		return out;
 	});
 
@@ -858,24 +883,6 @@
 
 	// ---- Buttons (D-071) ----------------------------------------------------------------------------------------------
 
-	/** The presses running here, by `row prop`: a second press of one does nothing while it runs. */
-	let pressing = $state.raw<ReadonlySet<string>>(new Set());
-	/** The question a press asks now; null while none. */
-	let pressAsk = $state<PressQuestion | null>(null);
-
-	/** Ask `question` and wait for the answer: true for its yes. */
-	function askPress(question: Omit<PressQuestion, 'answer'>): Promise<boolean> {
-		return new Promise((done) => {
-			pressAsk = {
-				...question,
-				answer: (yes) => {
-					pressAsk = null;
-					done(yes);
-				}
-			};
-		});
-	}
-
 	/** What the words of this database's buttons read. */
 	const buttonWords = $derived<ButtonWords>({
 		database: raw,
@@ -893,73 +900,47 @@
 		return state === 'ready' && read !== undefined ? read : state === 'ready' ? 'reading' : state;
 	}
 
-	/** Press `row`'s button `prop`: worked out whole first, refused whole when a step is at fault or a database it needs
-	 * cannot be read; asked first past `PRESS_ASK` rows, refused past `PRESS_MAX`; then each part between two questions
-	 * written as one step of Ctrl+Z, what follows a question refused left undone. */
-	async function pressButton(row: string, prop: string): Promise<void> {
-		const key = `${row} ${prop}`;
-		const button = raw.properties.find((p) => p.id === prop)?.button;
-		const pressed = all.find((one) => one.id === row);
-		if (readonly || pressing.has(key) || button === undefined || pressed === undefined) return;
-		const name = fieldName(fieldOf(raw, prop) ?? { id: prop, name: '', type: 'button', options: [] });
-		const worked = planPress(button, {
-			id,
-			database: raw,
-			seen: database,
-			other: standing,
-			row: pressed,
-			rows: (db) => (db === id ? all : related.source(db)?.rows),
-			automations,
-			acted: { ...acted(), now: nowOf(new Date()) },
-			words,
-			newRow: () => crypto.randomUUID()
-		});
-		if ('fault' in worked) {
-			toast(m.db_btn_refused({ n: worked.step + 1, why: faultWords(worked.fault, undefined, buttonWords) }));
-			return;
-		}
-		if (worked.changes > PRESS_MAX) {
-			toast(m.db_btn_too_many({ name, n: worked.changes }));
-			return;
-		}
-		pressing = new Set([...pressing, key]);
-		try {
-			if (worked.changes > PRESS_ASK) {
-				const yes = await askPress({ title: m.db_btn_many_title({ n: worked.changes }), text: m.db_btn_many_body({ name, n: worked.changes }), ok: m.db_btn_many_ok(), cancel: '' });
-				if (!yes) return;
-			}
-			const madeRows = new Map<string, string[]>();
-			for (let i = 0; i < worked.parts.length; i++) {
-				if (i > 0) {
-					const ask = worked.asks[i - 1];
-					const yes = await askPress({ title: name, text: ask.text === '' ? m.db_btn_ask_default() : ask.text, ok: ask.ok, cancel: ask.cancel });
-					if (!yes) break;
-				}
-				writePart(worked.parts[i], madeRows);
-			}
-			const madeIds = [...madeRows.values()].flat();
-			if (madeIds.length > 0) {
-				toast(m.db_btn_made({ n: madeIds.length }), {
-					action: {
-						label: m.toast_undo(),
-						run: () => {
-							for (const [db, ids] of madeRows) void (db === id ? store : related.store(db))?.trashMany(ids);
-						}
-					}
-				});
-			}
-		} finally {
-			const next = new Set(pressing);
-			next.delete(key);
-			pressing = next;
-		}
-	}
+	/** The presses of this view's buttons: the databases they need are read with the view, its rows written as a cell
+	 * written by hand is. */
+	// svelte-ignore state_referenced_locally
+	const presses = new ButtonPresses({
+		id,
+		button: (prop) => {
+			const button = raw.properties.find((p) => p.id === prop)?.button;
+			return button === undefined ? undefined : { button, name: fieldName(fieldOf(raw, prop) ?? { id: prop, name: '', type: 'button', options: [] }) };
+		},
+		off: () => (readonly ? m.db_btn_off_trash() : undefined),
+		need: (dbs) => {
+			const others = dbs.filter((db) => db !== id);
+			related.hold(others);
+			return related.settled(others);
+		},
+		world: (row) => {
+			const pressed = all.find((one) => one.id === row);
+			if (pressed === undefined) return undefined;
+			return {
+				id,
+				database: raw,
+				seen: database,
+				other: standing,
+				row: pressed,
+				rows: (db) => (db === id ? all : related.source(db)?.rows),
+				automations,
+				acted: { ...acted(), now: nowOf(new Date()) },
+				words
+			};
+		},
+		fault: (fault) => faultWords(fault, undefined, buttonWords),
+		write: writePress,
+		store: (db) => (db === id ? store : related.store(db)),
+		open: (row, db, page) => openRow(row, page || db === null ? 'page' : 'panel')
+	});
+	onDestroy(() => presses.destroy());
 
-	/** Write one part of a press: its cells as one step of Ctrl+Z, wherever their rows stand (this database's as a cell
-	 * written by hand, its automations and what waits moving along; another's as they are), its rows made, its icons
-	 * set, then what it opens. */
-	function writePart(part: PressPart, madeRows: Map<string, string[]>): void {
-		const mine = part.writes.filter((w) => w.db === id).map((w) => ({ row: w.row, field: w.field, value: w.value }));
+	/** Write a part's cells as one step of Ctrl+Z, wherever their rows stand: this database's as a cell written by hand,
+	 * its automations and what waits moving along; another's as they are. */
+	function writePress(writes: readonly PressWrite[]): void {
+		const mine = writes.filter((w) => w.db === id).map((w) => ({ row: w.row, field: w.field, value: w.value }));
 		const steps = plan();
 		const before = rowsById;
 		const step = withAutomations(automations, raw, mine, (row, p) => store.stored(row, p), acted());
@@ -967,46 +948,19 @@
 		const more = steps === undefined ? [] : followed(steps, before, changes);
 		const theirs: CellChange[] = [];
 		const byDb = new Map<string, CellSet[]>();
-		for (const w of part.writes) {
+		for (const w of writes) {
 			if (w.db === id) continue;
 			byDb.set(w.db, [...(byDb.get(w.db) ?? []), { row: w.row, field: w.field, value: w.value }]);
 		}
 		for (const [db, cells] of byDb) theirs.push(...(related.store(db)?.set(cells, (target, one) => related.row(target, one)) ?? []));
 		undo?.record([...changes, ...more, ...theirs]);
 		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
-		for (const one of part.made) {
-			const into = one.db === id ? store : related.store(one.db);
-			const made = into?.create(into.rows.at(-1)?.id ?? null, [{ id: one.id, title: one.title, icon: null, values: one.values }]) ?? [];
-			madeRows.set(one.db, [...(madeRows.get(one.db) ?? []), ...made]);
-		}
-		void setIcons(part.icons);
-		for (const open of part.opens) {
-			if ('url' in open) window.open(open.url, '_blank', 'noopener');
-			else openRow(open.row, open.page || open.db === null ? 'page' : 'panel');
-		}
-	}
-
-	/** Set each row's icon, at most six at once; a refusal said once with how many. Not taken back by Ctrl+Z. */
-	async function setIcons(icons: PressPart['icons']): Promise<void> {
-		let refused = 0;
-		const queue = [...icons];
-		const next = async (): Promise<void> => {
-			for (let one = queue.shift(); one !== undefined; one = queue.shift()) {
-				try {
-					await api.pagesservice.setHeader.call({ id: one.row, icon: one.icon });
-				} catch {
-					refused++;
-				}
-			}
-		};
-		await Promise.all(Array.from({ length: Math.min(6, queue.length) }, next));
-		if (refused > 0) toast(m.db_btn_icons_refused({ n: refused }));
 	}
 
 	// svelte-ignore state_referenced_locally
 	setRowButtons({
-		off: (row, prop) => (readonly ? m.db_btn_off_trash() : pressing.has(`${row} ${prop}`) ? m.db_btn_off_running() : undefined),
-		press: (row, prop) => void pressButton(row, prop),
+		off: (row, prop) => presses.off(row, prop),
+		press: (row, prop) => void presses.press(row, prop),
 		hint: (prop) => buttonHint(raw.properties.find((p) => p.id === prop)?.button, buttonWords)
 	});
 
@@ -1027,6 +981,8 @@
 		? null
 		: {
 				...relationsOf(related, (row, prop) => store.stored(row, prop), () => targets),
+				// the pages a button's step may open (D-071)
+				pages: () => (treeQuery.data === undefined ? undefined : pageTargets(treeQuery.data)),
 				// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
 				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 			};
@@ -1039,8 +995,7 @@
 	 * standing over the template's (D-060). Its id; null when none is made. */
 	function addRow(group: Group | null, first: boolean, day?: string, from: string | null = defaultTemplate, under?: { parent: string; after: string }): string | null {
 		if (readonly) return null;
-		const groupBy = view.group;
-		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const values = presetValues(shown.filter, groupPresets(group), database);
 		if (under !== undefined && parentField !== undefined) values.set(parentField.id, { rows: [under.parent] });
 		const dated = view.date === undefined ? undefined : fieldOf(database, view.date);
 		// a date worked out (a formula's) is nobody's to write: the row is made with nothing of it
@@ -1060,8 +1015,7 @@
 	 * was pasted. */
 	function addRows(group: Group | null, made: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>): void {
 		if (readonly || made.length === 0) return;
-		const groupBy = view.group;
-		const preset = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		const preset = presetValues(shown.filter, groupPresets(group), database);
 		const after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		store.create(
 			after,
@@ -1310,7 +1264,7 @@
 			titleName: fieldName({ id: TITLE, name: database.titleName, type: 'title', options: [] }),
 			properties: database.properties.map((p) => ({ ...p, name: fieldName(p) }))
 		};
-		const text = toCsv(grouped ? groupedOnce(groups) : list, view, named, words);
+		const text = toCsv(grouped ? groupedOnce(leaves) : list, view, named, words);
 		const viewName = view.name.trim() === '' ? kindLabel(view.kind) : view.name;
 		download(new Blob([text], { type: 'text/csv;charset=utf-8' }), csvFileName(source.getText('title').toString(), viewName, words.untitled));
 	}
@@ -1693,7 +1647,7 @@
 		if (view.kind === 'timeline') return timelineView?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
-			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
+			const card = leaves.find((g) => g.rows.length > 0)?.rows[0];
 			return card !== undefined && focusCard(card.id);
 		}
 		return focusRow(first.id);
@@ -1720,16 +1674,18 @@
 		if (view.kind === 'chart') return chartWalk?.view === view.id ? chartWalk.rows : list.map((row) => row.id);
 		if (nest !== null) {
 			const drawn: string[] = [];
+			const byKey = new Map(leaves.map((g) => [g.key, g]));
 			for (const [key, lines] of nest) {
-				if (key !== null && folded.has(key)) continue;
+				const group = key === null ? undefined : byKey.get(key);
+				if (group !== undefined && shut(group)) continue;
 				for (const one of lines) if (one.kind === 'row' && !one.dimmed) drawn.push(one.row.id);
 			}
 			return [...new Set(drawn)];
 		}
 		if (!grouped) return list.map((row) => row.id);
 		const ids = new Set<string>();
-		for (const group of groups) {
-			if (view.kind !== 'board' && folded.has(group.key)) continue;
+		for (const group of leaves) {
+			if (shut(group)) continue;
 			for (const row of group.rows) ids.add(row.id);
 		}
 		return [...ids];
@@ -1979,11 +1935,25 @@
 			onopen={(row) => openRow(row, 'panel')}
 			ondeleted={deleted}
 		/>
+	{:else if groupWaits !== undefined}
+		<!-- the related database grouped by is not read: no group of *No …* stands for a moment in its place (D-072) -->
+		{#if groupWaits === 'reading'}
+			<div class="db-quiet" aria-busy="true" data-groups-reading>
+				<span class="sr">{m.db_related_reading()}</span>
+				<i></i><i></i><i></i>
+			</div>
+		{:else}
+			<p class="db-unread" data-groups-unread>
+				{groupWaits === 'trashed' ? m.db_related_trashed() : groupWaits === 'gone' ? m.db_related_gone() : m.db_related_refused()}
+			</p>
+		{/if}
 	{:else if view.kind === 'board'}
 		<DatabaseBoard
 			{database}
 			{view}
 			{groups}
+			{folded}
+			onfold={fold}
 			total={all.length}
 			{words}
 			{edit}
@@ -2234,6 +2204,8 @@
 		onopenall={nesting ? openAll : undefined}
 		{ownViews}
 		onlayout={() => (layoutOpen = true)}
+		groups={groupsAll}
+		subgroups={subgroupsAll}
 	/>
 {/if}
 
@@ -2266,9 +2238,9 @@
 	/>
 {/if}
 
-{#if pressAsk !== null}
-	{#key pressAsk}
-		<ButtonAsk question={pressAsk} />
+{#if presses.question !== null}
+	{#key presses.question}
+		<ButtonAsk question={presses.question} />
 	{/key}
 {/if}
 
@@ -2452,6 +2424,12 @@
 		color: var(--fg);
 		font: inherit;
 		cursor: pointer;
+	}
+
+	.db-unread {
+		margin: 0;
+		padding: 14px 8px;
+		color: var(--muted);
 	}
 
 	/* offidia's quiet lines while the rows are on their way: faint bars where rows will stand, nothing to read. */

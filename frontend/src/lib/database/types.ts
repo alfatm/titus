@@ -6,6 +6,7 @@
 import type { Button } from './buttons';
 import type { ChartStored } from './chart';
 import type { DepShift } from './dependencies';
+import type { GroupSettings } from './group';
 import type { StoredForm } from './form';
 import type { Role, SubMode } from './sub-items';
 
@@ -71,6 +72,12 @@ const OWN_FACTS: ReadonlySet<PropertyType | 'title'> = new Set(['created_at', 'c
  * be written asks this. */
 export function isComputed(field: Pick<Field, 'type' | 'computed'>): boolean {
 	return field.computed === true || field.type === 'formula' || field.type === 'rollup' || OWN_FACTS.has(field.type) || holdsNothing(field);
+}
+
+/** Whether `field` is a relation of its database, its other side too, and not a rollup showing a relation's rows, which
+ * its readers see under that type (D-061): what a rollup may read through, a button's step name, a role be given to. */
+export function isRelation(field: Pick<Field, 'type' | 'computed'>): boolean {
+	return field.type === 'relation' && field.computed !== true;
 }
 
 // A button (D-071) holds no value in a row: nothing is written into it, nor read from it by a filter, a sort, a group,
@@ -303,6 +310,13 @@ export interface View {
 	columns: Column[];
 	/** The property grouped by, live and of a type grouped by; a board falls back to the first status, then select. */
 	group?: string;
+	/** How the groups are made (D-072), each setting kept under a key of its own beside `group`; absent: the defaults. */
+	grouping?: GroupSettings;
+	/** The property grouped by within each group (D-072): live, of a type grouped by, not `group`'s; read only beside a
+	 * `group`. Kept on every kind, drawn by a table, a list, a gallery and a board. */
+	subgroup?: string;
+	/** How the groups within groups are made, under keys of their own as `grouping`. */
+	subgrouping?: GroupSettings;
 	hideEmpty: boolean;
 	filter: Filter | null;
 	sorts: Sort[];

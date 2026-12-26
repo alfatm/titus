@@ -9,7 +9,7 @@
 import { isDone } from './sub-items';
 import type { PickRule } from './sub-items';
 import { dayNumber, dayOfNumber, fixedBy, spanOf, spanWrites } from './timeline';
-import { fieldOf, isComputed } from './types';
+import { fieldOf, isComputed, isRelation } from './types';
 import type { Database, Field, Property, Row, Value, View } from './types';
 
 /** How the rows that wait move when what they wait for moves: `overlap`, only when they would start before it ends;
@@ -32,7 +32,7 @@ export function blockingProperty(database: Database, blockedBy: Property): Prope
 /** The relations of `database` (page `id`) dependencies may be turned on over: those holding a value, pointing at
  * itself and carrying no role, so one relation never holds two. */
 export function blockedByCandidates(database: Database, id: string): Property[] {
-	return database.properties.filter((p) => p.type === 'relation' && p.mirror === undefined && p.target === id && p.role === undefined);
+	return database.properties.filter((p) => isRelation(p) && p.mirror === undefined && p.target === id && p.role === undefined);
 }
 
 /** The settings of the plan, as `blockedBy` holds them: a shift that is none of the others reads `overlap`, weekends

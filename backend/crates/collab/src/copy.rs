@@ -11,7 +11,10 @@
 //!
 //! A relation (D-055) names pages: the database a property points at (`target`) and the rows a value holds (`rows`).
 //! A page of the copied set is named as its copy, as a link is; every other stays, so a copy names the same related
-//! rows, and a relation to itself, or between two databases copied together, names the copies.
+//! rows, and a relation to itself, or between two databases copied together, names the copies. So do the pages a
+//! button's steps name (D-071: the database a step adds to or reads, the page it opens, the rows a set writes) and the
+//! related rows a filter's condition names, a view's or a step's; and so would an automation's sets (D-069), which go
+//! with the copy as its properties do.
 
 use crate::values::any_of;
 use erris::prelude::*;
@@ -97,6 +100,10 @@ const SUB_PAGE: &str = "page";
 const PROPS: &str = "props";
 const VIEWS: &str = "views";
 const VALUES: &str = "values";
+/// A database's automations (D-069).
+const AUTOMATIONS: &str = "automations";
+/// The sections of its rows' pages (D-070), which its properties name.
+const SECTIONS: &str = "sections";
 
 /// What a copy needs to know of an original before any copy is built.
 #[derive(Debug)]
@@ -206,7 +213,7 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
     let copy_blocks = copy.get_or_insert_map(BLOCKS);
     // A database's and a row's roots, read only where the original holds them: a page without them gains none.
     let mut database_roots: Vec<(&str, MapRef, MapRef)> = Vec::new();
-    for name in [PROPS, VIEWS, VALUES] {
+    for name in [PROPS, VIEWS, VALUES, AUTOMATIONS, SECTIONS] {
         let held = original.transact().get_map(name);
         if let Some(source) = held {
             database_roots.push((name, source, copy.get_or_insert_map(name)));
@@ -272,7 +279,8 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             written = true;
         }
 
-        // 6. A database's properties and views and a row's values, as they stand under their own ids.
+        // 6. A database's properties, views, automations and sections and a row's values, as they stand under their
+        // own ids.
         for (name, source, target) in &database_roots {
             let maps = *name != VALUES;
             let carried = copy_database_root(source, &read, target, &mut txn, name, maps, spec)?;
@@ -340,45 +348,139 @@ fn copy_database_root<T: ReadTxn>(
 /// the related rows: the client's names (`database/`).
 const TARGET: &str = "target";
 const ROWS: &str = "rows";
+/// A button's steps on its property, a step's or an automation's sets, the value a set writes, a step's database and
+/// the page it opens (D-071), a view's or a step's filter with its conditions' `items` and `value`: the client's names.
+const STEPS: &str = "steps";
+const SETS: &str = "sets";
+const VALUE: &str = "value";
+const DB: &str = "db";
+const OPENED_PAGE: &str = "page";
+const FILTER: &str = "filter";
+const ITEMS: &str = "items";
 
-/// The plain value `held`, found under `key` at `path` of a database's or a row's document, as its copy holds it: a
-/// property's `target` (at `props.<id>`) and the ids of a row's `rows` value (at `values`) that name a page of
-/// the set name its copy; everything else, and a value none of whose ids change, as it stood. A row that is itself the
-/// page copied is named as it stood too: its database is not copied, so its copy is a new row beside it, and what was
-/// related to the row is not related to that one.
+/// Where under a database's or a row's document `path` stands, as far as it names pages.
+#[derive(Debug, PartialEq, Eq)]
+enum Place {
+    /// A property: `props.<id>`.
+    Property,
+    /// A button's step: `props.<id>.steps.<id>`.
+    Step,
+    /// What a step or an automation sets: `props.<id>.steps.<id>.sets`, `automations.<id>.sets`.
+    Sets,
+    /// A view: `views.<id>`.
+    View,
+    /// A row's values: `values`.
+    Values,
+    /// Anything else.
+    Other,
+}
+
+fn place_of(path: &str) -> Place {
+    let parts: Vec<&str> = path.split('.').collect();
+    match parts.as_slice() {
+        [VALUES] => Place::Values,
+        [PROPS, _] => Place::Property,
+        [PROPS, _, STEPS, _] => Place::Step,
+        [PROPS, _, STEPS, _, SETS] | [AUTOMATIONS, _, SETS] => Place::Sets,
+        [VIEWS, _] => Place::View,
+        _ => Place::Other,
+    }
+}
+
+/// The plain value `held`, found under `key` at `path` of a database's or a row's document, as its copy holds it: what
+/// names a page of the set names its copy, everything else, and a value none of whose ids change, as it stood. A
+/// property's `target`; a step's database and the page it opens; the rows of a row's relation value and of a value a
+/// set writes; the related row a filter's condition names, a view's or a step's. A row that is itself the page copied
+/// is named as it stood: its database is not copied, so its copy is a new row beside it, and what was related to the
+/// row is not related to that one.
 fn relation_remapped(path: &str, key: &str, held: Any, spec: &CopySpec<'_>) -> Any {
-    let property = path.strip_prefix("props.").is_some_and(|id| !id.contains('.'));
-    if property && key == TARGET {
-        return remapped_page(&held, spec.remap).unwrap_or(held);
+    match place_of(path) {
+        Place::Property if key == TARGET => remapped_page(&held, spec.remap).unwrap_or(held),
+        Place::Step if key == DB || key == OPENED_PAGE => remapped_page(&held, spec.remap).unwrap_or(held),
+        Place::Step | Place::View if key == FILTER => filter_remapped(&held, spec).unwrap_or(held),
+        Place::Values => rows_remapped(&held, spec).unwrap_or(held),
+        Place::Sets => set_remapped(&held, spec).unwrap_or(held),
+        _ => held,
     }
-    if path != VALUES {
-        return held;
-    }
-    let Any::Map(fields) = &held else {
-        return held;
+}
+
+/// A row's id as its copy names it: the copy of a row of the set, but for the page copied itself; `None` when it stays.
+fn remapped_row(held: &Any, spec: &CopySpec<'_>) -> Option<Any> {
+    remapped_page(held, spec.remap).filter(|_| !names(held, spec.top))
+}
+
+/// A value `{ rows: [...] }` with the rows of the set named as their copies; `None` when none changes or it holds no
+/// rows.
+fn rows_remapped(held: &Any, spec: &CopySpec<'_>) -> Option<Any> {
+    let Any::Map(fields) = held else {
+        return None;
     };
     let Some(Any::Array(rows)) = fields.get(ROWS) else {
-        return held;
+        return None;
     };
     let mut changed = false;
     let ids: Vec<Any> = rows
         .iter()
         .map(|row| {
-            match remapped_page(row, spec.remap) {
-                Some(copy) if !names(row, spec.top) => {
-                    changed = true;
-                    copy
-                }
-                _ => row.clone(),
-            }
+            let copy = remapped_row(row, spec);
+            changed |= copy.is_some();
+            copy.unwrap_or_else(|| row.clone())
         })
         .collect();
     if !changed {
-        return held;
+        return None;
     }
     let mut fields: HashMap<String, Any> = (**fields).clone();
     fields.insert(ROWS.to_owned(), Any::Array(ids.into()));
-    Any::Map(fields.into())
+    Some(Any::Map(fields.into()))
+}
+
+/// A set `{ value: { rows: [...] }, mode? }` with the rows of its value re-pointed; `None` when none changes.
+fn set_remapped(held: &Any, spec: &CopySpec<'_>) -> Option<Any> {
+    let Any::Map(fields) = held else {
+        return None;
+    };
+    let value = rows_remapped(fields.get(VALUE)?, spec)?;
+    let mut fields: HashMap<String, Any> = (**fields).clone();
+    fields.insert(VALUE.to_owned(), value);
+    Some(Any::Map(fields.into()))
+}
+
+/// A filter `{ op, items: [...] }` with each condition's `value` that names a row of the set (a relation's condition
+/// compares by the related row's id) named as its copy, nested filters alike; `None` when none changes.
+fn filter_remapped(held: &Any, spec: &CopySpec<'_>) -> Option<Any> {
+    let Any::Map(fields) = held else {
+        return None;
+    };
+    let Some(Any::Array(items)) = fields.get(ITEMS) else {
+        return None;
+    };
+    let mut changed = false;
+    let next: Vec<Any> = items
+        .iter()
+        .map(|item| {
+            let copy = condition_remapped(item, spec).or_else(|| filter_remapped(item, spec));
+            changed |= copy.is_some();
+            copy.unwrap_or_else(|| item.clone())
+        })
+        .collect();
+    if !changed {
+        return None;
+    }
+    let mut fields: HashMap<String, Any> = (**fields).clone();
+    fields.insert(ITEMS.to_owned(), Any::Array(next.into()));
+    Some(Any::Map(fields.into()))
+}
+
+/// A condition whose `value` names a row of the set, naming its copy; `None` for any other.
+fn condition_remapped(held: &Any, spec: &CopySpec<'_>) -> Option<Any> {
+    let Any::Map(fields) = held else {
+        return None;
+    };
+    let value = remapped_row(fields.get(VALUE)?, spec)?;
+    let mut fields: HashMap<String, Any> = (**fields).clone();
+    fields.insert(VALUE.to_owned(), value);
+    Some(Any::Map(fields.into()))
 }
 
 /// Whether `held` names the page `page`.

@@ -245,7 +245,7 @@ describe('views', () => {
 		expect(readDatabase(doc).properties.map((p) => p.id)).toEqual([n, t]);
 		expect(edit.setHidden(table.id, 'title', true)).toBe(false);
 		expect(edit.setCalc(table.id, t, 'sum')).toBe(false);
-		expect(edit.setGroup(table.id, n)).toBe(false);
+		expect(edit.setGroup(table.id, 'title')).toBe(false);
 		edit.setWidth(table.id, n, 10);
 		expect(readDatabase(doc).views[0].columns.find((c) => c.prop === n)?.width).toBe(60);
 	});

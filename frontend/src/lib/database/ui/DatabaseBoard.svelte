@@ -2,10 +2,12 @@
 	@component
 	A database's board (D-053, offidia's `boardView`, db-view-board.js): a column a group, the one of no value first, its
 	pill or name and its count at the head, *New* at its foot; a card a row (`BoardCard`). A column draws its first 100
-	cards, *Show more* the next 100. The board scrolls sideways inside itself.
+	cards, *Show more* the next 100. The board scrolls sideways inside itself. Grouped in two levels (D-072), the groups
+	within lie as lanes across the columns: the columns' heads once at the top, kept in sight as the board scrolls in
+	itself, each lane under a head of its own that folds it.
 
-	Cards are dragged (`dragItem`) between columns and within one: a drop writes the grouped property by `movedValue`
-	and, where no sort stands, places the row behind the card it lands after. A column whose value cannot be said takes
+	Cards are dragged (`dragItem`) between columns and lanes and within one: a drop writes each grouped property whose
+	group changes by `movedCells`, in one step, and, where no sort stands, places the row behind the card it lands after. A column whose value cannot be said takes
 	no drop and says why in its title. From the keyboard the board is one Tab stop: arrows, Home and End move among the
 	cards, *Show more* and *New*; Enter opens; Alt+arrows move the card, said in a live region; the menu key or
 	Shift+F10 opens its menu. Nothing is stored here: the owner is handed what to write.
@@ -21,7 +23,7 @@
 </script>
 
 <script lang="ts">
-	import { Plus } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, Plus } from '@lucide/svelte';
 	import { onDestroy, tick } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
@@ -29,18 +31,18 @@
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import type { DatabaseEdit } from '../edit';
-	import { movedValue } from '../group';
+	import { laneKey, leavesOf, levelsOf } from '../group';
 	import type { Group } from '../group';
 	import { TITLE, fieldOf } from '../types';
 	import type { Database, Field, Row, Value, View, Words } from '../types';
 	import BoardCard from './board/BoardCard.svelte';
 	import { PAGE, cardFields } from './board/board';
 	import { dragItem, onDragEnd } from './drag-items';
-	import { groupLabel } from './group-label';
+	import { groupLabel, leafLabel } from './group-label';
 	import { kindLabel } from './labels';
 	import OptionPill from './OptionPill.svelte';
 	import { scrollerOf } from './scroller';
-	import { faultsOf, placeAfter, refusal } from './view-rows';
+	import { faultsOf, groupCells, placeAfter, refusalOf } from './view-rows';
 
 	interface Props {
 		database: Database;
@@ -73,6 +75,9 @@
 		ongroup(anchor: HTMLElement): void;
 		/** A row's sub-items and how many are done (D-064); null: it has none, or sub-items are off. */
 		subOf?(row: string): { done: number | null; total: number } | null;
+		/** The lanes folded, by `laneKey`, kept by the owner as a table's folded groups. */
+		folded?: ReadonlySet<string>;
+		onfold?(key: string, folded: boolean): void;
 	}
 
 	let {
@@ -93,14 +98,22 @@
 		onretry,
 		ongiveup,
 		ongroup,
-		subOf = () => null
+		subOf = () => null,
+		folded = new Set<string>(),
+		onfold = () => {}
 	}: Props = $props();
 
-	const field = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
+	const levels = $derived(levelsOf(view, database, words));
+	const field = $derived(levels[0]?.field);
+	/** The property the lanes are by; undefined: one level, no lanes. */
+	const laneField = $derived(levels[1]?.field);
+	/** The groups that hold cards: each column's own in two levels. */
+	const leaves = $derived(leavesOf(groups));
+	const scope = $derived({ groups: leaves, levels });
 	const titleField = $derived(fieldOf(database, TITLE) as Field);
 	const fields = $derived(cardFields(database, view));
 	/** The rows the board shows: where a card lands is told among them. */
-	const allRows = $derived(groups.flatMap((g) => g.rows));
+	const allRows = $derived(leaves.flatMap((g) => g.rows));
 
 	/** How many cards each column draws, by its key; absent: `PAGE`. */
 	const limits = new SvelteMap<string, number>();
@@ -111,8 +124,10 @@
 	const moreKey = (group: string): string => `m:${group}`;
 	const newKey = (group: string): string => `n:${group}`;
 
+	/** A column, or in two levels a column's part in a lane: one group that holds cards. */
 	interface Column {
 		group: Group;
+		/** Its name in words, both levels' in two (`leafLabel`). */
 		name: string;
 		cards: Row[];
 		left: number;
@@ -120,26 +135,51 @@
 		items: string[];
 	}
 
-	const columns: Column[] = $derived.by(() => {
-		const f = field;
-		if (f === undefined) return [];
-		return groups.map((group) => {
-			const limit = limits.get(group.key) ?? PAGE;
-			const cards = group.rows.filter((r, i) => i < limit || pinned.has(r.id));
-			const left = group.rows.length - cards.length;
-			const items = cards.map((r) => cardKey(group.key, r.id));
-			if (left > 0) items.push(moreKey(group.key));
-			if (!readonly) items.push(newKey(group.key));
-			return { group, name: groupLabel(group, f, words), cards, left, items };
+	/** A row of columns: the board's one, or a lane of the second level. */
+	interface Lane {
+		/** `laneKey` of the lane's group; '' for the board's one row. */
+		key: string;
+		/** The lane's group in the first column: what the lane stands for. Null for the board's one row. */
+		group: Group | null;
+		name: string;
+		/** The cards in it, each once. */
+		count: number;
+		folded: boolean;
+		columns: Column[];
+	}
+
+	function columnOf(group: Group): Column {
+		const limit = limits.get(group.key) ?? PAGE;
+		const cards = group.rows.filter((r, i) => i < limit || pinned.has(r.id));
+		const left = group.rows.length - cards.length;
+		const items = cards.map((r) => cardKey(group.key, r.id));
+		if (left > 0) items.push(moreKey(group.key));
+		if (!readonly) items.push(newKey(group.key));
+		return { group, name: leafLabel(group, [field, laneField]), cards, left, items };
+	}
+
+	const lanes: Lane[] = $derived.by(() => {
+		if (field === undefined) return [];
+		const first = groups[0]?.subgroups;
+		if (laneField === undefined || first === undefined) {
+			return [{ key: '', group: null, name: '', count: 0, folded: false, columns: groups.map(columnOf) }];
+		}
+		return first.map((sub, j) => {
+			const parts = groups.flatMap((top) => top.subgroups?.[j] ?? []);
+			const key = laneKey(sub.path[1] ?? '');
+			const count = new Set(parts.flatMap((g) => g.rows.map((r) => r.id))).size;
+			return { key, group: sub, name: groupLabel(sub, laneField), count, folded: folded.has(key), columns: parts.map(columnOf) };
 		});
 	});
+	/** The lanes drawn open: where the keys and a drop go. */
+	const open = $derived(lanes.filter((lane) => !lane.folded));
 
 	const empty = $derived(groups.every((g) => g.rows.length === 0));
 
 	/** The stop last focused or moved to; the board's Tab stop when it still stands, else the first. */
 	let active = $state<string | null>(null);
 	const stop = $derived.by(() => {
-		const all = columns.flatMap((c) => c.items);
+		const all = open.flatMap((lane) => lane.columns.flatMap((c) => c.items));
 		return active !== null && all.includes(active) ? active : (all[0] ?? null);
 	});
 
@@ -169,7 +209,7 @@
 	// A card moved by the keyboard keeps the focus once it is drawn in its new place.
 	$effect(() => {
 		const key = pending;
-		void columns;
+		void lanes;
 		if (key === null) return;
 		const el = elementOf(key);
 		if (el === null) return;
@@ -180,7 +220,7 @@
 
 	// A value's link is reached by Tab from the card focused alone: the board is one Tab stop.
 	$effect(() => {
-		void columns;
+		void lanes;
 		const at = stop;
 		for (const a of board?.querySelectorAll<HTMLElement>('[data-board-card] a[href]') ?? []) {
 			a.tabIndex = a.closest<HTMLElement>('[data-item]')?.dataset.item === at ? 0 : -1;
@@ -189,7 +229,7 @@
 
 	/** Whether a card of column `from` can be dropped into column `to`. */
 	function takes(row: Row, from: string, to: string): boolean {
-		return field !== undefined && (from === to || movedValue(field, row, from, to) !== undefined);
+		return levels.length > 0 && refusalOf(scope, row, from, to, 'card') === undefined;
 	}
 
 	function say(text: string): void {
@@ -200,13 +240,12 @@
 
 	/**
 	 * Move the card of `row` from column `from` to slot `index` of column `to` (among its cards, itself left out): the
-	 * value by `movedValue` when the column changes, the place behind the card it lands after where no sort stands.
-	 * Answers whether anything was handed to the owner.
+	 * values by `groupCells` when the column or the lane changes, in one step, the place behind the card it lands after
+	 * where no sort stands. Answers whether anything was handed to the owner.
 	 */
 	function moveCard(row: Row, from: string, to: string, index: number): boolean {
-		const f = field;
-		const column = columns.find((c) => c.group.key === to);
-		if (f === undefined || column === undefined) return false;
+		const column = open.flatMap((lane) => lane.columns).find((c) => c.group.key === to);
+		if (levels.length === 0 || column === undefined) return false;
 		const others = column.cards.filter((r) => r.id !== row.id);
 		if (from === to) {
 			if (sorted || column.cards.findIndex((r) => r.id === row.id) === index) return false;
@@ -215,10 +254,10 @@
 			onplace(row.id, after);
 			return true;
 		}
-		const value = movedValue(f, row, from, to);
-		if (value === undefined) return false;
+		const cells = groupCells(scope, row, from, to);
+		if (!Array.isArray(cells) || cells.length === 0) return false;
 		pinned.add(row.id);
-		onset([{ row: row.id, field: f, value }]);
+		onset(cells.map((cell) => ({ row: row.id, ...cell })));
 		if (!sorted) {
 			const after = placeAfter(allRows, row.id, others, Math.min(index, others.length));
 			if (after !== undefined) onplace(row.id, after);
@@ -231,15 +270,17 @@
 		if (readonly || el === undefined || field === undefined) return;
 		endDrag?.();
 		const card = event.currentTarget as HTMLElement;
+		// in lanes the board scrolls both ways in itself, its columns' heads kept at its top
+		const laned = laneField !== undefined;
 		endDrag = dragItem<{ group: string; index: number } | null>(event, {
 			ghost: row.title === '' ? words.untitled : row.title,
-			scroller: scrollerOf(el),
+			scroller: laned ? el : scrollerOf(el),
 			across: el,
 			locate: (x, y) => {
 				if (dragging === null) dragging = { row, from };
 				const col = Array.from(el.querySelectorAll<HTMLElement>('[data-col]')).find((c) => {
 					const box = c.getBoundingClientRect();
-					return x >= box.left && x <= box.right;
+					return x >= box.left && x <= box.right && (!laned || (y >= box.top && y <= box.bottom));
 				});
 				const key = col?.dataset.col;
 				if (col === undefined || key === undefined) return null;
@@ -317,41 +358,53 @@
 		return best;
 	}
 
-	/** Alt+arrow on a card: up and down within its column where no sort stands, left and right to the next one. */
-	function keyMove(row: Row, ci: number, key: string): void {
-		const column = columns[ci];
-		if (column === undefined || field === undefined) return;
+	/** Alt+arrow on a card: up and down within its column where no sort stands, past the column's edge into the next
+	 * lane's part of it, left and right to the next column. */
+	function keyMove(row: Row, li: number, ci: number, key: string): void {
+		const column = open[li]?.columns[ci];
+		if (column === undefined || levels.length === 0) return;
 		const from = column.group.key;
 		const at = column.cards.findIndex((r) => r.id === row.id);
 		if (key === 'ArrowUp' || key === 'ArrowDown') {
-			const to = key === 'ArrowUp' ? at - 1 : at + 1;
-			if (sorted || to < 0 || to >= column.cards.length) return;
-			if (!moveCard(row, from, from, to)) return;
+			const up = key === 'ArrowUp';
+			const to = up ? at - 1 : at + 1;
+			if (to < 0 || to >= column.cards.length) {
+				const beyond = open[up ? li - 1 : li + 1]?.columns[ci];
+				if (beyond !== undefined) crossTo(row, from, beyond, up ? beyond.cards.length : 0);
+				return;
+			}
+			if (sorted || !moveCard(row, from, from, to)) return;
 			pending = cardKey(from, row.id);
 			say(m.db_board_moved_place({ n: to + 1, count: column.cards.length, group: column.name }));
 			return;
 		}
-		const next = columns[key === 'ArrowLeft' ? ci - 1 : ci + 1];
-		if (next === undefined) return;
-		if (!takes(row, from, next.group.key)) {
-			say(refusal(field, 'card'));
+		const next = open[li]?.columns[key === 'ArrowLeft' ? ci - 1 : ci + 1];
+		if (next !== undefined) crossTo(row, from, next, Math.max(0, at));
+	}
+
+	/** The card of `row` moved from column `from` into column `next` at `index`, or why it is not, said. */
+	function crossTo(row: Row, from: string, next: Column, index: number): void {
+		const refused = refusalOf(scope, row, from, next.group.key, 'card');
+		if (refused !== undefined) {
+			say(refused);
 			return;
 		}
-		if (!moveCard(row, from, next.group.key, Math.max(0, at))) return;
+		if (!moveCard(row, from, next.group.key, index)) return;
 		pending = cardKey(next.group.key, row.id);
 		say(m.db_board_moved({ group: next.name }));
 	}
 
 	/** The keys of a stop: arrows, Home, End; on a card Enter, Alt+arrows and its menu. */
-	function itemKey(event: KeyboardEvent, ci: number, ii: number, row: Row | null): void {
+	function itemKey(event: KeyboardEvent, li: number, ci: number, ii: number, row: Row | null): void {
 		if (event.isComposing || event.keyCode === 229 || event.target !== event.currentTarget) return;
 		pending = null;
+		const columns = open[li]?.columns ?? [];
 		const column = columns[ci];
 		if (column === undefined) return;
 		const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight';
 		if (row !== null && event.altKey && arrow) {
 			event.preventDefault();
-			if (!readonly) keyMove(row, ci, event.key);
+			if (!readonly) keyMove(row, li, ci, event.key);
 			return;
 		}
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -364,10 +417,10 @@
 		let to: string | undefined;
 		switch (event.key) {
 			case 'ArrowUp':
-				to = column.items[ii - 1];
+				to = column.items[ii - 1] ?? open[li - 1]?.columns[ci]?.items.at(-1);
 				break;
 			case 'ArrowDown':
-				to = column.items[ii + 1];
+				to = column.items[ii + 1] ?? open[li + 1]?.columns[ci]?.items[0];
 				break;
 			case 'Home':
 				to = column.items[0];
@@ -409,6 +462,8 @@
 	{/if}
 	<div
 		class="board"
+		class:laned={laneField !== undefined}
+		style:--cols={groups.length}
 		bind:this={board}
 		role="group"
 		aria-label={view.name === '' ? kindLabel(view.kind) : view.name}
@@ -418,17 +473,17 @@
 			if (key !== null && key !== undefined) active = key;
 		}}
 	>
-		{#each columns as column, ci (column.group.key)}
+		{#snippet columnOf(column: Column, li: number, ci: number)}
 			{@const key = column.group.key}
 			{@const refuses = dragging !== null && !takes(dragging.row, dragging.from, key)}
 			<section
 				class="col"
 				data-col={key}
 				data-refuses={refuses ? '' : undefined}
-				title={refuses ? refusal(field, 'card') : undefined}
+				title={refuses && dragging !== null ? refusalOf(scope, dragging.row, dragging.from, key, 'card') : undefined}
 				aria-label={m.db_board_column({ name: column.name, n: column.group.rows.length })}
 			>
-				<div class="ch">
+				{#if laneField === undefined}<div class="ch">
 					{#if column.group.of.kind === 'option'}
 						<OptionPill
 							name={column.name}
@@ -439,7 +494,7 @@
 						<span class="gl" class:faint={column.group.of.kind === 'none'}>{column.name}</span>
 					{/if}
 					<span class="cnt" aria-hidden="true">{column.group.rows.length}</span>
-				</div>
+				</div>{/if}
 				{#each column.cards as row, ri (row.id)}
 					{@const item = cardKey(key, row.id)}
 					<BoardCard
@@ -453,7 +508,7 @@
 						{readonly}
 						onpointerdown={(event) => cardDown(event, row, key)}
 						onclick={(event) => cardClick(event, row, key)}
-						onkeydown={(event) => itemKey(event, ci, ri, row)}
+						onkeydown={(event) => itemKey(event, li, ci, ri, row)}
 						oncontextmenu={(event) => cardMenu(event, row)}
 						onmenu={(anchor) => openRowMenu(row, anchor)}
 						onretry={(prop) => onretry(row.id, prop)}
@@ -472,7 +527,7 @@
 							active = item;
 							limits.set(key, (limits.get(key) ?? PAGE) + PAGE);
 						}}
-						onkeydown={(event) => itemKey(event, ci, column.items.indexOf(item), null)}>{m.db_board_more({ n: column.left })}</button
+						onkeydown={(event) => itemKey(event, li, ci, column.items.indexOf(item), null)}>{m.db_board_more({ n: column.left })}</button
 					>
 				{/if}
 				{#if !readonly}
@@ -487,11 +542,63 @@
 							active = item;
 							onadd(column.group);
 						}}
-						onkeydown={(event) => itemKey(event, ci, column.items.indexOf(item), null)}><Plus size={14} aria-hidden="true" />{m.db_new()}</button
+						onkeydown={(event) => itemKey(event, li, ci, column.items.indexOf(item), null)}><Plus size={14} aria-hidden="true" />{m.db_new()}</button
 					>
 				{/if}
 			</section>
-		{/each}
+		{/snippet}
+		{#if laneField === undefined}
+			{#each lanes[0]?.columns ?? [] as column, ci (column.group.key)}
+				{@render columnOf(column, 0, ci)}
+			{/each}
+		{:else}
+			<!-- the columns' heads once, kept at the top of the board as it scrolls in itself -->
+			<div class="heads" data-board-heads>
+				{#each groups as top (top.key)}
+					{@const name = groupLabel(top, field)}
+					<div class="ch head" data-col-head={top.key}>
+						{#if top.of.kind === 'option'}
+							<OptionPill name={name} color={top.of.option.color} group={field.type === 'status' ? (top.of.option.group ?? 'todo') : undefined} />
+						{:else}
+							<span class="gl" class:faint={top.of.kind === 'none'}>{name}</span>
+						{/if}
+						<span class="cnt" aria-hidden="true">{top.rows.length}</span>
+					</div>
+				{/each}
+			</div>
+			{#each lanes as lane (lane.key)}
+				{@const li = open.indexOf(lane)}
+				<div class="lane" role="group" aria-label={m.db_board_column({ name: lane.name, n: lane.count })} data-lane={lane.key}>
+					<button
+						type="button"
+						class="lh"
+						aria-expanded={!lane.folded}
+						title={lane.folded ? m.db_group_lane_unfold() : m.db_group_lane_fold()}
+						onclick={() => onfold(lane.key, !lane.folded)}
+						data-lane-head
+					>
+						{#if lane.folded}<ChevronRight size={14} aria-hidden="true" />{:else}<ChevronDown size={14} aria-hidden="true" />{/if}
+						{#if lane.group?.of.kind === 'option'}
+							<OptionPill
+								name={lane.name}
+								color={lane.group.of.option.color}
+								group={laneField.type === 'status' ? (lane.group.of.option.group ?? 'todo') : undefined}
+							/>
+						{:else}
+							<span class="gl" class:faint={lane.group?.of.kind === 'none'}>{lane.name}</span>
+						{/if}
+						<span class="cnt" aria-hidden="true">{lane.count}</span>
+					</button>
+					{#if !lane.folded}
+						<div class="cells">
+							{#each lane.columns as column, ci (column.group.key)}
+								{@render columnOf(column, li, ci)}
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/each}
+		{/if}
 	</div>
 {/if}
 <div class="sr" aria-live="polite" data-board-said>{said}</div>
@@ -515,6 +622,68 @@
 		min-height: 60px;
 		outline: 2px solid transparent;
 		outline-offset: -2px;
+	}
+
+	/* In lanes (D-072) the board scrolls both ways in itself: its columns' heads stay at its top, a lane's head at its
+	   left edge. */
+	.board.laned {
+		display: grid;
+		grid-template-columns: repeat(var(--cols), 260px);
+		gap: 0 12px;
+		overflow: auto;
+		max-height: calc(100vh - 160px);
+		padding-top: 0;
+	}
+
+	.heads,
+	.lane,
+	.cells {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: subgrid;
+	}
+
+	.heads {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: var(--bg);
+		padding-top: 10px;
+	}
+
+	.lane {
+		border-top: 1px solid var(--line);
+		padding: 4px 0 8px;
+	}
+
+	.lh {
+		grid-column: 1 / -1;
+		justify-self: start;
+		position: sticky;
+		left: 0;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: var(--fg);
+		padding: 6px 4px;
+		border-radius: 4px;
+		cursor: pointer;
+	}
+
+	.lh:hover {
+		background: var(--hover);
+	}
+
+	.lh:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+
+	.laned .col {
+		width: auto;
 	}
 
 	.col:global([data-drop-on]) {

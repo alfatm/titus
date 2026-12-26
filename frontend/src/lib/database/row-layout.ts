@@ -154,8 +154,10 @@ export function groupOfProperty<F extends { id: string }>(groups: readonly Layou
 	return groups.find((g) => g.fields.some((f) => f.id === id));
 }
 
-/** Whether `field` holds nothing in `row`: what *Hide when empty* hides. An unticked checkbox holds nothing. */
+/** Whether `field` holds nothing in `row`: what *Hide when empty* hides. An unticked checkbox holds nothing; a button,
+ * which holds no value, is never empty (D-071). */
 export function emptyIn(field: Field, row: Row): boolean {
+	if (field.type === 'button') return false;
 	return rowValue(field, row) === undefined && momentOf(field, row) === undefined;
 }
 

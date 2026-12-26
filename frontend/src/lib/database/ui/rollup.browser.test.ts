@@ -208,6 +208,21 @@ describe('a rollup in a view', () => {
 		expect(text(cellOf(v.container, r1, t.total))).toBe('5');
 	});
 
+	it('shows a relation’s rows without passing for a relation in its own menu or another rollup’s', async () => {
+		// Mutation: a rollup seen under the type relation given a relation's settings (*Show on the other database* would
+		// make an other side of a rollup), or offered as the relation another rollup reads through.
+		const t = withTotal();
+		t.edit.setRollup(t.total, { of: t.parts, rollup: 'show' });
+		const rows = [t.rows[0], stored(r2, 'Two', { [t.parts]: { rows: [r3] } }), t.rows[2]];
+		const v = mountView(t.doc, rows);
+		await expect.poll(() => text(cellOf(v.container, r1, t.total))).toBe('Three');
+		await userEvent.click(headOf(v.container, t.total) as HTMLElement);
+		await expect.poll(() => select('relation')).toBeTruthy();
+		expect(choices('relation')).toEqual(['Parts']);
+		expect(document.querySelector('[data-relation-of]')).toBeNull();
+		expect(document.querySelector('[data-relation-show-other]')).toBeNull();
+	});
+
 	it('marks a rollup that comes back to itself, never hangs', async () => {
 		// Mutation: a rollup over itself through a relation of its database to itself worked out without end, or shown
 		// with no mark.

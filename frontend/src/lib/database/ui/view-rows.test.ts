@@ -2,8 +2,9 @@
 // catches.
 import { describe, expect, it } from 'vitest';
 
+import { levelFor } from '../group';
 import type { Group } from '../group';
-import { prop, row } from '../test-rows';
+import { prop, row, words } from '../test-rows';
 import type { Property } from '../types';
 import { placeAfter, refusal, rowMove, rowStep } from './view-rows';
 import type { MoveScope } from './view-rows';
@@ -31,12 +32,12 @@ describe('placeAfter', () => {
 describe('rowMove', () => {
 	const [a, b, c] = [row('a', { k: { options: ['x'] } }), row('b', { k: { options: ['x'] } }), row('c')];
 	const groups: Group[] = [
-		{ key: '', of: { kind: 'none' }, rows: [c] },
-		{ key: 'x', of: { kind: 'option', option: KIND.options[0] }, rows: [a, b] },
-		{ key: 'y', of: { kind: 'option', option: KIND.options[1] }, rows: [] }
+		{ key: '', of: { kind: 'none' }, label: '', path: [''], rows: [c] },
+		{ key: 'x', of: { kind: 'option', option: KIND.options[0] }, label: KIND.options[0].name, path: ['x'], rows: [a, b] },
+		{ key: 'y', of: { kind: 'option', option: KIND.options[1] }, label: KIND.options[1].name, path: ['y'], rows: [] }
 	];
-	const plain: MoveScope = { rows: [a, b, c], groups: [], field: undefined, sorted: false };
-	const grouped: MoveScope = { rows: [a, b, c], groups, field: KIND, sorted: false };
+	const plain: MoveScope = { rows: [a, b, c], groups: [], levels: [], sorted: false };
+	const grouped: MoveScope = { rows: [a, b, c], groups, levels: [levelFor(KIND, undefined, words())], sorted: false };
 
 	it('places a row of a table not grouped, and writes nothing where it stood or where a sort stands', () => {
 		// Mutation caught: a drop on its own slot handed on, or a sorted view placing a row.
@@ -47,34 +48,38 @@ describe('rowMove', () => {
 
 	it('writes the group’s value and the place in another group; the group alone on a heading or where a sort stands', () => {
 		// Mutation caught: the value not written, the place lost, or a place made up for a folded heading or a sort.
-		expect(rowMove(grouped, c, '', 'x', 1)).toEqual({ value: { options: ['x'] }, after: 'a' });
-		expect(rowMove(grouped, c, '', 'x', null)).toEqual({ value: { options: ['x'] } });
-		expect(rowMove({ ...grouped, sorted: true }, c, '', 'x', 0)).toEqual({ value: { options: ['x'] } });
-		expect(rowMove(grouped, a, 'x', 'y', 0)).toEqual({ value: { options: ['y'] } });
+		expect(rowMove(grouped, c, '', 'x', 1)).toEqual({ cells: [{ field: KIND, value: { options: ['x'] } }], after: 'a' });
+		expect(rowMove(grouped, c, '', 'x', null)).toEqual({ cells: [{ field: KIND, value: { options: ['x'] } }] });
+		expect(rowMove({ ...grouped, sorted: true }, c, '', 'x', 0)).toEqual({ cells: [{ field: KIND, value: { options: ['x'] } }] });
+		expect(rowMove(grouped, a, 'x', 'y', 0)).toEqual({ cells: [{ field: KIND, value: { options: ['y'] } }] });
 	});
 
 	it('moves within a group by its place alone, and refuses a group whose value cannot be said', () => {
-		// Mutation caught: a move within a group writing the value again, or a month taking a made-up date.
+		// Mutation caught: a move within a group writing the value again, or a range taking a made-up number, or the
+		// refusal of a range or a first letter worded as another's.
 		expect(rowMove(grouped, b, 'x', 'x', 0)).toEqual({ after: null });
 		expect(rowMove(grouped, b, 'x', 'x', 1)).toBeNull();
-		const due = prop('d', 'date', { name: 'Due' });
-		const months: Group[] = [
-			{ key: '2026-12', of: { kind: 'month', month: '2026-12' }, rows: [a] },
-			{ key: '2027-01', of: { kind: 'month', month: '2027-01' }, rows: [b] }
+		const size = prop('n', 'number', { name: 'Size' });
+		const ranges: Group[] = [
+			{ key: '0', of: { kind: 'value' }, label: '0 – 10', path: ['0'], rows: [a] },
+			{ key: '10', of: { kind: 'value' }, label: '10 – 20', path: ['10'], rows: [b] }
 		];
-		expect(rowMove({ ...grouped, groups: months, field: due }, a, '2026-12', '2027-01', 0)).toBe('refused');
-		expect(refusal(due, 'row')).toBe('Rows do not move between months: change the date in the row');
-		expect(refusal(due, 'card')).toBe('Cards do not move between months: change the date on the card');
+		const byRange = levelFor(size, { step: 10 }, words());
+		expect(rowMove({ ...grouped, groups: ranges, levels: [byRange] }, a, '0', '10', 0)).toBe('refused');
+		expect(refusal(byRange, 'row')).toBe('Rows do not move between ranges: change the number in the row');
+		expect(refusal(byRange, 'card')).toBe('Cards do not move between ranges: change the number on the card');
+		const byLetter = levelFor(prop('t', 'text', { name: 'Note' }), { by: 'alpha' }, words());
+		expect(refusal(byLetter, 'row')).toBe('Rows do not move between first letters: change the text in the row');
 	});
 });
 
 describe('rowStep', () => {
 	const [a, b, c] = [row('a', { k: { options: ['x'] } }), row('b', { k: { options: ['x'] } }), row('c')];
 	const groups: Group[] = [
-		{ key: '', of: { kind: 'none' }, rows: [c] },
-		{ key: 'x', of: { kind: 'option', option: KIND.options[0] }, rows: [a, b] }
+		{ key: '', of: { kind: 'none' }, label: '', path: [''], rows: [c] },
+		{ key: 'x', of: { kind: 'option', option: KIND.options[0] }, label: KIND.options[0].name, path: ['x'], rows: [a, b] }
 	];
-	const scope: MoveScope = { rows: [a, b, c], groups, field: KIND, sorted: false };
+	const scope: MoveScope = { rows: [a, b, c], groups, levels: [levelFor(KIND, undefined, words())], sorted: false };
 
 	it('goes one place within the group, past its edge into the next group at its end or its start', () => {
 		// Mutation caught: a step of two places, a row at the edge going nowhere, or landing at the far end of the next group.
@@ -88,8 +93,8 @@ describe('rowStep', () => {
 		// Mutation caught: a place chosen where a sort stands, or a sorted table moving its rows.
 		expect(rowStep({ ...scope, sorted: true }, a, 'x', 1)).toBeNull();
 		expect(rowStep({ ...scope, sorted: true }, a, 'x', -1)).toEqual({ to: '', index: null });
-		expect(rowStep({ rows: [a, b, c], groups: [], field: undefined, sorted: true }, a, null, 1)).toBeNull();
-		expect(rowStep({ rows: [a, b, c], groups: [], field: undefined, sorted: false }, c, null, 1)).toBeNull();
-		expect(rowStep({ rows: [a, b, c], groups: [], field: undefined, sorted: false }, b, null, -1)).toEqual({ to: null, index: 0 });
+		expect(rowStep({ rows: [a, b, c], groups: [], levels: [], sorted: true }, a, null, 1)).toBeNull();
+		expect(rowStep({ rows: [a, b, c], groups: [], levels: [], sorted: false }, c, null, 1)).toBeNull();
+		expect(rowStep({ rows: [a, b, c], groups: [], levels: [], sorted: false }, b, null, -1)).toEqual({ to: null, index: 0 });
 	});
 });

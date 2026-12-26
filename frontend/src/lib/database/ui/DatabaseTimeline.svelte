@@ -1183,7 +1183,7 @@
 												type="button"
 												class="new"
 												tabindex={mine ? 0 : -1}
-												aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField, words) })}
+												aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField) })}
 												data-line={line.key}
 												data-col={0}
 												onclick={() => addAt(line, today)}>+ {m.db_new()}</button

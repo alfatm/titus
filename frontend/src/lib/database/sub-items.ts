@@ -5,6 +5,7 @@
 // and how many of a row's children are done. The other role, `blocked_by` (dependencies, D-065), stands beside `parent` on
 // a relation of its own and is read the same way (`dependencies.ts`).
 
+import { isRelation } from './types';
 import type { Database, Field, Property, Row, StatusGroup, Value } from './types';
 
 /** The roles a relation to its own database may carry: `parent` (D-064), `blocked_by` (D-065). */
@@ -31,7 +32,7 @@ export function childrenProperty(database: Database, parent: Property): Property
 /** The relations of `database` (page `id`) that may be made the parent's: those holding a value and pointing at itself,
  * but for one saying what a row waits for (D-065): a relation holds one role. */
 export function parentCandidates(database: Database, id: string): Property[] {
-	return database.properties.filter((p) => p.type === 'relation' && p.mirror === undefined && p.target === id && p.role !== 'blocked_by');
+	return database.properties.filter((p) => isRelation(p) && p.mirror === undefined && p.target === id && p.role !== 'blocked_by');
 }
 
 /** The rows of a database as a tree: each row's parent, and each parent's children in the rows' order. */
