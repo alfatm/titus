@@ -710,8 +710,8 @@ impl<J: Journal> Room<J> {
         let updates = self.journal.load(self.page).await?;
         let loaded: erris::Result<()> = {
             let doc = self.doc.lock();
-            let mut txn = doc.transact_mut();
             let mut outcome = TrackedResult::Ok(());
+            // A transaction per stored update, as each was applied live: see [`crate::state_at`] for why.
             for (number, update) in updates.iter().enumerate() {
                 let decoded = Update::decode_v1(update)
                     .wrap_report(format_args!("page {} holds stored update #{number} that does not decode", self.page));
@@ -722,7 +722,8 @@ impl<J: Journal> Room<J> {
                         break;
                     }
                 };
-                let applied = txn
+                let applied = doc
+                    .transact_mut()
                     .apply_update(decoded)
                     .wrap_report(format_args!("page {} holds stored update #{number} that does not apply", self.page));
                 let failed = applied.err();
@@ -731,6 +732,7 @@ impl<J: Journal> Room<J> {
                     break;
                 }
             }
+            let txn = doc.transact();
             // `has_missing_updates` (yrs-0.28.2/src/transaction.rs:286, on the `ReadTxn` trait) is exactly the
             // question here: it reports `store.pending` — structs whose dependencies the document lacks — and
             // `store.pending_ds` — a delete set whose blocks are missing (yrs-0.28.2/src/store.rs:87, :98).
@@ -1238,6 +1240,8 @@ impl<J: Journal> Room<J> {
         // document's title and icon are read on both sides of the apply, and its values after it, beside the copy the
         // room keeps, under the same document lock: when this edit changed one, its copy rides to the journal with the
         // edit (D-014, D-021, D-052).
+        // Only an update holding a shared type can deepen the document; a keystroke pays for no walk of it.
+        let shared = crate::depth::holds_shared_type(&update);
         let (applied, title, icon, values) = {
             let doc = self.doc.lock();
             let mut txn = doc.transact_mut();
@@ -1258,7 +1262,12 @@ impl<J: Journal> Room<J> {
                         // nothing was stored, so closing it costs a clean reload.
                         Apply::Pending
                     } else {
-                        Apply::Applied
+                        // Before the update the document was at most `SHARED_MAX` deep and the update adds at most
+                        // as much (a client's bytes are counted in `check_update`, the server's own writes nest a few
+                        // levels), so applying it recursed no deeper than twice that; stored, a deeper document
+                        // would let the next edit go deeper still (see `crate::depth`).
+                        let deep = shared && crate::depth::live::too_deep(&txn);
+                        if deep { Apply::TooDeep } else { Apply::Applied }
                     }
                 }
             };
@@ -1278,6 +1287,10 @@ impl<J: Journal> Room<J> {
             }
             (applied, title, icon, values)
         };
+        if applied == Apply::TooDeep {
+            self.close("an update nesting shared types deeper than a page may arrived");
+            return Err(Refusal::Malformed);
+        }
         if applied != Apply::Applied {
             self.close("an update this room could not apply cleanly to its document arrived");
             return Err(Refusal::Malformed);
@@ -1672,6 +1685,9 @@ enum Apply {
     /// The apply integrated something but left the document waiting for updates it lacks — a page the journal
     /// no longer describes.
     Pending,
+    /// The update applied cleanly but left a live shared type deeper than [`crate::depth::SHARED_MAX`]: a page whose
+    /// next deletion could overflow the stack, never stored.
+    TooDeep,
 }
 
 /// Closes the room when an edit ends without reaching its answer; see [`Room::store_edit`].
@@ -1789,7 +1805,8 @@ fn document_icon<R: ReadTxn>(txn: &R) -> Option<String> {
 /// update plus junk has produced no update a reader will ever rebuild, and the junk must not be journalled.
 /// Nothing of the decoded form outlives this call.
 fn check_update(update: &[u8]) -> Result<(), Refusal> {
-    // Before yrs decodes anything: a plain value nested too deep overflows its decoder's stack and aborts the server.
+    // Before yrs decodes anything: a plain value nested too deep overflows its decoder's stack, and shared types nested
+    // too deep overflow its deletion's, either aborting the server.
     let deep = crate::depth::too_deep(update);
     if deep {
         return Err(Refusal::Malformed);
