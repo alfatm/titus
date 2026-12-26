@@ -341,3 +341,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/feed/FeedBody.svelte: printing a feed prints whole only the texts already read; a card never near the window prints without its text.
 - frontend/src/lib/database/feed-bodies.svelte.ts: the texts read are kept while the view stands, each row's last, with nothing let go as cards leave the window.
 - frontend/src/lib/database/ui/feed/feed.browser.test.ts: grouping, folding, ticks, *+ New*, the grip's drag and keys, and *Try again* on a card have no browser test of the feed's own (the reader's retry is pinned by its node test).
+- frontend/src/lib/database/ui/feed/FeedBody.svelte and DatabaseBlock.svelte: an element gone while the component stands (a post emptied by another member, a database trashed under its block) is met as null; no test reaches either.

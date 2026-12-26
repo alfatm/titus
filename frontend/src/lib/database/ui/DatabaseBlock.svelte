@@ -82,7 +82,7 @@
 	$effect(() => {
 		const one = shown;
 		const drawn = view;
-		if (one === null || drawn === undefined) return;
+		if (one === null || drawn === undefined || drawn === null) return;
 		const answer = { settle: () => drawn.settle(), editing: () => drawn.editing() };
 		one.views.add(answer);
 		return () => one.views.delete(answer);

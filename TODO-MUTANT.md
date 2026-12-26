@@ -3302,3 +3302,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/ui/feed/feed.browser.test.ts › hides the pages’ text when the view says so, reading none: not write the setting, draw the text anyway, or read the pages for nothing.
 - frontend/src/lib/database/ui/feed/feed.browser.test.ts › opens the row on a press on its card or its text, and follows a link inside instead: swallow a press on the text, or open the row on a press on a link.
 - frontend/src/lib/database/ui/feed/feed.browser.test.ts › shows a database inside a page by its name alone: draw the database as itself in the card, or say nothing of it.
+- frontend/src/lib/database/ui/automations.browser.test.ts › go back from one to the list, the focus on it, and open again with its name: read the name field once it is gone (an effect meeting null), leave the focus nowhere, or open another one’s name.
+- frontend/src/lib/database/ui/cell-editor.browser.test.ts › opens a single choice on the option chosen, which Enter keeps: take the value off on Enter, or start on the first option.
+- frontend/src/lib/collab/row-page.browser.test.ts › shows its parents as a path, …, and makes one with + Add sub-item: open the new row as a page while this one stands in the side panel.

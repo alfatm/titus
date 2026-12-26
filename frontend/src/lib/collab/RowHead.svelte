@@ -69,7 +69,6 @@
 
 <script lang="ts">
 	import { createQuery } from '@tanstack/svelte-query';
-	import { goto } from '$app/navigation';
 	import { onDestroy } from 'svelte';
 	import type * as Y from 'yjs';
 
@@ -97,6 +96,8 @@
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
 	import RowBlocked from '#lib/database/ui/RowBlocked.svelte';
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
+	import { openInPanel, panelShown } from '#lib/shell/row-panel.svelte';
+	import { openWithTitleSelect } from './title-select';
 	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
 	import { NO_GRAPH, blockedByProperty, blockersOf, depGraph, depRule } from '#lib/database/dependencies';
 	import { LOCAL } from '#lib/editor/model/page';
@@ -332,7 +333,9 @@
 		const stored = shows && related.store(rowDb.id)?.made(made) === true;
 		if (!stored) return;
 		opening = null;
-		void goto(`/p/${encodeURIComponent(made)}`);
+		// beside its database it opens where this row stands, else as its page; its title to type either way
+		if (panelShown.row === live.id && panelShown.database !== null) void openInPanel(panelShown.database, made, { title: true });
+		else void openWithTitleSelect(made);
 	});
 
 	/** Dependencies (D-065): what this row still waits for, from the database's rows joined for its relation to itself;

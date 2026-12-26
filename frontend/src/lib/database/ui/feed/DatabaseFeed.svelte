@@ -251,6 +251,10 @@
 						onkeydown={(event) => onCardKey(event, row.id)}
 					>
 						<div class="fd-head">
+							<div class="fd-title"><CellValue field={titleField} {row} {words} wrap /></div>
+							{#if faults.length > 0 && !readonly}
+								<RowFault {faults} tabbable onretry={(prop) => onretry(row.id, prop)} ongiveup={(prop) => ongiveup(row.id, prop)} />
+							{/if}
 							{#if ontick !== undefined}
 								<input type="checkbox" class="ck" title={m.db_ticks_row()} checked={isTicked} data-tick onclick={(event) => (event.stopPropagation(), ontick?.(row.id, event.shiftKey))} />
 							{/if}
@@ -265,10 +269,6 @@
 									onpointerdown={(event) => dragRow(event, i, () => cardsOf(root?.querySelector<HTMLElement>(`[data-feed-card="${CSS.escape(row.id)}"]`)?.parentElement ?? null), (from, to) => place(part.rows, from, to))}
 									onkeydown={(event) => void onGripKey(event, part.rows, i)}><GripVertical size={14} aria-hidden="true" /></button
 								>
-							{/if}
-							<div class="fd-title"><CellValue field={titleField} {row} {words} wrap /></div>
-							{#if faults.length > 0 && !readonly}
-								<RowFault {faults} tabbable onretry={(prop) => onretry(row.id, prop)} ongiveup={(prop) => ongiveup(row.id, prop)} />
 							{/if}
 							<button type="button" class="ib menu" aria-label={m.db_row_menu()} title={m.db_row_menu()} onclick={(event) => (event.stopPropagation(), menu(row.id, event.currentTarget))}>
 								<Ellipsis size={15} aria-hidden="true" />
@@ -305,6 +305,7 @@
 	/* offidia's feed (db-view-feed.css): a column of cards, 760px at most. */
 	.db-feed {
 		max-width: 760px;
+		padding: 12px 0;
 		font-size: 14px;
 	}
 
@@ -344,7 +345,7 @@
 	/* offidia's `.db-fcard`. */
 	.fd-card {
 		position: relative;
-		padding: 14px 16px;
+		padding: 14px 18px 10px;
 		border: 1px solid var(--line);
 		border-radius: 8px;
 		background: var(--bg);
@@ -373,8 +374,9 @@
 	.fd-title {
 		flex: 1;
 		min-width: 0;
-		font-size: 16px;
+		font-size: 18px;
 		font-weight: 600;
+		line-height: 1.3;
 	}
 
 	.ib {
@@ -422,17 +424,20 @@
 		opacity: 1;
 	}
 
-	/* offidia's `.fd-props`: a property's name beside its value. */
+	/* offidia's `.fd-props`: each property's name beside its value, one after another in a line that wraps. */
 	.fd-props {
-		display: grid;
-		grid-template-columns: max-content 1fr;
-		gap: 2px 12px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 14px;
 		margin-top: 6px;
 		font-size: 13px;
 	}
 
 	.fd-prop {
-		display: contents;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
 	}
 
 	.fd-pn {
