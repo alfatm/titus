@@ -498,8 +498,8 @@ describe('the open page', () => {
 
 			spy.mockImplementation(async (path: string, input: unknown) => {
 				sent.push({ path, input });
-				// the templates are a list: the page reads whether it is one of them
-				return path.endsWith('/api/pages/templates') ? [] : {};
+				// the tree and the templates are lists: the page reads where it stands from them
+				return path.endsWith('/api/pages/templates') || path.endsWith('/api/pages/tree') ? [] : {};
 			});
 			mountView({ roomTitle: 'T' }); // the member's next page
 			await expect.poll(told).toBe(3);
