@@ -1,6 +1,7 @@
 /**
  * The layout of a row's page (D-070): read from the database's document, malformed or gone read as the default; a row's
- * plan; a property moved within and between its groups; a section deleted and brought back; two members at once; a copy.
+ * plan; a property moved within and between its groups; a section moved, and one deleted and brought back; two members
+ * at once; a copy.
  * Each test names the mutation it catches.
  */
 
@@ -208,6 +209,33 @@ describe('sections', () => {
 		expect(readRowLayout(doc)).toMatchObject({ side: false, pinNames: true });
 		expect(doc.getMap('page').toJSON()).toEqual({});
 	});
+
+	// Mutation: a section moved by rewriting its properties' places (two writes, and a property placed meanwhile by a
+	// peer lost), by an order key that does not stand it between its neighbours, a move where it stands written, or
+	// more than one step of undo.
+	it('a section moves among the sections with its properties, one step of undo, and nothing where it stands', () => {
+		const { doc, edit, ids } = fresh();
+		const first = edit.addSection('First') as string;
+		const second = edit.addSection('Second') as string;
+		const third = edit.addSection('Third') as string;
+		edit.placeOnRowPage(ids[0], third, 0);
+		edit.placeOnRowPage(ids[1], first, 0);
+		const undo = databaseUndo(doc);
+		expect(edit.moveSection(third, null)).toBe(true);
+		expect(groups(doc).slice(2)).toEqual([
+			['Third', ['A']],
+			['First', ['B']],
+			['Second', []]
+		]);
+		expect(edit.moveSection(third, null)).toBe(false);
+		expect(edit.moveSection(first, second)).toBe(true);
+		expect(groups(doc).slice(2).map(([name]) => name)).toEqual(['Third', 'Second', 'First']);
+		expect(edit.moveSection(first, 'gone')).toBe(false);
+		undo.undo();
+		expect(groups(doc).slice(2).map(([name]) => name)).toEqual(['Third', 'First', 'Second']);
+		undo.undo();
+		expect(groups(doc).slice(2).map(([name]) => name)).toEqual(['First', 'Second', 'Third']);
+	});
 });
 
 describe('two members and a copy', () => {
@@ -227,6 +255,28 @@ describe('two members and a copy', () => {
 			expect(groups(doc)[0][1]).toEqual(['D']);
 			expect(groups(doc)[1][1]).toEqual(['C', 'A', 'B']);
 			expect(readRowLayout(doc).props.get(ids[0])?.hide).toBe('always');
+		}
+	});
+
+	// Mutation: the sections' order kept as one value, or a move re-keying every section, so a section another member
+	// adds, or a property another member places, while one moves a section is lost or moved with it.
+	it('keeps a section another member adds while one moves a section, and the property placed meanwhile', () => {
+		const { doc: one, edit, ids } = fresh();
+		const first = edit.addSection('First') as string;
+		const second = edit.addSection('Second') as string;
+		const two = new Y.Doc();
+		sync(one, two);
+		new DatabaseEdit(one).moveSection(second, null);
+		const editTwo = new DatabaseEdit(two);
+		editTwo.addSection('Third');
+		editTwo.placeOnRowPage(ids[2], first, 0);
+		sync(one, two);
+		for (const doc of [one, two]) {
+			expect(groups(doc).slice(2)).toEqual([
+				['Second', []],
+				['First', ['C']],
+				['Third', []]
+			]);
 		}
 	});
 

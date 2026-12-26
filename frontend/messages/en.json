@@ -1947,6 +1947,7 @@
 	"db_rl_section_name": "Section name",
 	"db_rl_section_add": "Add a section",
 	"db_rl_section_delete": "Delete section {name}",
+	"db_rl_section_move": "Move section {name} with its properties: drag, or ↑ and ↓",
 	"db_rl_section_empty": "Drag properties here, or move them with ↑ and ↓.",
 	"db_rl_show_always": "Always show",
 	"db_rl_hide_empty": "Hide when empty",

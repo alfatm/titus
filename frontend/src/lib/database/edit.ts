@@ -1168,6 +1168,12 @@ export class DatabaseEdit {
 		return this.write(() => put(entry, 'name', next));
 	}
 
+	/** Place section `id` after section `after` (null: first) among those standing, one step: its properties go with it,
+	 * their place being its id. False when it stands there already, or either is none. */
+	moveSection(id: string, after: string | null): boolean {
+		return this.move(this.sections, id, after);
+	}
+
 	/** Delete section `id`: marked, as a view is; its properties stand in the first group until an undo brings it back. */
 	deleteSection(id: string): boolean {
 		const entry = this.live(this.sections, id);

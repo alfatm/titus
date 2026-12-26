@@ -657,6 +657,46 @@ describe("the layout of a row's page (D-070)", () => {
 		await expect.poll(() => document.querySelector('[data-rl-section-delete]')).not.toBeNull();
 	});
 
+	it('moves a section by keys and by its grip, its properties with it, the focus kept on its grip, one Ctrl+Z a move', async () => {
+		// Mutation caught: a section's grip not drawn or its keys not moving it, a move that leaves its properties behind,
+		// the focus lost when the section is drawn in its new place (the next key goes past the dialog), a drop index off
+		// by one, or a move written as more than one step of the database's undo.
+		const { room: db, edit, b, c } = threeProps();
+		const first = edit.addSection('First') as string;
+		const second = edit.addSection('Second') as string;
+		edit.placeOnRowPage(b, first, 0);
+		edit.placeOnRowPage(c, second, 0);
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		await openLayout(v);
+		const sectionGrip = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-rl-section-grip="${CSS.escape(id)}"]`);
+		const order = (): string[] => [...v.container.querySelectorAll('[data-row-section]')].map((s) => text(s.querySelector('.sec-hd')));
+		const inDialog = (): string[] => [...document.querySelectorAll<HTMLInputElement>('[data-rl-section-name]')].map((input) => input.value);
+		expect(sectionGrip(second)?.getAttribute('aria-label')).toBe(m.db_rl_section_move({ name: 'Second' }));
+
+		sectionGrip(second)?.focus();
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.poll(inDialog).toEqual(['Second', 'First']);
+		await expect.poll(order).toEqual(['Second', 'First']);
+		expect(names(v, '[data-row-section]')).toEqual(['C', 'B']);
+		await expect.poll(() => document.activeElement).toBe(sectionGrip(second));
+		await userEvent.keyboard('{ArrowUp}');
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(inDialog).toEqual(['First', 'Second']);
+		await expect.poll(() => document.activeElement).toBe(sectionGrip(second));
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(inDialog).toEqual(['Second', 'First']);
+
+		const from = sectionGrip(first) as HTMLElement;
+		const target = document.querySelector<HTMLElement>(`[data-rl-group="${CSS.escape(second)}"]`) as HTMLElement;
+		from.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, clientY: from.getBoundingClientRect().top + 2 }));
+		window.dispatchEvent(new PointerEvent('pointermove', { clientY: target.getBoundingClientRect().top + 2 }));
+		window.dispatchEvent(new PointerEvent('pointerup', {}));
+		await expect.poll(inDialog).toEqual(['First', 'Second']);
+		await expect.poll(order).toEqual(['First', 'Second']);
+		expect(names(v, '[data-row-section]')).toEqual(['B', 'C']);
+	});
+
 	it('a locked database shows its layout and offers no Layout', async () => {
 		// Mutation caught: the layout read only where it may be changed, or *Layout* offered on a locked database.
 		const { room: db, edit, b } = threeProps();
