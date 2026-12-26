@@ -3,6 +3,8 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
+import type { ChartStored } from './chart';
+import type { DepShift } from './dependencies';
 import type { StoredForm } from './form';
 import type { Role, SubMode } from './sub-items';
 
@@ -86,8 +88,12 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'form' | 'feed';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'form', 'feed'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline' | 'chart' | 'form' | 'feed';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart', 'form', 'feed'];
+
+/** A timeline's scale, as its view stores it (D-063); absent: month. */
+export type TimelineScale = 'day' | 'week' | 'quarter' | 'year';
+export const TIMELINE_SCALES: readonly TimelineScale[] = ['day', 'week', 'quarter', 'year'];
 
 /** A gallery's card size (D-062); absent: medium. */
 export type CardSize = 'small' | 'large';
@@ -227,8 +233,14 @@ export interface Property {
 	of?: string;
 	rollup?: RollupCalc;
 	computed?: true;
-	/** What a relation to its own database says of a row (D-064): `parent`, the row it stands under. */
+	/** What a relation to its own database says of a row (D-064): `parent`, the row it stands under; `blocked_by`, the
+	 * rows it waits for (D-065). */
 	role?: Role;
+	// The plan's settings, beside the role `blocked_by` (D-065): how what waits moves (absent: `overlap`), whether
+	// weekends are skipped, and the date property it moves (absent: automatic).
+	shift?: Exclude<DepShift, 'overlap'>;
+	weekends?: true;
+	dates?: string;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -259,6 +271,8 @@ export interface Column {
 	width?: number;
 	wrap: boolean;
 	calc?: Calc;
+	/** A timeline's table at the left has a column for it (D-063); the title always has. */
+	side?: true;
 }
 
 export interface View {
@@ -279,11 +293,22 @@ export interface View {
 	cover?: string;
 	/** A gallery's card size; absent: medium. */
 	card?: CardSize;
+	/** A timeline's second date property, where a bar ends when its date holds no end of its own (D-063): live, a
+	 * date, and not `date`; absent: none. */
+	dateEnd?: string;
+	/** A timeline's scale for everyone (D-063); absent: month. */
+	scale?: TimelineScale;
+	/** A timeline shows no table at the left. */
+	noSide?: true;
+	/** A chart's settings as stored (D-066), each key absent for its default; read against the database by `chartOf`. */
+	chart?: ChartStored;
 	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
 	 * database's own, shown on its page and by a block without a `set`. */
 	set?: string;
 	/** How the view shows sub-items (D-064): absent, nested; `parents`, rows without a parent alone; `flat`, every row. */
 	sub?: SubMode;
+	/** A timeline draws no arrows of dependencies (D-065). */
+	noDeps?: true;
 	/** What a form asks (D-067), kept whatever kind the view is turned into; absent: nothing stored. */
 	form?: StoredForm;
 	/** A feed's cards without their pages' text (D-068). */
@@ -332,6 +357,8 @@ export interface Words {
 	related?(field: Field): RelatedShow;
 	/** Why the worked-out column `field` shows no values, in words; absent or undefined: it shows them. */
 	fault?(field: Field): string | undefined;
+	/** The titles of the rows `row` still waits for (D-065); absent or empty: it waits for nothing. */
+	blockers?(row: Row): readonly string[];
 	now: Date;
 	locale: string;
 	untitled: string;

@@ -5,10 +5,20 @@
 //! other backwards (D-055), so the second side's values are not written. A view a page of offidia's keeps in its
 //! database block goes to the database's document under that block's id as its place (D-056). A form's words and
 //! questions go to its view's `form` (D-067), a feed's hidden text to its `noBody` (D-068). What Titus has none for —
-//! a button property, a timeline, a chart, an automation, sub-items, dependencies — is left out and counted by
-//! [`left_out`].
+//! a button property, an automation, sub-items, dependencies — is left out and counted by [`left_out`].
 
-use crate::dataset::{ASSET, DatabaseIn, Demo, FormIn, OffidiaPage, PropertyIn, ViewIn, translate};
+use crate::dataset::{
+    ASSET,
+    ChartIn,
+    DatabaseIn,
+    Demo,
+    FormIn,
+    OffidiaPage,
+    PropertyIn,
+    TimelineIn,
+    ViewIn,
+    translate,
+};
 use crate::doc::Reading;
 use erris::prelude::*;
 use model::values::FileRef;
@@ -20,7 +30,20 @@ use yrs::{Any, Map, MapPrelim, MapRef, TransactionMut};
 const TITLE: &str = model::values::TITLE_ID;
 
 /// The kinds of view Titus draws, offidia's names and its own alike.
-const VIEW_KINDS: [&str; 7] = ["table", "board", "list", "calendar", "gallery", "form", "feed"];
+const VIEW_KINDS: [&str; 9] = ["table", "board", "list", "calendar", "gallery", "timeline", "chart", "form", "feed"];
+
+/// A timeline's scales Titus stores; month, the one drawn when none is stored, is written as none (D-063).
+const TIMELINE_SCALES: [&str; 4] = ["day", "week", "quarter", "year"];
+
+/// A chart's words Titus stores under each key, offidia's alike; the one drawn when none is stored, offidia's default
+/// too, is written as none (D-066).
+const CHART_WORDS: [(&str, &[&str]); 5] = [
+    ("kind", &["hbar", "line", "donut"]),
+    ("unit", &["day", "week", "year"]),
+    ("agg", &["avg", "min", "max"]),
+    ("sort", &["value_desc", "value_asc", "name_asc", "name_desc"]),
+    ("height", &["small", "large"]),
+];
 
 /// One entry of a document's map of maps: the key it stands under, its plain fields, the maps of maps inside it, and
 /// the single maps inside it, each under its own id.
@@ -163,8 +186,12 @@ pub fn database_of(page: &OffidiaPage, book: &Book<'_>, reading: &Reading<'_>) -
         let name = translate(reading.english, &property.id, &property.name);
         if property.kind == TITLE {
             // The entry under the title's id renames its column and is nothing else.
-            let fields = vec![("name", Any::from(name))];
-            props.push(Entry { id: TITLE.to_string(), fields, under: Vec::new(), maps: Vec::new() });
+            props.push(Entry {
+                id: TITLE.to_string(),
+                fields: vec![("name", Any::from(name))],
+                under: Vec::new(),
+                maps: Vec::new(),
+            });
             continue;
         }
         let Some(kind) = property_type(&property.kind) else {
@@ -266,6 +293,8 @@ fn view_of(
     fields.extend(named.filter_map(|(key, value)| value.as_deref().map(|value| (key, Any::from(value)))));
     let hide_empty = view.group_cfg.as_ref().is_some_and(|cfg| cfg.hide_empty);
     fields.extend(hide_empty.then(|| ("hideEmpty", Any::from(true))));
+    let timeline = view.timeline.as_ref().filter(|_timeline| view.kind == "timeline");
+    fields.extend(timeline.map(|timeline| timeline_of(view, timeline, database)).into_iter().flatten());
     let no_body = view.feed.as_ref().is_some_and(|feed| feed.body == Some(false));
     fields.extend(no_body.then(|| ("noBody", Any::from(true))));
     if !view.filters.is_empty() {
@@ -291,13 +320,26 @@ fn view_of(
         fields.extend(view.hidden.contains(&property.id).then(|| ("hidden", Any::from(true))));
         fields.extend(view.widths.get(&property.id).map(|width| ("width", any_of(width))));
         fields.extend(view.calc.get(&property.id).map(|calc| ("calc", Any::from(calc.as_str()))));
+        let side = property.kind != TITLE && timeline.is_some_and(|timeline| timeline.cols.contains(&property.id));
+        fields.extend(side.then(|| ("side", Any::from(true))));
         if known && !fields.is_empty() {
             cols.push(Entry { id: property.id.clone(), fields, under: Vec::new(), maps: Vec::new() });
         }
     }
     let under = if cols.is_empty() { Vec::new() } else { vec![("cols", cols)] };
+    // a chart's map stands from the start, as the web client makes it with the view, so that two members' first
+    // settings land in one map
+    let chart = (view.kind == "chart").then(|| {
+        Entry {
+            id: "chart".to_string(),
+            fields: chart_of(view.chart.as_ref(), database),
+            under: Vec::new(),
+            maps: Vec::new(),
+        }
+    });
     let form = view.form.as_ref().map(|form| form_of(form, &view.id, database, reading)).transpose()?;
-    Ok(Entry { id: view.id.clone(), fields, under, maps: form.into_iter().flatten().collect() })
+    let maps = chart.into_iter().chain(form.flatten()).collect();
+    Ok(Entry { id: view.id.clone(), fields, under, maps })
 }
 
 /// A form's words and questions as its view's `form` stores them (D-067): the words in English, each question under
@@ -332,6 +374,61 @@ fn form_of(form: &FormIn, view: &str, database: &DatabaseIn, reading: &Reading<'
     }
     let under = if qs.is_empty() { Vec::new() } else { vec![("qs", qs)] };
     Ok(Some(Entry { id: "form".to_string(), fields, under, maps: Vec::new() }))
+}
+
+/// A chart's settings as the web client reads them (D-066), each written only when it is not the default: a word of the
+/// key's, a property that stands (the series neither the axis nor on a donut), a flag only when set, a shown part only
+/// when hidden, a palette other than `auto`.
+fn chart_of(chart: Option<&ChartIn>, database: &DatabaseIn) -> Vec<(&'static str, Any)> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    let Some(chart) = chart else {
+        return fields;
+    };
+    let stands = |id: &&str| database.props.iter().any(|p| p.id == *id && property_type(&p.kind).is_some());
+    let words = [
+        ("kind", &chart.kind),
+        ("unit", &chart.x_unit),
+        ("agg", &chart.agg),
+        ("sort", &chart.sort),
+        ("height", &chart.height),
+    ];
+    for (key, value) in words {
+        let fits = CHART_WORDS
+            .iter()
+            .find(|(name, _words)| *name == key)
+            .is_some_and(|(_name, words)| value.as_deref().is_some_and(|value| words.contains(&value)));
+        fields.extend(value.as_deref().filter(|_value| fits).map(|value| (key, Any::from(value))));
+    }
+    let x = chart.x.as_deref().filter(stands);
+    fields.extend(x.map(|x| ("x", Any::from(x))));
+    fields.extend(chart.y.as_deref().filter(stands).map(|y| ("y", Any::from(y))));
+    let donut = chart.kind.as_deref() == Some("donut");
+    let series = chart.group.as_deref().filter(stands).filter(|series| !donut && Some(*series) != x);
+    fields.extend(series.map(|series| ("series", Any::from(series))));
+    let flags = [
+        ("byGroup", chart.by_group == Some(true)),
+        ("omitEmpty", chart.omit_empty == Some(true)),
+        ("noLegend", chart.legend == Some(false)),
+        ("noValues", chart.values == Some(false)),
+        ("noGrid", chart.grid == Some(false)),
+    ];
+    fields.extend(flags.into_iter().filter(|(_key, set)| *set).map(|(key, _set)| (key, Any::from(true))));
+    let palette = chart.palette.as_deref().filter(|palette| *palette != "auto");
+    fields.extend(palette.map(|palette| ("palette", Any::from(palette))));
+    fields
+}
+
+/// A timeline's settings as the web client reads them (D-063): its scale, month written as none; its end, a date
+/// property other than its date; and its table at the left, written only when dropped.
+fn timeline_of(view: &ViewIn, timeline: &TimelineIn, database: &DatabaseIn) -> Vec<(&'static str, Any)> {
+    let mut fields: Vec<(&'static str, Any)> = Vec::new();
+    let scale = timeline.unit.as_deref().filter(|unit| TIMELINE_SCALES.contains(unit));
+    fields.extend(scale.map(|scale| ("scale", Any::from(scale))));
+    let end = timeline.end.as_deref().filter(|end| Some(*end) != view.date.as_deref());
+    let end = end.filter(|end| database.props.iter().any(|property| property.id == *end && property.kind == "date"));
+    fields.extend(end.map(|end| ("dateEnd", Any::from(end))));
+    fields.extend((timeline.table == Some(false)).then(|| ("noSide", Any::from(true))));
+    fields
 }
 
 /// One condition of offidia's, or a group of them, as Titus writes it (D-054): the operator under `is`, a group's

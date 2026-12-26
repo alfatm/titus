@@ -268,6 +268,29 @@ describe('a form filled in', () => {
 		expect((q(v, TITLE)?.querySelector('input') as HTMLInputElement).value).toBe('');
 	});
 
+	it('runs the automations of a row added over the answers', async () => {
+		// Mutation: a submitted form not counted as a row added, or the answers losing what no automation sets.
+		const t = intake();
+		const urgent = t.edit.addOption(t.kind, 'Urgent') as string;
+		t.edit.addAutomation('New', t.kind, { value: { options: [urgent] } });
+		const { calls, seen } = fakeCalls([]);
+		const v = mountView(t.doc, calls);
+		await expect.poll(() => v.container.querySelector('[data-form-mode]')).not.toBeNull();
+		fillIn(v);
+		type(q(v, TITLE)?.querySelector('input') as HTMLInputElement, 'Printer jams');
+		type(q(v, t.notes)?.querySelector('textarea') as HTMLTextAreaElement, 'Since Monday');
+		q(v, t.kind)?.querySelector<HTMLButtonElement>(`[data-form-option="${t.bug}"]`)?.click();
+		flushSync();
+		v.container.querySelector<HTMLButtonElement>('[data-form-submit]')?.click();
+		await expect.poll(() => seen.created).toHaveLength(1);
+		expect(new Map(seen.created[0].values)).toEqual(
+			new Map<string, unknown>([
+				[t.notes, { text: 'Since Monday' }],
+				[t.kind, { options: [urgent] }]
+			])
+		);
+	});
+
 	it('says a required answer missing at its question and focuses it, sending nothing', async () => {
 		// Mutation: a form sent with its required title empty, the fault said nowhere or not tied to its field, the focus
 		// left on *Submit*.

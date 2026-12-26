@@ -1,11 +1,15 @@
 <!--
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
-	gallery, beside them, what its cards preview and their size; for a feed, whether its cards show their pages' text; a
-	form, which draws no rows, neither groups nor shows properties), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	gallery, beside them, what its cards preview and their size; for a timeline, its date, its end, its scale and its table at the
+	left, each property there or not beside it; for a feed, whether its cards show their pages' text; a form, which draws no rows,
+	neither groups nor shows properties), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
 	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
-	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Everything here is shared at once
+	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Its
+	*Dependencies* (D-065) are turned on and off the same way, and hold the plan's settings (how what waits moves, weekends,
+	the date it moves) and, on a timeline, whether its arrows show. A chart shows its own settings in place of the
+	grouping and the properties, which it has no use for (D-066). Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
 	gone the menu closes.
@@ -18,9 +22,12 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
 	import { GROUPED_TYPES } from '../group';
-	import { CARD_SIZES, NO_COVER, TITLE, VIEW_KINDS, fieldMap } from '../types';
-	import type { CardSize, Database, View } from '../types';
-	import { childrenProperty, parentCandidates, parentProperty, progressOf } from '../sub-items';
+	import { CARD_SIZES, NO_COVER, TIMELINE_SCALES, TITLE, VIEW_KINDS, fieldMap } from '../types';
+	import type { CardSize, Database, TimelineScale, View } from '../types';
+	import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf } from '../sub-items';
+	import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, blockingProperty, depDates, depSettings } from '../dependencies';
+	import type { DepShift } from '../dependencies';
+	import ChartSettings from './chart/ChartSettings.svelte';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -35,7 +42,8 @@
 		oncsvin,
 		onopen,
 		self,
-		onopenall
+		onopenall,
+		ownViews
 	}: {
 		database: Database;
 		view: View;
@@ -55,6 +63,9 @@
 		self?: string;
 		/** *Expand all* (true) and *Collapse all*, where the view nests. */
 		onopenall?: (open: boolean) => void;
+		/** The database's own views, whatever place this one is of: the date dependencies move when none is chosen is
+		 * read from them (D-065); absent, from `database`'s. */
+		ownViews?: readonly View[];
 	} = $props();
 
 	const id = $props.id();
@@ -65,6 +76,16 @@
 	const files = $derived(database.properties.filter((p) => p.type === 'files'));
 	/** A card size picked: one of `CARD_SIZES`, null for medium. */
 	const sizeOf = (value: string): CardSize | null => CARD_SIZES.find((size) => size === value) ?? null;
+	/** A timeline's scales as its settings offer them, month stored as none (D-063). */
+	const SCALE_CHOICES: ReadonlyArray<{ value: string; label: () => string }> = [
+		{ value: 'day', label: m.db_tl_scale_day },
+		{ value: 'week', label: m.db_tl_scale_week },
+		{ value: '', label: m.db_tl_scale_month },
+		{ value: 'quarter', label: m.db_tl_scale_quarter },
+		{ value: 'year', label: m.db_tl_scale_year }
+	];
+	/** A scale picked: one of `TIMELINE_SCALES`, null for month. */
+	const scaleOf = (value: string): TimelineScale | null => TIMELINE_SCALES.find((one) => one === value) ?? null;
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let list = $state<HTMLDivElement | undefined>(undefined);
 	let closed = false;
@@ -118,6 +139,39 @@
 		if (edit === null || self === undefined) return;
 		edit.addProgress(self, { progress: m.db_sub_progress_name(), done: m.db_sub_done_name() });
 	}
+
+	// ---- Dependencies (D-065) ----
+
+	const blockedBy = $derived(self === undefined ? undefined : blockedByProperty(database, self));
+	const blocking = $derived(blockedBy === undefined ? undefined : blockingProperty(database, blockedBy));
+	const depCandidates = $derived(self === undefined ? [] : blockedByCandidates(database, self));
+	const plan = $derived(blockedBy === undefined ? undefined : depSettings(blockedBy));
+	/** The date the plan moves while none is chosen: read from the database's own views. */
+	const autoDate = $derived(depDates(database, { shift: 'overlap', weekends: false }, ownViews ?? database.views)?.field);
+	const saysDone = $derived(doneField(database) !== undefined);
+	/** The relation dependencies are turned on over: '' a new pair. */
+	let depFrom = $state('');
+
+	function depsOn(): void {
+		if (edit === null || self === undefined) return;
+		const standing = depCandidates.find((p) => p.id === depFrom);
+		if (standing !== undefined) edit.useAsBlockedBy(self, standing.id);
+		else edit.turnOnDependencies(self, { blockedBy: m.db_dep_blocked_name(), blocking: m.db_dep_blocking_name() });
+	}
+
+	function depsOff(drop: boolean): void {
+		if (edit === null || self === undefined) return;
+		const names = edit.turnOffDependencies(self, drop);
+		if (names !== null && names.length > 0) ondeleted?.(names.join(', '));
+	}
+
+	const shiftLabel = (shift: DepShift): string => (shift === 'gap' ? m.db_dep_shift_gap() : shift === 'none' ? m.db_dep_shift_none() : m.db_dep_shift_overlap());
+	const shiftOf = (value: string): DepShift => DEP_SHIFTS.find((one) => one === value) ?? 'overlap';
+	const autoLabel = $derived(autoDate === undefined ? m.db_dep_dates_auto_none() : m.db_dep_dates_auto({ name: fieldName(autoDate) }));
+	const datesLabel = $derived.by(() => {
+		const named = plan?.dates === undefined ? undefined : dates.find((p) => p.id === plan?.dates);
+		return named === undefined ? autoLabel : fieldName(named);
+	});
 
 	const modeLabel = (mode: View['sub']): string => (mode === 'parents' ? m.db_sub_parents() : mode === 'flat' ? m.db_sub_flat() : m.db_sub_nested());
 
@@ -240,7 +294,43 @@
 							<span class="lb">{m.db_view_feed_body()}</span>
 						</label>
 					{/if}
-					{#if view.kind === 'calendar'}
+					{#if view.kind === 'timeline'}
+						<label class="row">
+							<span class="lb">{m.db_view_timeline_by()}</span>
+							<select class="sel" value={view.date ?? ''} disabled={dates.length === 0} onchange={(event) => edit?.setDate(given.id, event.currentTarget.value)} data-timeline-by>
+								{#if dates.length === 0}
+									<option value="">{m.db_view_calendar_none()}</option>
+								{/if}
+								{#each dates as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="row">
+							<span class="lb">{m.db_view_timeline_end()}</span>
+							<select class="sel" value={view.dateEnd ?? ''} onchange={(event) => edit?.setDateEnd(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)} data-timeline-end>
+								<option value="">{m.db_view_timeline_end_none()}</option>
+								{#each dates.filter((p) => p.id !== view.date) as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="row">
+							<span class="lb">{m.db_tl_scale()}</span>
+							<select class="sel" value={view.scale ?? ''} onchange={(event) => edit?.setScale(given.id, scaleOf(event.currentTarget.value))} data-timeline-scale>
+								{#each SCALE_CHOICES as one (one.value)}
+									<option value={one.value}>{one.label()}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="row">
+							<input type="checkbox" checked={view.noSide !== true} onchange={(event) => edit?.setSideShown(given.id, event.currentTarget.checked)} data-timeline-side />
+							<span class="lb">{m.db_view_timeline_side()}</span>
+						</label>
+					{/if}
+					{#if view.kind === 'chart'}
+						<ChartSettings {database} {view} {edit} />
+					{:else if view.kind === 'calendar'}
 						<label class="row">
 							<span class="lb">{m.db_view_calendar_by()}</span>
 							<select class="sel" value={view.date ?? ''} disabled={dates.length === 0} onchange={(event) => edit?.setDate(given.id, event.currentTarget.value)} data-calendar-by>
@@ -270,7 +360,7 @@
 							</label>
 						{/if}
 					{/if}
-					{#if view.kind !== 'form'}
+					{#if view.kind !== 'chart' && view.kind !== 'form'}
 					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
 					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
 						{#each view.columns as column, i (column.prop)}
@@ -297,6 +387,18 @@
 										<Icon size={14} aria-hidden="true" />
 										<span class="lb">{fieldName(field)}</span>
 									</label>
+									{#if view.kind === 'timeline' && view.noSide !== true}
+										<input
+											type="checkbox"
+											class="side-col"
+											checked={column.prop === TITLE || column.side === true}
+											disabled={column.prop === TITLE}
+											aria-label={m.db_view_timeline_side_col({ name: fieldName(field) })}
+											title={m.db_view_timeline_side_col({ name: fieldName(field) })}
+											onchange={(event) => edit?.setSideColumn(given.id, column.prop, event.currentTarget.checked)}
+											data-side-col={column.prop}
+										/>
+									{/if}
 								</div>
 							{/if}
 						{/each}
@@ -346,7 +448,7 @@
 							{:else}
 								<p class="note">{m.db_sub_mode()}: {modeLabel(view.sub)}</p>
 							{/if}
-							{#if view.sub === undefined && view.kind !== 'table' && view.kind !== 'list'}
+							{#if view.sub === undefined && view.kind !== 'table' && view.kind !== 'list' && view.kind !== 'timeline'}
 								<p class="note">{m.db_sub_layout()}</p>
 							{/if}
 							{#if onopenall !== undefined}
@@ -368,6 +470,83 @@
 								<button type="button" class="pb" onclick={() => turnOff(false)} data-sub-off><span class="lb">{m.db_sub_off_keep()}</span></button>
 								<button type="button" class="pb danger" onclick={() => turnOff(true)} data-sub-drop>
 									<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_sub_off_drop()}</span>
+								</button>
+							{/if}
+						{/if}
+					</div>
+				{/if}
+				{#if self !== undefined && (edit !== null || blockedBy !== undefined)}
+					<div class="sec" id={`${id}-dep`}>{m.db_dep_title()}</div>
+					<div class="subs" role="group" aria-labelledby={`${id}-dep`} data-dep-settings>
+						{#if blockedBy === undefined}
+							<p class="note">{m.db_dep_about()}</p>
+							{#if depCandidates.length > 0}
+								<label class="row">
+									<span class="lb">{m.db_dep_prop()}</span>
+									<select class="sel" bind:value={depFrom} data-dep-from>
+										<option value="">{m.db_dep_new_pair()}</option>
+										{#each depCandidates as p (p.id)}
+											<option value={p.id}>{fieldName(p)}</option>
+										{/each}
+									</select>
+								</label>
+							{/if}
+							<button type="button" class="pb" onclick={depsOn} data-dep-on><span class="lb">{m.db_dep_turn_on()}</span></button>
+						{:else if plan !== undefined}
+							<p class="note" data-dep-pair>
+								{blocking === undefined
+									? m.db_dep_props_one({ blockedBy: fieldName(blockedBy) })
+									: m.db_dep_props({ blockedBy: fieldName(blockedBy), blocking: fieldName(blocking) })}
+							</p>
+							{#if edit !== null}
+								<label class="row">
+									<span class="lb">{m.db_dep_shift()}</span>
+									<select class="sel" value={plan.shift} onchange={(event) => self !== undefined && edit?.setDependencies(self, { shift: shiftOf(event.currentTarget.value) })} data-dep-shift>
+										{#each DEP_SHIFTS as one (one)}
+											<option value={one}>{shiftLabel(one)}</option>
+										{/each}
+									</select>
+								</label>
+								<label class="row">
+									<input type="checkbox" checked={plan.weekends} onchange={(event) => self !== undefined && edit?.setDependencies(self, { weekends: event.currentTarget.checked })} data-dep-weekends />
+									<span class="lb">{m.db_dep_weekends()}</span>
+								</label>
+								<label class="row">
+									<span class="lb">{m.db_dep_dates()}</span>
+									<select
+										class="sel"
+										value={dates.some((p) => p.id === plan?.dates) ? plan.dates : ''}
+										onchange={(event) => self !== undefined && edit?.setDependencies(self, { dates: event.currentTarget.value === '' ? null : event.currentTarget.value })}
+										data-dep-dates
+									>
+										<option value="">{autoLabel}</option>
+										{#each dates as p (p.id)}
+											<option value={p.id}>{fieldName(p)}</option>
+										{/each}
+									</select>
+								</label>
+							{:else}
+								<p class="note">{m.db_dep_shift()}: {shiftLabel(plan.shift)}</p>
+								{#if plan.weekends}<p class="note">{m.db_dep_weekends()}</p>{/if}
+								<p class="note">{m.db_dep_dates()}: {datesLabel}</p>
+							{/if}
+							{#if view.kind === 'timeline'}
+								<label class="row">
+									<input
+										type="checkbox"
+										checked={view.noDeps !== true}
+										disabled={edit === null}
+										onchange={(event) => edit?.setArrows(given.id, event.currentTarget.checked)}
+										data-dep-arrows
+									/>
+									<span class="lb">{m.db_dep_arrows()}</span>
+								</label>
+							{/if}
+							<p class="note">{m.db_dep_hint()}{saysDone ? '' : ` ${m.db_dep_no_done()}`}</p>
+							{#if edit !== null}
+								<button type="button" class="pb" onclick={() => depsOff(false)} data-dep-off><span class="lb">{m.db_dep_off_keep()}</span></button>
+								<button type="button" class="pb danger" onclick={() => depsOff(true)} data-dep-drop>
+									<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_dep_off_drop()}</span>
 								</button>
 							{/if}
 						{/if}

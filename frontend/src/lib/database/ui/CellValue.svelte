@@ -3,7 +3,7 @@
 	ticked or not, said in words; people by name; a link for a URL (http, https and mailto as they stand, anything else
 	under https, as offidia does, so never a `javascript:`), an e-mail and a phone; a number in its format; a date in
 	words; the row's created and edited moments and its number faint; the title after the row's icon, the untitled word faint when it has
-	none; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
+	none, and a mark after it when the row waits for rows not done (D-065), naming them; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
 	owner's to open as it opens a row, Ctrl or a middle press a new tab), a quiet mark while its database is read and a
 	fault in words when it cannot be (D-055). A worked-out column that cannot be worked out (a formula's or a rollup's
 	fault, D-057, D-061) shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. A row's files (D-059) show as links: a picture as its thumbnail of the line's
@@ -13,7 +13,7 @@
 	does is the owner's. `wrap` lets a long text and many pills break into lines.
 -->
 <script lang="ts">
-	import { Check, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, File as FileMark, Link, Presentation, TriangleAlert } from '@lucide/svelte';
+	import { Ban, Check, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, File as FileMark, Link, Presentation, TriangleAlert } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	import type { FileShape } from '#lib/editor/media/files';
@@ -34,6 +34,9 @@
 	/** Why the column shows nothing, when it is worked out and cannot be. */
 	const fault = $derived(words.fault?.(field));
 	const value = $derived(rowValue(field, row));
+	/** What the row still waits for (D-065): a mark beside its title, naming them. */
+	const blockers = $derived(field.type === 'title' ? (words.blockers?.(row) ?? []) : []);
+	const blockedWords = $derived(blockers.length === 0 ? '' : m.db_dep_blocked({ items: blockers.join(', ') }));
 	const text = $derived(shown(field, row, words));
 	const options = $derived.by(() => {
 		const v = value;
@@ -129,7 +132,9 @@
 			>{#if row.icon !== null}<span class="ic"><IconMark value={row.icon} /></span>{/if}{#if row.title === ''}<span class="faint"
 					>{words.untitled}</span
 				>{:else}{row.title}{/if}</span
-		>
+		>{#if blockers.length > 0}<span class="blocked" role="img" aria-label={blockedWords} title={blockedWords} data-blocked
+				><Ban size={12} aria-hidden="true" /></span
+			>{/if}
 	{:else if field.type === 'checkbox'}
 		{@const on = value !== undefined}
 		<span class="box" class:on role="img" aria-label={`${fieldName(field)}: ${on ? m.db_checked() : m.db_unchecked()}`}>
@@ -246,6 +251,15 @@
 	.cv.wrap a {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+
+	.blocked {
+		flex: none;
+		display: inline-flex;
+		margin-left: 5px;
+		color: var(--danger);
+		cursor: help;
+		vertical-align: -1px;
 	}
 
 	.ic {

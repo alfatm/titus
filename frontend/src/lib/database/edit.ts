@@ -10,7 +10,8 @@
 // points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057); a
 // rollup's settings name properties by id too (D-061). The default row template (D-060) is written beside
 // them, as one step of the same undo. Sub-items (D-064) are a role on a relation of the database to itself: turning them
-// on, off, or adding their progress is one step each.
+// on, off, or adding their progress is one step each. Dependencies (D-065) are the other role, its settings beside it on
+// the same entry, and whether a timeline draws their arrows on the view: each change one step.
 
 import * as Y from 'yjs';
 
@@ -18,13 +19,19 @@ import { drawKeys, rekeyed } from '#lib/editor/model/order';
 import type { Keyed } from '#lib/editor/model/order';
 import { LOCAL } from '#lib/editor/model/page';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
+import { AUTOMATIONS, AUTOMATIONS_MAX, SETS_MAX, storedSet } from './automations';
+import type { SetTo, Trigger } from './automations';
 import { calcsFor } from './calc';
+import { chartValueFits } from './chart';
+import type { ChartKey, ChartStored } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORM_DESC_MAX, askable, formOf, readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
 import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
+import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, depSettings } from './dependencies';
+import type { DepShift } from './dependencies';
 import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf, SUB_MODES } from './sub-items';
 import type { SubMode } from './sub-items';
 import { cleanPrefix, validPageId } from './values';
@@ -46,7 +53,7 @@ import {
 	newId,
 	validId
 } from './types';
-import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, TimelineScale, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -467,6 +474,7 @@ export class DatabaseEdit {
 			view.set('name', cut(name));
 			view.set('pos', key);
 			if (this.set !== undefined) view.set('set', this.set);
+			if (kind === 'chart') child(view, 'chart');
 			return id;
 		});
 	}
@@ -485,6 +493,7 @@ export class DatabaseEdit {
 		if (shown === undefined || shown.view.kind === kind) return false;
 		return this.write(() => {
 			const view = this.viewEntry(viewId);
+			if (view !== undefined && kind === 'chart') child(view, 'chart');
 			return view !== undefined && put(view, 'kind', kind);
 		});
 	}
@@ -504,7 +513,7 @@ export class DatabaseEdit {
 			this.views.set(id, view);
 			source.forEach((value: unknown, k: string) => {
 				if (k === 'pos' || k === 'name' || k === 'cols') return;
-				// a map of the source cannot stand in two places: a form's (D-067) is copied whole
+				// a map of the source cannot stand in two places: a chart's (D-066) and a form's (D-067) are copied whole
 				view.set(k, value instanceof Y.Map ? copyMap(value as YEntry) : value);
 			});
 			view.set('name', cut(name));
@@ -655,6 +664,61 @@ export class DatabaseEdit {
 		});
 	}
 
+	// ---- a timeline (D-063): kept whatever kind the view is turned into ----
+
+	/** Where view `viewId`'s bars end when a date holds no end of its own: a second date property, not the view's date;
+	 * null: none. */
+	setDateEnd(viewId: string, prop: string | null): boolean {
+		const shown = this.shown(viewId);
+		const dated = prop === null || (prop !== shown?.view.date && shown?.database.properties.some((p) => p.id === prop && asSeen(p).some((f) => f.type === 'date')) === true);
+		if (shown === undefined || !dated || (shown.view.dateEnd ?? null) === prop) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'dateEnd', prop ?? undefined);
+		});
+	}
+
+	/** View `viewId`'s scale for everyone; null: month. */
+	setScale(viewId: string, scale: TimelineScale | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.scale ?? null) === scale) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'scale', scale ?? undefined);
+		});
+	}
+
+	/** Whether view `viewId` shows its table at the left. */
+	setSideShown(viewId: string, shown: boolean): boolean {
+		const now = this.shown(viewId);
+		if (now === undefined || (now.view.noSide !== true) === shown) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'noSide', shown ? undefined : true);
+		});
+	}
+
+	/** Whether property `prop` has a column in view `viewId`'s table at the left; the title always has. */
+	setSideColumn(viewId: string, prop: string, side: boolean): boolean {
+		if (prop === TITLE) return false;
+		return this.column(viewId, prop, (c) => (c.side === true) !== side, (s) => put(s, 'side', side ? true : undefined));
+	}
+
+	/** One setting of view `viewId`'s chart (D-066): `value` under `key`, or the key deleted for null, its default. Each
+	 * key is its own write, so two members changing two settings at once keep both. A value that does not fit the key, or a
+	 * property that does not stand, is refused. Kept whatever kind the view is turned into. */
+	setChart<K extends ChartKey>(viewId: string, key: K, value: NonNullable<ChartStored[K]> | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (value !== null && !chartValueFits(key, value))) return false;
+		const property = key === 'x' || key === 'y' || key === 'series';
+		if (property && value !== null && !shown.database.properties.some((p) => p.id === value)) return false;
+		if ((shown.view.chart?.[key] ?? null) === value) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(child(view, 'chart'), key, value ?? undefined);
+		});
+	}
+
 	setHideEmpty(viewId: string, hideEmpty: boolean): boolean {
 		const shown = this.shown(viewId);
 		if (shown === undefined || shown.view.hideEmpty === hideEmpty) return false;
@@ -788,6 +852,81 @@ export class DatabaseEdit {
 		});
 	}
 
+	// ---- dependencies (D-065) ----
+
+	/** Dependencies on with a new pair, one step: the relation *Blocked by* of this database (page `self`) to itself with
+	 * the role `blocked_by`, its other side *Blocking*, both last and hidden in every view. The relation's id; null when
+	 * they are on already or two more properties do not fit. */
+	turnOnDependencies(self: string, names: { blockedBy: string; blocking: string }): string | null {
+		if (!validPageId(self) || blockedByProperty(readDatabase(this.doc), self) !== undefined) return null;
+		const entries = this.placeable(undefined);
+		if (entries === null || entries.length + 2 > PROPERTIES_MAX) return null;
+		return this.write(() => {
+			const { id: held, prop } = this.insertProperty(entries, undefined, 'relation', names.blockedBy);
+			prop.set('target', self);
+			prop.set('role', 'blocked_by');
+			const now = liveEntries(this.props).filter((e) => e.id !== TITLE);
+			const { id: blocking, prop: side } = this.insertProperty(now, undefined, 'relation', names.blocking);
+			side.set('target', self);
+			side.set('mirror', held);
+			this.hideEverywhere([held, blocking]);
+			return held;
+		});
+	}
+
+	/** Dependencies on over the relation `prop` standing: one of this database (page `self`) to itself that holds its
+	 * value and carries no role. False when it is none or they are on already. */
+	useAsBlockedBy(self: string, prop: string): boolean {
+		const database = readDatabase(this.doc);
+		const entry = this.property(prop);
+		if (entry === undefined || blockedByProperty(database, self) !== undefined || !blockedByCandidates(database, self).some((p) => p.id === prop)) return false;
+		return this.write(() => put(entry, 'role', 'blocked_by'));
+	}
+
+	/** Dependencies off, one step: no relation of this database (page `self`) keeps the role, the properties and the
+	 * links staying; or, `drop`, the relation and its other sides here deleted with it, as deleting a property is, the role
+	 * and its settings kept on it, so an undo brings them back whole. The names of what was deleted; null when they were
+	 * off. */
+	turnOffDependencies(self: string, drop: boolean): string[] | null {
+		const database = readDatabase(this.doc);
+		const held = blockedByProperty(database, self);
+		if (held === undefined) return null;
+		const sides = database.properties.filter((p) => p.type === 'relation' && p.mirror === held.id && p.target === self);
+		return this.write(() => {
+			for (const p of database.properties) {
+				const entry = this.property(p.id);
+				if (entry === undefined || p.role !== 'blocked_by' || (drop && p.id === held.id)) continue;
+				for (const key of ['role', 'shift', 'weekends', 'dates']) entry.delete(key);
+			}
+			if (!drop) return [];
+			for (const p of [held, ...sides]) {
+				const entry = this.property(p.id);
+				if (entry !== undefined) put(entry, 'deleted', true);
+			}
+			return [held.name, ...sides.map((p) => p.name)];
+		});
+	}
+
+	/** The plan's settings, on the relation saying what a row waits for in this database (page `self`), one step: how
+	 * what waits moves, whether weekends are skipped, the date property it moves (null: automatic). Only what is given
+	 * changes; false when dependencies are off, a value is none of its kind, or nothing would change. */
+	setDependencies(self: string, settings: { shift?: DepShift; weekends?: boolean; dates?: string | null }): boolean {
+		const held = blockedByProperty(readDatabase(this.doc), self);
+		const entry = held === undefined ? undefined : this.property(held.id);
+		if (held === undefined || entry === undefined) return false;
+		const { shift, weekends, dates } = settings;
+		if ((shift !== undefined && !DEP_SHIFTS.includes(shift)) || (dates !== undefined && dates !== null && !validId(dates))) return false;
+		const next = depSettings(held);
+		const same = (shift === undefined || shift === next.shift) && (weekends === undefined || weekends === next.weekends) && (dates === undefined || (dates ?? undefined) === next.dates);
+		if (same) return false;
+		return this.write(() => {
+			if (shift !== undefined) put(entry, 'shift', shift === 'overlap' ? undefined : shift);
+			if (weekends !== undefined) put(entry, 'weekends', weekends ? true : undefined);
+			if (dates !== undefined) put(entry, 'dates', dates ?? undefined);
+			return true;
+		});
+	}
+
 	// ---- a form (D-067) and a feed (D-068) ----
 
 	/** The questions of view `viewId`'s form, written first when none is stored: every property it asks by default, in
@@ -907,6 +1046,16 @@ export class DatabaseEdit {
 		});
 	}
 
+	/** Whether the timeline `viewId` draws the arrows of dependencies; false when it already does so. */
+	setArrows(viewId: string, on: boolean): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.noDeps !== true) === on) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'noDeps', on ? undefined : true);
+		});
+	}
+
 	/** Whether view `viewId`'s feed hides its pages' text (D-068). */
 	setNoBody(viewId: string, noBody: boolean): boolean {
 		const shown = this.shown(viewId);
@@ -931,6 +1080,108 @@ export class DatabaseEdit {
 		}, ROW_TEMPLATE);
 		return true;
 	}
+
+	// ---- automations (D-069) ----
+
+	/** The root of the automations, an entry each, kept and deleted as views are. */
+	private get automations(): Y.Map<unknown> {
+		return this.doc.getMap(AUTOMATIONS);
+	}
+
+	/** A new automation named `name`, last, acting when a row is added and setting `prop` to `to`; its map of sets is made
+	 * with it, so two members setting two properties of it at once keep both. Its id; null past `AUTOMATIONS_MAX` or for
+	 * an id in no shape. */
+	addAutomation(name: string, prop: string, to: SetTo): string | null {
+		const entries = liveEntries(this.automations);
+		if (entries.length >= AUTOMATIONS_MAX || !validId(prop)) return null;
+		return this.write(() => {
+			const key = keyAfter(entries, undefined, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+			const id = newId();
+			const made = new Y.Map<unknown>();
+			this.automations.set(id, made);
+			made.set('name', cut(name));
+			made.set('pos', key);
+			const sets = new Y.Map<unknown>();
+			made.set('sets', sets);
+			sets.set(prop, storedSet(to));
+			return id;
+		});
+	}
+
+	/** Rename automation `id`. */
+	renameAutomation(id: string, name: string): boolean {
+		const entry = this.live(this.automations, id);
+		const next = cut(name);
+		if (entry === undefined || (entry.get('name') ?? '') === next) return false;
+		return this.write(() => put(entry, 'name', next));
+	}
+
+	/** Turn automation `id` off, or on again. */
+	setAutomationOff(id: string, off: boolean): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined || (entry.get('off') === true) === off) return false;
+		return this.write(() => put(entry, 'off', off ? true : undefined));
+	}
+
+	/** When automation `id` acts: as `on` says, or null for a row added. A value to change to is kept only for a type
+	 * that names one (`triggersTo`). */
+	setTrigger(id: string, on: Trigger | null): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined || (on !== null && !validId(on.prop))) return false;
+		const next: Array<[string, unknown]> = [
+			['on', on === null ? undefined : 'edit'],
+			['prop', on?.prop],
+			['to', on?.to]
+		];
+		if (next.every(([key, value]) => entry.get(key) === value)) return false;
+		return this.write(() => {
+			for (const [key, value] of next) put(entry, key, value);
+			return true;
+		});
+	}
+
+	/** Set what automation `id` writes into `prop`: `to`, or nothing (null). False past `SETS_MAX` properties, or for
+	 * what it holds already. */
+	setAutomationSet(id: string, prop: string, to: SetTo | null): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined || !validId(prop)) return false;
+		const sets = entry.get('sets');
+		const was = sets instanceof Y.Map ? (sets as YEntry).get(prop) : undefined;
+		if (to === null) {
+			if (was === undefined || !(sets instanceof Y.Map)) return false;
+			return this.write(() => {
+				sets.delete(prop);
+				return true;
+			});
+		}
+		const stored = storedSet(to);
+		if (sameJson(was, stored)) return false;
+		if (was === undefined && sets instanceof Y.Map && sets.size >= SETS_MAX) return false;
+		return this.write(() => {
+			child(entry, 'sets').set(prop, stored);
+			return true;
+		});
+	}
+
+	/** Automation `id` sets `prop` to `to` in place of what it set into `from`: one step. False when it sets `prop`
+	 * already, or sets nothing into `from`. */
+	retargetAutomationSet(id: string, from: string, prop: string, to: SetTo): boolean {
+		const entry = this.live(this.automations, id);
+		const sets = entry?.get('sets');
+		if (!(sets instanceof Y.Map) || !validId(prop) || !sets.has(from) || sets.has(prop)) return false;
+		return this.write(() => {
+			sets.delete(from);
+			sets.set(prop, storedSet(to));
+			return true;
+		});
+	}
+
+	/** Delete automation `id`: marked, as a view is, so that *Undo* brings it back whole. */
+	deleteAutomation(id: string): boolean {
+		const entry = this.live(this.automations, id);
+		if (entry === undefined) return false;
+		return this.write(() => put(entry, 'deleted', true));
+	}
 }
 
 /** A copy of `map`, its maps copied whole: what stands in one place of a document cannot stand in a second. */
@@ -940,12 +1191,12 @@ function copyMap(map: YEntry): YEntry {
 	return out;
 }
 
-/** The undo of a database's properties, views and default row template: this member's own changes only (D-006), each
- * its own step. The map `page` holds the page's look and lock too, which are the title's to take back: of it, only a
+/** The undo of a database's properties, views, automations (D-069) and default row template: this member's own changes
+ * only (D-006), each its own step. The map `page` holds the page's look and lock too, which are the title's to take back: of it, only a
  * change of the default is taken. */
 export function databaseUndo(doc: Y.Doc): Y.UndoManager {
 	const page = doc.getMap('page');
-	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page], {
+	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views'), page, doc.getMap(AUTOMATIONS)], {
 		trackedOrigins: new Set<unknown>([LOCAL, ROW_TEMPLATE]),
 		// an undo's own transaction is taken, so that it can be redone
 		captureTransaction: (tr) => tr.origin !== LOCAL || ![...tr.changed.keys()].some((type) => (type as unknown) === page),

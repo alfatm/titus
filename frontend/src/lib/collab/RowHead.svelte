@@ -11,6 +11,10 @@
 	no value. In the trash (`readonly`) nothing is written, and a database that does not answer draws nothing and says
 	nothing. On a row template (`template`, D-060) the same values are kept and edited, save what no template holds: the
 	other side of a relation, which holds nothing, and the *ID*, which a row gets as it comes to stand.
+
+	A value written here sets the database's automations off (D-069): what they write goes into the row's document in the
+	same transaction, one step of the page's Ctrl+Z with the value; a sub-item added here is made with what they set. A
+	template, which is no row, sets none off.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '#lib/database/file-uploads.svelte';
@@ -71,8 +75,12 @@
 
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
+	import { addedValues, readAutomations, withAutomations } from '#lib/database/automations';
+	import type { Acting } from '#lib/database/automations';
+	import { todayOf } from '#lib/database/calendar';
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
+	import { useMember } from '#lib/session/session.svelte';
 	import { FormulaClock, clockOf } from '#lib/database/formula/clock.svelte';
 	import { formulasOf } from '#lib/database/formula/columns';
 	import type { MirrorFault } from '#lib/database/related';
@@ -87,8 +95,10 @@
 	import { withFaults } from '#lib/database/ui/formula-words';
 	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
+	import RowBlocked from '#lib/database/ui/RowBlocked.svelte';
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
 	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
+	import { NO_GRAPH, blockedByProperty, blockersOf, depGraph, depRule } from '#lib/database/dependencies';
 	import { LOCAL } from '#lib/editor/model/page';
 	import type { PageUndo } from '#lib/editor/model/undo';
 	import * as m from '#lib/paraglide/messages.js';
@@ -199,16 +209,34 @@
 		!readonly && rowDb.live.ready && rowDb.live.look.locked !== true && rowDb.live.status.kind !== 'gone' && rowDb.live.status.kind !== 'refused'
 	);
 
-	/** A value written into the row's document, one step of the page's undo; a refused or unchanged one makes none. The
-	 * other side of a relation writes into the rows that hold it instead, nothing of this page: no step of its undo, a
-	 * toast says what changed, with *Undo*. */
+	// ---- Automations (D-069) ----
+
+	/** The database's automations, read against its properties as its document holds them. */
+	const automations = $derived(readAutomations(rowDb.live.doc, rowDb.database));
+	const member = useMember();
+	/** Who acts here and on which day: what *Whoever acted* and *Today* write. */
+	function acted(): Acting {
+		return { actor: member.member?.id ?? '', today: todayOf(new Date()) };
+	}
+
+	/** A value written into the row's document, one step of the page's undo, with what the automations write after it
+	 * (none on a template); a refused or unchanged one makes none. The other side of a relation writes into the rows that
+	 * hold it instead, nothing of this page: no step of its undo, a toast says what changed, with *Undo*. */
 	function onset(field: Field, value: Value | null): boolean {
 		if (field.type === 'relation' && field.mirror !== undefined) return readonly ? false : setMirror(field, value);
 		const undo = live.undo;
 		if (readonly || locked || undo === null) return false;
+		const held = readRowValues(doc);
+		const cell = { row: live.id, field, value };
+		const step = template ? [cell] : withAutomations(automations, rowDb.database, [cell], (_row, prop) => held.get(prop), acted());
+		const known = (target: string, id: string): ReturnType<typeof related.row> => related.row(target, id);
 		let written = false;
 		undo.structural(null, () => {
-			written = writeRowValue(doc, field, value, LOCAL, (target, id) => related.row(target, id));
+			// the member's own value first: refused, nothing of the step is written
+			const [first, ...after] = step;
+			written = writeRowValue(doc, first.field, first.value, LOCAL, known);
+			if (!written) return;
+			for (const one of after) writeRowValue(doc, one.field, one.value, LOCAL, known);
 		});
 		return written;
 	}
@@ -253,8 +281,8 @@
 	 * holds it, and the databases. */
 	const relations = {
 		...relationsOf(related, (_row, prop) => values.get(prop), () => targets),
-		// a row is never offered as its own parent, nor what stands under it (D-064)
-		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows)
+		// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
+		rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 	};
 
 	/** The other sides among the properties: a change of one is written into the rows that hold the relation, and what
@@ -291,7 +319,8 @@
 		const store = related.store(rowDb.id);
 		if (parentField === undefined || store === null || !store.loaded) return;
 		const after = tree.children.get(live.id)?.at(-1) ?? live.id;
-		const made = store.create(after, [{ title: '', icon: null, values: new Map([[parentField.id, { rows: [live.id] }]]) }])[0];
+		const values = addedValues(automations, rowDb.database, new Map([[parentField.id, { rows: [live.id] }]]), acted());
+		const made = store.create(after, [{ title: '', icon: null, values }])[0];
 		if (made !== undefined) opening = made;
 	}
 
@@ -304,6 +333,21 @@
 		if (!stored) return;
 		opening = null;
 		void goto(`/p/${encodeURIComponent(made)}`);
+	});
+
+	/** Dependencies (D-065): what this row still waits for, from the database's rows joined for its relation to itself;
+	 * this row as its own document holds it. Not on a template. A date changed here moves nothing that waits for it. */
+	const blockedBy = $derived(template ? undefined : blockedByProperty(rowDb.database, rowDb.id));
+	const depRows = $derived.by(() => {
+		const rows = blockedBy === undefined ? undefined : related.source(rowDb.id)?.rows;
+		if (rows === undefined) return undefined;
+		const standing = rows.some((one) => one.id === live.id);
+		return standing ? rows.map((one) => (one.id === live.id ? held : one)) : [...rows, held];
+	});
+	const links = $derived(blockedBy === undefined || depRows === undefined ? NO_GRAPH : depGraph(depRows, blockedBy.id));
+	const blockers = $derived.by(() => {
+		if (depRows === undefined) return [];
+		return blockersOf(links, new Map(depRows.map((one) => [one.id, one])), doneField(rowDb.database), held);
 	});
 
 	/** The wait for the database's document came round. */
@@ -358,6 +402,9 @@
 			untitled={words.untitled}
 			onadd={readonly || locked ? null : addSub}
 		/>
+	{/if}
+	{#if blockers.length > 0}
+		<RowBlocked rows={blockers} untitled={words.untitled} />
 	{/if}
 {:else if !readonly && failed}
 	<p class="row-line" role="status" data-row-props-failed>{m.db_row_props_failed()}</p>

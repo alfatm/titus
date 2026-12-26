@@ -129,7 +129,7 @@ export interface PasteCell {
 }
 
 /** Why a cell was not pasted. */
-export type PasteWhy = 'computed' | 'unreadable' | 'locked' | 'option' | 'missing' | 'loop';
+export type PasteWhy = 'computed' | 'unreadable' | 'locked' | 'option' | 'missing' | 'loop' | 'cycle';
 
 export interface PasteRefusal {
 	field: Field;
@@ -199,8 +199,8 @@ export function readPaste(cells: readonly PasteCell[], words: ReadWords, locked:
 }
 
 /** `read` with each relation cell kept to the rule `rule` answers for its field and row (D-064): a cell naming a row
- * never offered there (the row itself, or what stands under it, as its parent) is refused as `loop`; a value of one row
- * at most keeps its first. A row to make has no rule. */
+ * never offered there (the row itself, or what stands under it, as its parent) is refused as `loop`, one that would close
+ * a loop of dependencies (D-065) as `cycle`; a value of one row at most keeps its first. A row to make has no rule. */
 export function keepRules(read: PasteRead, rule: (field: Field, row: string) => PickRule | undefined): PasteRead {
 	const cells: ReadCell[] = [];
 	const refused = [...read.refused];
@@ -208,7 +208,7 @@ export function keepRules(read: PasteRead, rule: (field: Field, row: string) => 
 		const kept = typeof c.row === 'string' && c.value !== null && 'rows' in c.value ? rule(c.field, c.row) : undefined;
 		const rows = c.value !== null && 'rows' in c.value ? c.value.rows : [];
 		if (kept === undefined) cells.push(c);
-		else if (rows.some((id) => kept.never.has(id))) refused.push({ field: c.field, why: 'loop', text: '' });
+		else if (rows.some((id) => kept.never.has(id))) refused.push({ field: c.field, why: kept.cycle === true ? 'cycle' : 'loop', text: '' });
 		else cells.push(kept.one && rows.length > 1 ? { ...c, value: { rows: rows.slice(0, 1) } } : c);
 	}
 	return { ...read, cells, refused };
@@ -279,6 +279,8 @@ export function refusedOne(refusal: PasteRefusal): string {
 			return m.db_paste_missing({ names: shortText(text) });
 		case 'loop':
 			return m.db_sub_refused();
+		case 'cycle':
+			return m.db_dep_loop();
 		default:
 			return m.db_paste_bad({ text: shortText(text), type: typeLabel(field.type) });
 	}
@@ -297,6 +299,7 @@ function reasons(refused: readonly PasteRefusal[], columns: number): string {
 		else if (r.why === 'locked') said.push(m.db_paste_why_locked({ name }));
 		else if (r.why === 'missing') said.push(m.db_paste_why_missing({ name, names: shortText(r.text) }));
 		else if (r.why === 'loop') said.push(m.db_paste_why_loop({ name }));
+		else if (r.why === 'cycle') said.push(m.db_paste_why_cycle({ name }));
 		else said.push(m.db_paste_why_bad({ name, type: typeLabel(r.field.type).toLocaleLowerCase(), text: shortText(r.text) }));
 	}
 	if (columns > 0) said.push(m.db_paste_why_columns({ n: columns }));

@@ -23,6 +23,7 @@ fn workspace() -> erris::Result<Demo> {
                           { "id": "o2", "name": "x", "color": "default", "group": "todo" }] },
             { "id": "tags", "name": "tags", "type": "multi_select", "options": [{ "id": "t1", "name": "a" }] },
             { "id": "when", "name": "when", "type": "date" },
+            { "id": "until", "name": "until", "type": "date" },
             { "id": "cost", "name": "예산", "type": "number", "format": "won" },
             { "id": "ok", "name": "ok", "type": "checkbox" },
             { "id": "link", "name": "link", "type": "url" },
@@ -40,12 +41,25 @@ fn workspace() -> erris::Result<Demo> {
               "sorts": [{ "prop": "when", "desc": false }, { "prop": "cost", "desc": true }],
               "filters": [{ "prop": "st", "op": "is_not", "value": "o1" },
                           { "group": "or", "items": [{ "prop": "tags", "op": "has", "value": "t1" }] }] },
-            { "id": "v2", "name": "", "type": "timeline" },
-            { "id": "v4", "name": "", "type": "form",
+            { "id": "v2", "name": "", "type": "timeline", "date": "when",
+              "timeline": { "unit": "quarter", "end": "until", "table": false, "cols": ["cost", "btn", "title"] } },
+            { "id": "v4", "name": "", "type": "timeline", "date": "when",
+              "timeline": { "unit": "month", "end": "when" } },
+            { "id": "v5", "name": "", "type": "chart" },
+            { "id": "v6", "name": "", "type": "chart",
+              "chart": { "kind": "donut", "x": "st", "xUnit": "month", "byGroup": true, "y": "cost", "agg": "avg",
+                         "group": "tags", "sort": "value_desc", "omitEmpty": true, "legend": false, "values": true,
+                         "grid": false, "palette": "chart", "height": "large" } },
+            { "id": "v7", "name": "", "type": "chart",
+              "chart": { "kind": "bar", "x": "when", "xUnit": "week", "y": "count", "agg": "sum", "group": "when",
+                         "sort": "default", "palette": "auto", "height": "medium", "legend": true } },
+            { "id": "v8", "name": "", "type": "chart",
+              "chart": { "kind": "pie", "x": "btn", "y": "gone", "group": "tags" } },
+            { "id": "v9", "name": "", "type": "form",
               "form": { "title": "요청", "desc": "",
                         "fields": [{ "prop": "title", "required": true, "label": "무엇?" },
                                    { "prop": "btn" }, { "prop": "when", "desc": "언제" }] } },
-            { "id": "v5", "name": "", "type": "feed", "feed": { "body": false } }
+            { "id": "v10", "name": "", "type": "feed", "feed": { "body": false } }
         ],
         "automations": [{}],
         "subitems": { "parent": "up" }
@@ -89,7 +103,7 @@ fn english() -> English {
         ("완료", "Done"),
         ("예산", "Budget"),
         ("표", "Table"),
-        ("v4::요청", "Request"),
+        ("v9::요청", "Request"),
         ("무엇?", "What?"),
         ("언제", "When"),
         ("하늘.svg", "haneul.svg"),
@@ -190,17 +204,20 @@ fn every_property_is_written_under_titus_names() -> erris::Result<()> {
 }
 
 /// A view's settings as the web client reads them, its columns with what is set on them; a view kept by a page's block
-/// after the database's own, under its place; a kind Titus does not draw not written, and counted with the rest.
+/// after the database's own, under its place; a timeline with its scale, its end, its table at the left and the columns
+/// there; a chart with its map of settings; a kind Titus does not draw not written, and counted with the rest.
 ///
 /// Mutations this catches: a condition's operator left under `op`; a group read as `and`; an ascending sort written
-/// with `desc`; a column of a property not written; a placed view without its `set`; the timeline written, which would
-/// read as a table; a kind left out uncounted.
+/// with `desc`; a column of a property not written; a placed view without its `set`; a timeline left out, its month
+/// written as a key, its end kept when it is its date or no date property, its table at the left kept when dropped, a
+/// column put there for the title or a property Titus has none for; a chart left out; a kind left out uncounted.
 #[test]
 fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
     let views: Vec<&str> = tasks.views.iter().map(|view| view.id.as_str()).collect();
-    be::eq!(views.as_slice(), ["v1", "v4", "v5", "v3"], "the table, the form, the feed, and the block's board")?;
+    let kept = ["v1", "v2", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v3"];
+    be::eq!(views.as_slice(), kept, "the timelines and charts, the form, the feed, the block's board")?;
     let filter = json!({ "op": "and", "items": [
         { "prop": "st", "is": "is_not", "value": "o1" },
         { "op": "or", "items": [{ "prop": "tags", "is": "has", "value": "t1" }] }
@@ -224,11 +241,68 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
     be::eq!(fields(cols, "link")?, wanted(&[("hidden", json!(true))]), "a hidden one")?;
     let board = [("name", json!("mine")), ("kind", json!("board")), ("set", json!("place")), ("group", json!("st"))];
     be::eq!(fields(&tasks.views, "v3")?, wanted(&board), "the block's own")?;
+    let timeline = [
+        ("name", json!("")),
+        ("kind", json!("timeline")),
+        ("date", json!("when")),
+        ("scale", json!("quarter")),
+        ("dateEnd", json!("until")),
+        ("noSide", json!(true)),
+    ];
+    be::eq!(fields(&tasks.views, "v2")?, wanted(&timeline), "a timeline's settings")?;
+    let second = be::some!(tasks.views.iter().find(|view| view.id == "v2"), "the timeline stands")?;
+    let (_key, cols) = be::some!(second.under.first(), "with its columns")?;
+    let side: Vec<&str> = cols.iter().map(|col| col.id.as_str()).collect();
+    be::eq!(side.as_slice(), ["cost"], "the table at the left beside the title, the button's gone")?;
+    be::eq!(fields(cols, "cost")?, wanted(&[("side", json!(true))]), "a column there")?;
+    let plain = [("name", json!("")), ("kind", json!("timeline")), ("date", json!("when"))];
+    be::eq!(fields(&tasks.views, "v4")?, wanted(&plain), "a month, an end that is its date: none written")?;
 
     let left = database::left_out(page(&demo, "tasks")?, &Book::read(&demo)?);
     let left: Vec<(&str, usize)> = left.iter().map(|(what, many)| (what.as_str(), *many)).collect();
-    let counted = [("automation", 1), ("button property", 1), ("sub-items", 1), ("timeline view", 1)];
+    let counted = [("automation", 1), ("button property", 1), ("sub-items", 1)];
     be::eq!(left.as_slice(), counted, "what is left out is counted")?;
+    Ok(())
+}
+
+/// A chart's settings in a map of their own, as the web client makes it with the view: offidia's words under ours, each
+/// only when it is not the default, a property only when it stands, the series neither the axis nor on a donut.
+///
+/// Mutations this catches: the settings written as the view's own fields or as one JSON value (the client reads a map,
+/// and two members' settings would not merge); no map for a chart without settings; a default written
+/// (`month`, `count`, `sum`, `default`, `auto`, `medium`, a shown legend); `legend: false` not turned into
+/// `noLegend`; `group` not written as `series`, or kept on a donut or when it is the axis; a kind no chart draws, a
+/// button or a property gone written.
+#[test]
+fn a_chart_is_written_with_its_settings() -> erris::Result<()> {
+    let demo = workspace()?;
+    let tasks = database(&demo, "tasks", &made(&demo))?;
+    let chart = |id: &str| -> erris::Result<BTreeMap<&'static str, Any>> {
+        let view = be::some!(tasks.views.iter().find(|view| view.id == id), "the chart `{id}` stands")?;
+        be::eq!(view.under.len(), 0, "no columns")?;
+        be::eq!(view.maps.len(), 1, "one map of settings")?;
+        let settings = be::some!(view.maps.first(), "the settings")?;
+        be::eq!(settings.id.as_str(), "chart", "under `chart`")?;
+        Ok(settings.fields.iter().map(|(key, value)| (*key, value.clone())).collect())
+    };
+    be::eq!(fields(&tasks.views, "v5")?, wanted(&[("name", json!("")), ("kind", json!("chart"))]), "a chart")?;
+    be::eq!(chart("v5")?, wanted(&[]), "with an empty map")?;
+    let donut = [
+        ("kind", json!("donut")),
+        ("x", json!("st")),
+        ("byGroup", json!(true)),
+        ("y", json!("cost")),
+        ("agg", json!("avg")),
+        ("sort", json!("value_desc")),
+        ("omitEmpty", json!(true)),
+        ("noLegend", json!(true)),
+        ("noGrid", json!(true)),
+        ("palette", json!("chart")),
+        ("height", json!("large")),
+    ];
+    be::eq!(chart("v6")?, wanted(&donut), "a donut's settings, split by nothing")?;
+    be::eq!(chart("v7")?, wanted(&[("x", json!("when")), ("unit", json!("week"))]), "defaults left out")?;
+    be::eq!(chart("v8")?, wanted(&[("series", json!("tags"))]), "a kind, a button and a property gone left out")?;
     Ok(())
 }
 
@@ -242,8 +316,8 @@ fn a_view_is_written_as_the_client_reads_it() -> erris::Result<()> {
 fn a_form_and_a_feed_are_written_as_the_client_reads_them() -> erris::Result<()> {
     let demo = workspace()?;
     let tasks = database(&demo, "tasks", &made(&demo))?;
-    let form = be::some!(tasks.views.iter().find(|view| view.id == "v4"), "the form is written")?;
-    be::eq!(fields(&tasks.views, "v4")?, wanted(&[("name", json!("")), ("kind", json!("form"))]), "a form")?;
+    let form = be::some!(tasks.views.iter().find(|view| view.id == "v9"), "the form is written")?;
+    be::eq!(fields(&tasks.views, "v9")?, wanted(&[("name", json!("")), ("kind", json!("form"))]), "a form")?;
     let stored = be::some!(form.maps.first(), "with its `form`")?;
     be::eq!(stored.id.as_str(), "form", "under `form`")?;
     be::eq!(
@@ -262,7 +336,7 @@ fn a_form_and_a_feed_are_written_as_the_client_reads_them() -> erris::Result<()>
     be::eq!(fields(qs, "title")?, wanted(&[("label", json!("What?")), ("required", json!(true))]), "the title's")?;
     be::eq!(fields(qs, "when")?, wanted(&[("desc", json!("When"))]), "a note")?;
     let feed = [("name", json!("")), ("kind", json!("feed")), ("noBody", json!(true))];
-    be::eq!(fields(&tasks.views, "v5")?, wanted(&feed), "a feed with its text hidden")?;
+    be::eq!(fields(&tasks.views, "v10")?, wanted(&feed), "a feed with its text hidden")?;
     Ok(())
 }
 

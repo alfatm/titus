@@ -1,8 +1,9 @@
 <!--
 	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
-	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
-	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list
-	or a calendar, as the view's kind says. The month a calendar shows is kept for its view while the page stands.
+	view*, the filter, the sort, the search box behind its mark, *Automations*, the view's settings and *New*, what does not fit folded
+	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list,
+	a calendar or a timeline, as the view's kind says. The month a calendar shows and the place a timeline looks at are kept for
+	its view while the page stands; the scale a timeline shows by its buttons is this member's own, kept in this browser.
 
 	The rows are the page's (`PageRows`, made by the page, which outlives this view: a lock remakes the editor and this
 	view with it, and what was typed must not go with them). What this member sees is worked out here, each step only
@@ -25,6 +26,10 @@
 	Rows ticked in a table or a list are this tab's, kept here by id until another view is shown or Escape clears them:
 	`RowsBar` stands over the view and acts on the ticked rows shown alone, one the filter hides counted apart. A value
 	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
+
+	Automations (D-069) act in this member's step: what a cell, a paste, *Set a property*, a drag or a date moved writes
+	sets them off, and what they write is part of the same step; a row made by *New*, *New sub-item* or from a template is
+	made with what they set. A CSV, an undo, a peer's edit and the rows a paste lays past the last set none off.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '../file-uploads.svelte';
@@ -194,7 +199,7 @@
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Trash2 } from '@lucide/svelte';
+	import { ArrowUpDown, ArrowUpRight, Ban, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2, Zap } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -214,6 +219,8 @@
 	import { download } from '#lib/export/download';
 	import { pickFile } from '#lib/editor/media/pick';
 	import { monthOf, todayOf } from '../calendar';
+	import { addedValues, acting as actingCount, readAutomations, withAutomations } from '../automations';
+	import type { Acting } from '../automations';
 	import { csvFileName, groupedOnce, toCsv } from '../csv';
 	import { readCsvFile, writeInto } from '../csv-into';
 	import { FIRST_CHOICES, planCsv } from '../csv-merge';
@@ -227,9 +234,10 @@
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
 	import { defaultOf, observeRowTemplate, readRowTemplate, rowTemplatesOptions, templateActs } from '../row-templates';
 	import type { CellSet } from '../rows.svelte';
+	import type { CellChange } from '../changes';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { fieldMap, fieldOf, isComputed, TITLE } from '../types';
+	import { ROWS_MAX, fieldMap, fieldOf, isComputed, TITLE } from '../types';
 	import type { Database, Field, FileRef, ReadWords, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
@@ -239,17 +247,23 @@
 	import { FormulaClock, clockOf } from '../formula/clock.svelte';
 	import { formulasOf } from '../formula/columns';
 	import { DatabaseWork } from '../worked';
-	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
-	import { foldedGroups, keepFolded, keepOpen, keepSeenView, openRows, seenView } from '../views-seen';
+	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, undoOnce, withRows } from '../related.svelte';
+	import { readScale, scaleShown } from '../timeline';
+	import type { Place, Scale } from '../timeline';
+	import { foldedGroups, keepFolded, keepOpen, keepScale, keepSeenView, openRows, seenScale, seenView } from '../views-seen';
 	import { NO_TREE, doneField, doneOf, parentProperty, pickRule, subLines, treeOf } from '../sub-items';
+	import { NO_GRAPH, blockedByProperty, blockersOf, closesLoop, depDates, depGraph, depRule, depSettings, follow, rowsOf } from '../dependencies';
+	import type { FollowInput } from '../dependencies';
 	import type { SubLine } from '../sub-items';
 	import type { SubView } from './sub-rows';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseCalendar from './DatabaseCalendar.svelte';
+	import DatabaseChart from './chart/DatabaseChart.svelte';
 	import DatabaseGallery from './DatabaseGallery.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
+	import DatabaseTimeline from './DatabaseTimeline.svelte';
 	import { Deletions } from './deleted';
 	import { SLOP } from './drag-items';
 	import type { Landed } from '../file-uploads.svelte';
@@ -259,6 +273,7 @@
 	import { filterBy } from './filter-edit';
 	import { withFaults } from './formula-words';
 	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
+	import AutomationsMenu from './AutomationsMenu.svelte';
 	import RowsBar from './RowsBar.svelte';
 	import { duplicateRowTemplate, makeRowTemplate, templateName, trashRowTemplate } from './row-template-acts';
 	import RowTemplatesMenu from './RowTemplatesMenu.svelte';
@@ -336,6 +351,17 @@
 	const memberId = member.member?.id ?? '';
 	// svelte-ignore state_referenced_locally
 	const own = new OwnView(memberId, id);
+
+	// ---- Automations (D-069) ------------------------------------------------------------------------------------------
+
+	/** The database's automations, read against its properties as stored. */
+	const automations = $derived(readAutomations(source, raw));
+	/** Who acts here and on which day: what *Whoever acted* and *Today* write. */
+	function acted(): Acting {
+		return { actor: memberId, today: todayOf(new Date()) };
+	}
+	/** Where the list of automations stands open; null while closed. */
+	let automationsAt = $state<HTMLElement | null>(null);
 
 	// ---- Row templates (D-060) ----------------------------------------------------------------------------------------
 
@@ -422,7 +448,7 @@
 		})
 	);
 	const database = $derived(worked.database);
-	const words = $derived(withFaults(worked.words, worked.columns, raw));
+	const words = $derived(withWaiting(withFaults(worked.words, worked.columns, raw)));
 	const all = $derived(worked.rows);
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
@@ -486,8 +512,9 @@
 	});
 	const sorted = $derived(applySorts(kept, shown.sorts, database, words));
 	const list = $derived(holdPlace(sorted, held, heldOrder));
-	// A calendar lays its rows by their dates: a grouping stored for another kind stays stored and groups nothing here.
-	const grouped = $derived(view.kind !== 'calendar' && (view.kind === 'board' || view.group !== undefined));
+	// A calendar lays its rows by their dates, a chart counts them by its own settings (D-066): a grouping stored for another
+	// kind stays stored and groups nothing here.
+	const grouped = $derived(view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined));
 	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
 
 	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
@@ -554,8 +581,8 @@
 
 	// ---- Sub-items (D-064) --------------------------------------------------------------------------------------------
 
-	/** A table and a list nest; a board, a gallery and a calendar show every row. */
-	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list'));
+	/** A table, a list and a timeline nest; a board, a gallery and a calendar show every row. */
+	const nesting = $derived(subMode === 'nested' && (view.kind === 'table' || view.kind === 'list' || view.kind === 'timeline'));
 
 	/** The rows whose sub-items this member opened, by view: kept in this browser, folded at first. */
 	const opens = new SvelteMap<string, ReadonlySet<string>>();
@@ -603,10 +630,11 @@
 		return out;
 	});
 
-	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, the parent opened. */
-	function addSub(parent: string, group: Group | null): string | null {
+	/** *+ New sub-item* under `parent`: after its last child, with what the filter and `group` say, on `day` when a timeline
+	 * gives one, the parent opened. */
+	function addSub(parent: string, group: Group | null, day?: string): string | null {
 		const kids = tree.children.get(parent) ?? [];
-		const row = addRow(group, false, undefined, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
+		const row = addRow(group, false, day, defaultTemplate, { parent, after: kids.at(-1) ?? parent });
 		if (row !== null) toggleRow(parent, true);
 		return row;
 	}
@@ -641,15 +669,151 @@
 		return n;
 	}
 
+	// ---- Dependencies (D-065) -----------------------------------------------------------------------------------------
+
+	/** The property that says what a row waits for; undefined: dependencies are off. */
+	const blockedBy = $derived(blockedByProperty(database, id));
+	/** The links of every row standing: worked out once a change. */
+	const links = $derived(blockedBy === undefined ? NO_GRAPH : depGraph(all, blockedBy.id));
+	/** The database's own views, whatever place this one shows: the date the plan moves is read from them. */
+	const ownViews = $derived.by(() => {
+		void raw;
+		return readDatabase(source).views.filter((v) => v.set === undefined);
+	});
+	/** The titles of what each row still waits for, by row: none while nothing says done. */
+	const waiting = $derived.by(() => {
+		const out = new Map<string, readonly string[]>();
+		const done = doneField(database);
+		if (blockedBy === undefined || done === undefined) return out;
+		for (const rowId of links.preds.keys()) {
+			const row = rowsById.get(rowId);
+			const blockers = row === undefined ? [] : blockersOf(links, rowsById, done, row);
+			if (blockers.length > 0) out.set(rowId, blockers.map((one) => (one.title === '' ? worked.words.untitled : one.title)));
+		}
+		return out;
+	});
+	const NONE: readonly string[] = [];
+
+	/** `base` saying what each row waits for, while dependencies are on: read as the rows change, the words kept. */
+	function withWaiting(base: ReadWords): ReadWords {
+		return blockedBy === undefined ? base : { ...base, blockers: (row: Row) => waiting.get(row.id) ?? NONE };
+	}
+
+	/** What an act in this view moves along (`follow`): undefined when nothing moves, the plan's date unknown or worked out. */
+	function plan(): Omit<FollowInput, 'rows' | 'changes'> | undefined {
+		if (blockedBy === undefined) return undefined;
+		const settings = depSettings(blockedBy);
+		const dates = settings.shift === 'none' ? undefined : depDates(database, settings, ownViews);
+		return dates === undefined ? undefined : { blockedBy, settings, dates };
+	}
+
+	/** The rows waiting for what `changes` moved or linked, moved along, their changes for the same step; said by count. */
+	function followed(steps: Omit<FollowInput, 'rows' | 'changes'>, before: ReadonlyMap<string, Row>, changes: readonly CellChange[]): CellChange[] {
+		const moved = follow({ ...steps, rows: before, changes });
+		if (moved.cells.length === 0) return [];
+		const more = setCells(store, related, moved.cells).changes;
+		toast(m.db_dep_moved({ n: moved.moved }));
+		return more;
+	}
+
+	/** `to` waits for `from` from now on: refused in words when it does already or it would close a loop. One step, what
+	 * waits for `to` moving along. */
+	function link(from: string, to: string): void {
+		const held = blockedBy;
+		if (held === undefined || from === to || readonly) return;
+		const now = rowsOf(store.stored(to, held.id));
+		if (now.includes(from)) toast(m.db_dep_already());
+		else if (closesLoop(links, from, to)) toast(m.db_dep_loop());
+		else if (now.length >= ROWS_MAX) toast(m.db_relation_full_plain({ max: ROWS_MAX }));
+		else set([{ row: to, field: held, value: { rows: [...now, from] } }]);
+	}
+
+	/** `to` no longer waits for `from`: one step, said with *Undo*. */
+	function unlink(from: string, to: string): void {
+		const held = blockedBy;
+		if (held === undefined || readonly) return;
+		const rest = rowsOf(store.stored(to, held.id)).filter((one) => one !== from);
+		const changes = set([{ row: to, field: held, value: rest.length === 0 ? null : { rows: rest } }]);
+		if (changes.length === 0) return;
+		const back = undoOnce(cellsRouter(store, related), changes);
+		toast(m.db_dep_unlinked({ from: titleOf(from), to: titleOf(to) }), { action: { label: m.toast_undo(), run: () => void back() } });
+	}
+
+	/** What a timeline is given to draw and make the links; null while they are off or it shows no arrows. */
+	const timelineDeps = $derived(blockedBy === undefined || view.noDeps === true ? null : { field: blockedBy, link, unlink });
+
+	/** *Blocked by…* from a row's menu: that relation's picker for the row, where the row stands. */
+	let waitPick = $state<{ row: string; anchor: HTMLElement; seq: number } | null>(null);
+	let waitSeq = 0;
+
+	function pickWaiting(row: string): void {
+		const active = document.activeElement;
+		const anchor = active instanceof HTMLElement && rootEl?.contains(active) === true ? active : (rootEl?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"]`) ?? rootEl);
+		if (anchor === undefined || anchor === null) return;
+		waitPick = { row, anchor, seq: ++waitSeq };
+	}
+
+	function askWaiting(row: string, anchor: HTMLElement, first: Field): CellAsk {
+		const field = (): Field => blockedBy ?? first;
+		return {
+			get field() {
+				return field();
+			},
+			get value() {
+				const one = rowsById.get(row);
+				return one === undefined ? undefined : rowValue(field(), one);
+			},
+			get words() {
+				return words;
+			},
+			get members() {
+				return members;
+			},
+			get edit() {
+				return edit;
+			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(field(), [row]) ?? 0;
+			},
+			get rule() {
+				return relations?.rule(field(), [row]);
+			},
+			set: (value) => void set([{ row, field: field(), value }]),
+			close: () => {
+				waitPick = null;
+				void tick().then(() => anchor.focus());
+			},
+			row
+		};
+	}
+	const waitAsk = $derived(waitPick === null || blockedBy === undefined ? null : askWaiting(waitPick.row, waitPick.anchor, blockedBy));
+
+	// Dependencies turned off, or the row gone, while the picker stands: it closes.
+	$effect(() => {
+		const pick = waitPick;
+		if (pick !== null && (blockedBy === undefined || !rowsById.has(pick.row))) untrack(() => (waitPick = null));
+	});
+
 	// ---- Writing ------------------------------------------------------------------------------------------------------
 
 	/** One step of cells, recorded for Ctrl+Z: the other side of a relation is written into the rows that hold it, and a
-	 * holder that cannot take one more row is named. */
-	function set(cells: readonly CellSet[]): void {
-		if (readonly) return;
-		const { changes, full } = setCells(store, related, cells);
-		undo?.record(changes);
+	 * holder that cannot take one more row is named. With `acts` (an act of this member's here, not an import), what the
+	 * automations write is one with the act (D-069), and the rows waiting for what it moved or linked move along in the
+	 * same step (D-065). The changes recorded. */
+	function set(cells: readonly CellSet[], acts = true): CellChange[] {
+		if (readonly) return [];
+		const steps = acts ? plan() : undefined;
+		const before = rowsById;
+		const step = acts ? withAutomations(automations, raw, cells, (row, prop) => store.stored(row, prop), acted()) : cells;
+		const { changes, full } = setCells(store, related, step);
+		const more = steps === undefined ? [] : followed(steps, before, changes);
+		const recorded = more.length === 0 ? changes : [...changes, ...more];
+		undo?.record(recorded);
 		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
+		return recorded;
 	}
 
 	/** An upload into a row's files that landed: added to the value as it stands now, one step of Ctrl+Z; dropped when the
@@ -690,8 +854,8 @@
 		? null
 		: {
 				...relationsOf(related, (row, prop) => store.stored(row, prop), () => targets),
-				// a row is never offered as its own parent, nor what stands under it (D-064)
-				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows)
+				// a row is never offered as its own parent, nor what stands under it (D-064), nor one that would close a loop of dependencies (D-065)
+				rule: (field: Field, rows: readonly string[]) => pickRule(tree, parentField, field, rows) ?? depRule(links, blockedBy, field, rows)
 			};
 
 	/** The other sides of relations among the properties. */
@@ -711,7 +875,9 @@
 		let after: string | null = null;
 		if (!first) after = under?.after ?? (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		const icon = from === null ? null : (templatesQuery.data?.find((one) => one.id === from)?.icon ?? null);
-		const row = from === null ? store.create(after, [{ title: '', icon: null, values }])[0] : store.createFrom(from, after, { title: '', icon, values });
+		// what the automations of a row added set stands over the view's values and the template's (D-069)
+		const given = addedValues(automations, raw, values, acted());
+		const row = from === null ? store.create(after, [{ title: '', icon: null, values: given }])[0] : store.createFrom(from, after, { title: '', icon, values: given });
 		if (row === undefined || row === null) return null;
 		made.add(row);
 		return row;
@@ -745,12 +911,13 @@
 	});
 
 	/** *New* in the bar: a row first, from the default template or `from` (null: empty); the table edits its title, a list
-	 * focuses its line, a gallery and a feed its card, a board opens it, and a calendar opens it on today in its month, else on the first
+	 * focuses its line, a gallery and a feed its card, a board and a chart open it, and a calendar opens it on today in its month, else on the first
 	 * day of the month shown. */
 	function newFromBar(from: string | null = defaultTemplate): void {
-		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined, from);
+		const day = view.kind === 'calendar' ? calendar?.dayForNew() : view.kind === 'timeline' ? todayOf(today) : undefined;
+		const row = addRow(null, true, day, from);
 		if (row === null) return;
-		if (view.kind === 'board' || view.kind === 'calendar') {
+		if (view.kind === 'board' || view.kind === 'calendar' || view.kind === 'timeline' || view.kind === 'chart') {
 			opening = row;
 			return;
 		}
@@ -843,7 +1010,7 @@
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */
 	function onAuxclick(event: MouseEvent): void {
 		if (event.button !== 1 || !(event.target instanceof Element)) return;
-		const opener = event.target.closest('.open, [data-board-card]');
+		const opener = event.target.closest('.open, [data-board-card], [data-timeline-bar]');
 		const row = opener?.closest<HTMLElement>('[data-row]')?.dataset.row;
 		if (row === undefined) return;
 		event.preventDefault();
@@ -873,6 +1040,7 @@
 				}
 			},
 			...(parentField === undefined ? [] : [{ label: m.db_sub_new(), icon: CornerDownRight, action: () => newSubFromMenu(row) }]),
+			...(blockedBy === undefined ? [] : [{ label: m.db_dep_menu(), icon: Ban, action: () => pickWaiting(row) }]),
 			// a template is made of a row the server holds, and under the lock none is made (D-060)
 			...(edit === null || !store.made(row) ? [] : [{ label: m.tpl_save_as(), icon: LayoutTemplate, action: () => void saveAsTemplate(row) }]),
 			{
@@ -907,7 +1075,7 @@
 	let settingsAt = $state<HTMLElement | null>(null);
 	let searchEl = $state<HTMLInputElement | undefined>(undefined);
 	let moreEl = $state<HTMLButtonElement | undefined>(undefined);
-	const chipsShown = $derived(shown.sorts.length > 0 || shown.filter !== null || own.differs(view));
+	const chipsShown = $derived((view.kind !== 'chart' && shown.sorts.length > 0) || shown.filter !== null || own.differs(view));
 
 	function openChips(kind: 'filter' | 'sort', anchor: HTMLElement | undefined): void {
 		chipsAnchor = anchor;
@@ -921,17 +1089,28 @@
 		else searchEl?.blur();
 	}
 
+	/** *Automations*, with how many act. */
+	function automationsLabel(): string {
+		const n = actingCount(automations);
+		return n === 0 ? m.db_auto_title() : m.db_auto_title_n({ n });
+	}
+
 	/** The ⋯: what the bar folded away when it did not fit. */
 	function openMore(anchor: HTMLElement): void {
 		const settings = { label: m.db_view_settings(), icon: Settings2, action: () => openSettings(moreEl ?? null) };
+		const acting = readonly || edit === null ? [] : [{ label: automationsLabel(), icon: Zap, action: () => (automationsAt = moreEl ?? null) }];
 		// a form draws no rows: no filter or sort (D-067)
 		if (view.kind === 'form') {
-			openMenu(anchor, [settings]);
+			openMenu(anchor, [...acting, settings]);
 			return;
 		}
 		openMenu(anchor, [
 			{ label: m.db_filter_label(), icon: ListFilter, action: () => openChips('filter', moreEl) },
-			{ label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
+			// a chart sorts nothing; its figures show as a table instead (D-066)
+			view.kind === 'chart'
+				? { label: m.db_chart_show_table(), icon: Table2, action: () => (chartTable = !chartTable) }
+				: { label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
+			...acting,
 			settings
 		]);
 	}
@@ -1005,7 +1184,7 @@
 				const field = fields.get(prop);
 				return field === undefined ? [] : [{ row, field, value }];
 			});
-			if (cells.length > 0) set(cells);
+			if (cells.length > 0) set(cells, false);
 		};
 		if (undo === null) step();
 		else undo.together(step);
@@ -1242,10 +1421,9 @@
 		const after = all.at(-1)?.id ?? null;
 		const from = defaultTemplate;
 		const icon = from === null ? null : (templatesQuery.data?.find((one) => one.id === from)?.icon ?? null);
-		const row =
-			from === null
-				? store.create(after, [{ title: checked.title, icon: null, values: checked.values }])[0]
-				: store.createFrom(from, after, { title: checked.title, icon, values: checked.values });
+		// an answer sent is a row added: what the automations set stands over the answers and the template (D-069)
+		const values = addedValues(automations, raw, checked.values, acted());
+		const row = from === null ? store.create(after, [{ title: checked.title, icon: null, values }])[0] : store.createFrom(from, after, { title: checked.title, icon, values });
 		if (row !== undefined && row !== null) form.send(row);
 	}
 
@@ -1273,18 +1451,52 @@
 	// What a gallery's cards show of their rows' pages (D-062), read by the server for the cards drawn.
 	// svelte-ignore state_referenced_locally
 	const previews = new RowPreviews(() => id, (database, ids) => api.databasesservice.rowPreviews.call({ database_id: database, ids }));
+	// A chart (D-066): the rows of the mark a row was last opened from, which the panel then walks, and whether its figures
+	// show as a table, this member's own choice while the page stands.
+	let chartWalk = $state.raw<{ view: string; rows: string[] } | null>(null);
+	let chartTable = $state(false);
+
+	/** A row opened from a chart's mark: the panel walks the mark's rows. */
+	function openFromChart(row: string, rows: string[], newTab: boolean): void {
+		chartWalk = { view: view.id, rows };
+		openRow(row, newTab ? 'tab' : 'panel');
+	}
 	let calendar = $state<DatabaseCalendar | undefined>(undefined);
 	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
 	const months = new SvelteMap<string, string>();
 
+	// ---- A timeline (D-063) ---------------------------------------------------------------------------------------------
+
+	let timelineView = $state<DatabaseTimeline | undefined>(undefined);
+	/** The place each timeline looks at, by its view: written by the timeline as it scrolls, kept while the page stands. */
+	const timelinePlaces = new Map<string, Place>();
+	/** The scale this member chose by a timeline's buttons, by its view; absent: what this browser kept. */
+	const ownScales = new SvelteMap<string, Scale | null>();
+	const timelineScale = $derived(scaleShown(ownScales.has(view.id) ? (ownScales.get(view.id) ?? null) : readScale(seenScale(memberId, id, view.id)), view.scale));
+
+	function placeOf(viewId: string): Place {
+		let place = timelinePlaces.get(viewId);
+		if (place === undefined) {
+			place = {};
+			timelinePlaces.set(viewId, place);
+		}
+		return place;
+	}
+
+	/** A scale's button: this member's own for the view from now on, in this browser; nothing is written. */
+	function chooseScale(scale: Scale): void {
+		ownScales.set(view.id, scale);
+		keepScale(memberId, id, view.id, scale);
+	}
+
 	/** What stands in an open editor is written now; false: it is no value, and the editor stays open on it. */
 	export function settle(): boolean {
-		return table?.settle() !== false;
+		return table?.settle() !== false && timelineView?.settle() !== false;
 	}
 
 	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
 	export function editing(): boolean {
-		return table?.isEditing() === true;
+		return table?.isEditing() === true || timelineView?.isEditing() === true;
 	}
 
 	/** The view's settings at `anchor`, its kind among them: an editor holding what is no value stays instead. */
@@ -1305,6 +1517,7 @@
 	export function focusFirst(): boolean {
 		const first = list[0];
 		if (view.kind === 'calendar') return calendar?.focusFirst() === true;
+		if (view.kind === 'timeline') return timelineView?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
 			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
@@ -1320,16 +1533,18 @@
 		if (view.kind === 'gallery') return galleryView?.focusRow(row) === true;
 		if (view.kind === 'feed') return feedView?.focusRow(row) === true;
 		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
+		if (view.kind === 'timeline') return timelineView?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
 	}
 
 	// ---- The side panel ---------------------------------------------------------------------------------------------
 
-	/** The rows shown, in the order drawn, a folded group's left out, a calendar's in the month it shows: what the
-	 * panel's previous and next walk. */
+	/** The rows shown, in the order drawn, a folded group's left out, a calendar's in the month it shows, a chart's those of
+	 * the mark a row was last opened from: what the panel's previous and next walk. */
 	const drawnOrder = $derived.by(() => {
 		if (view.kind === 'calendar') return calendar?.order() ?? [];
+		if (view.kind === 'chart') return chartWalk?.view === view.id ? chartWalk.rows : list.map((row) => row.id);
 		if (nest !== null) {
 			const drawn: string[] = [];
 			for (const [key, lines] of nest) {
@@ -1440,6 +1655,7 @@
 				aria-expanded={chips === 'filter'}
 				onclick={(event) => openChips('filter', event.currentTarget)}><ListFilter size={15} aria-hidden="true" /></button
 			>
+			{#if view.kind !== 'chart'}
 			<button
 				type="button"
 				class="db-tool fold"
@@ -1450,10 +1666,36 @@
 				aria-expanded={chips === 'sort'}
 				onclick={(event) => openChips('sort', event.currentTarget)}><ArrowUpDown size={15} aria-hidden="true" /></button
 			>
+			{:else}
+				<button
+					type="button"
+					class="db-tool fold"
+					class:on={chartTable}
+					title={m.db_chart_show_table()}
+					aria-label={m.db_chart_show_table()}
+					aria-pressed={chartTable}
+					onclick={() => (chartTable = !chartTable)}
+					data-chart-table-toggle><Table2 size={15} aria-hidden="true" /></button
+				>
+			{/if}
 			<label class="db-sbox" class:on={query !== ''} title={m.db_search_label()}>
 				<Search size={14} aria-hidden="true" />
 				<input bind:this={searchEl} class="db-search" type="text" placeholder={m.db_search()} aria-label={m.db_search_label()} bind:value={query} onkeydown={onSearchKey} />
 			</label>
+			{/if}
+			{#if !readonly && edit !== null}
+				{@const n = actingCount(automations)}
+				<button
+					type="button"
+					class="db-tool fold db-auto"
+					class:on={n > 0}
+					title={automationsLabel()}
+					aria-label={automationsLabel()}
+					aria-haspopup="dialog"
+					aria-expanded={automationsAt !== null}
+					onclick={(event) => (automationsAt = event.currentTarget)}
+					data-automations-open><Zap size={15} aria-hidden="true" />{#if n > 0}<span>{n}</span>{/if}</button
+				>
 			{/if}
 			<button
 				type="button"
@@ -1609,6 +1851,58 @@
 			onretry={retryCell}
 			ongiveup={giveUpCell}
 		/>
+	{:else if view.kind === 'timeline'}
+		{#key view.id}
+			<DatabaseTimeline
+				bind:this={timelineView}
+				{database}
+				{view}
+				rows={list}
+				{groups}
+				total={all.length}
+				{words}
+				{members}
+				{relations}
+				{edit}
+				{readonly}
+				{unstored}
+				{folded}
+				onfold={fold}
+				onset={set}
+				onadd={(group, day) => {
+					const row = addRow(group, false, day);
+					if (row !== null) opening = row;
+				}}
+				{onopen}
+				{rowEntries}
+				onretry={retryCell}
+				ongiveup={giveUpCell}
+				onhold={hold}
+				scale={timelineScale}
+				onscale={chooseScale}
+				deps={timelineDeps}
+				sub={subView}
+				onaddsub={(parent, group, day) => {
+					const row = addSub(parent, group, day);
+					if (row !== null) opening = row;
+				}}
+				onplace={(row, after) => store.place(row, after)}
+				sorted={shown.sorts.length > 0}
+				place={placeOf(view.id)}
+				ondeleted={deleted}
+			/>
+		{/key}
+	{:else if view.kind === 'chart'}
+		<DatabaseChart
+			{database}
+			{view}
+			rows={filtered}
+			total={all.length}
+			{words}
+			table={chartTable}
+			onopen={openFromChart}
+			onsettings={edit === null ? undefined : openSettings}
+		/>
 	{:else if view.kind === 'feed'}
 		<DatabaseFeed
 			bind:this={feedView}
@@ -1729,6 +2023,11 @@
 			<CellEditor ask={bulkAsk} anchor={bulk.anchor} ondeleted={deleted} />
 		{/key}
 	{/if}
+	{#if waitPick !== null && waitAsk !== null}
+		{#key waitPick.seq}
+			<CellEditor ask={waitAsk} anchor={waitPick.anchor} ondeleted={deleted} />
+		{/key}
+	{/if}
 </div>
 
 {#if templatesAt !== null}
@@ -1759,6 +2058,20 @@
 		oncsvin={readonly ? undefined : () => void importCsv()}
 		self={id}
 		onopenall={nesting ? openAll : undefined}
+		{ownViews}
+	/>
+{/if}
+
+{#if automationsAt !== null && edit !== null}
+	<AutomationsMenu
+		database={raw}
+		{automations}
+		{edit}
+		{words}
+		{members}
+		anchor={automationsAt}
+		ondeleted={deleted}
+		onclose={() => (automationsAt = null)}
 	/>
 {/if}
 
@@ -1815,6 +2128,16 @@
 
 	.db-tool:hover {
 		background: var(--hover);
+	}
+
+	/* *Automations* with how many act beside its mark. */
+	.db-tool.db-auto {
+		display: flex;
+		gap: 2px;
+		width: auto;
+		min-width: 29px;
+		padding: 0 6px;
+		font-size: 12.5px;
 	}
 
 	.db-tool.on {

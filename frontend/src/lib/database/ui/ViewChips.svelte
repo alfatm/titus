@@ -87,7 +87,8 @@
 </script>
 
 <div class="db-chips" data-view-chips bind:this={root} role="toolbar" aria-label={m.db_chips_label()}>
-	{#each shown.sorts as sort (sort.prop)}
+	<!-- a chart has no use for sorts (D-066): what is set stays for the other kinds, unshown -->
+	{#each view.kind === 'chart' ? [] : shown.sorts as sort (sort.prop)}
 		{@const field = fields.get(sort.prop)}
 		{#if field !== undefined}
 			<button

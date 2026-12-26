@@ -212,7 +212,7 @@ describe('the page rows', () => {
 	it('the Database section stands after Advanced blocks where its seam is given, its rows found by database and by their kinds', () => {
 		// Mutation caught: the section offered without its seam (an editor that reaches no page would be asked for a
 		// database); placed before Advanced blocks (`/table` + Enter would make a database instead of a simple table); a
-		// row wired to another kind (the gallery's, the form's and the feed's among them); the word *database*, English or
+		// row wired to another kind (the gallery's, the chart's, the form's and the feed's among them); the word *database*, English or
 		// Russian, finding none of its rows.
 		const sections = (entries: MenuEntry[]): string[] =>
 			entries.flatMap((entry) => (isSection(entry) ? [entry.section] : []));
@@ -227,6 +227,8 @@ describe('the page rows', () => {
 			'List',
 			'Calendar',
 			'Gallery',
+			'Timeline',
+			'Chart',
 			'Form',
 			'Feed',
 			'Linked view of a database'
@@ -234,10 +236,10 @@ describe('the page rows', () => {
 		expect(sections(slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}))).not.toContain('Database');
 		const db = entries.slice(list.indexOf('Database') + 1, list.indexOf('Database') + 9);
 		for (const row of db) if (isRow(row)) row.action?.();
-		expect(databases.mock.calls.map((call) => call[0])).toEqual(['table', 'board', 'list', 'calendar', 'gallery', 'form', 'feed', 'linked']);
+		expect(databases.mock.calls.map((call) => call[0])).toEqual(['table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart', 'form', 'feed', 'linked']);
 		const found = (q: string): string[] => labels(slashEntries(q, () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases));
 		for (const q of ['database', 'база данных']) {
-			expect(found(q), q).toEqual(expect.arrayContaining(['Table', 'Board', 'List', 'Calendar', 'Gallery', 'Form', 'Feed', 'Linked view of a database']));
+			expect(found(q), q).toEqual(expect.arrayContaining(['Table', 'Board', 'List', 'Calendar', 'Gallery', 'Timeline', 'Chart', 'Form', 'Feed', 'Linked view of a database']));
 			expect(found(q).filter((one) => one === 'Table'), q).toHaveLength(1);
 		}
 		const tables = slashEntries('table', () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases).filter(isRow);

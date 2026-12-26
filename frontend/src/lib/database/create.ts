@@ -1,6 +1,6 @@
 // A new database's first shape (D-053), the same wherever one is made: the sidebar's *New database* and the slash
-// menu's rows. As offidia starts one: a table, a list, a gallery or a feed with three empty rows, a form with none, a board with a *Status* to group by and
-// a calendar with a *Date* to lay its days by, neither with a row: a row with no date shows on no day. A table writes no view: the table shown while no view stands is that table, and a database whose first view
+// menu's rows. As offidia starts one: a table, a list, a gallery or a feed with three empty rows, a form with none (D-067), a board with a *Status* to group by, a
+// chart with a *Status* to count its rows by (D-066) and a calendar or a timeline with a *Date* to lay its days by, neither with a row: a row with no date shows on no day. A table writes no view: the table shown while no view stands is that table, and a database whose first view
 // was written by its maker would differ from one made in the sidebar for nothing.
 
 import { api } from '#lib/api';
@@ -35,7 +35,7 @@ export function firstShape(kind: NewDatabaseKind, names: StatusNames): FirstShap
 	if (kind === 'list' || kind === 'gallery' || kind === 'feed') return { properties: [], views: [{ id: newId(), name: '', kind }], rows: START_ROWS };
 	// a form's rows are its responses (D-067): it starts with none
 	if (kind === 'form') return { properties: [], views: [{ id: newId(), name: '', kind }], rows: 0 };
-	if (kind === 'calendar') {
+	if (kind === 'calendar' || kind === 'timeline') {
 		return {
 			properties: [{ id: newId(), name: m.db_type_date(), type: 'date' }],
 			views: [{ id: newId(), name: '', kind }],
@@ -49,7 +49,7 @@ export function firstShape(kind: NewDatabaseKind, names: StatusNames): FirstShap
 	});
 	return {
 		properties: [{ id: status, name: m.db_type_status(), type: 'status', options }],
-		views: [{ id: newId(), name: '', kind, group: status }],
+		views: [kind === 'chart' ? { id: newId(), name: '', kind } : { id: newId(), name: '', kind, group: status }],
 		rows: 0
 	};
 }

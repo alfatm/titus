@@ -25,8 +25,8 @@
 //! Russian dictionary, so nothing here is.
 //!
 //! What Titus has no place for yet is left out and counted, not approximated: every block of a type its editor has
-//! none for (buttons, synced blocks), and of offidia's databases the button property, the timeline and chart views,
-//! automations, sub-items and dependencies. The files of a database's rows are uploaded to the
+//! none for (buttons, synced blocks), and of offidia's databases the button property, automations, sub-items and
+//! dependencies. The files of a database's rows are uploaded to the
 //! development object store, as a member's are; the file of a video's, an audio's or a PDF's block, a bookmark's
 //! picture and a cover that is a picture are left out of the blocks and pages that stand; so is a page's lock.
 #![expect(

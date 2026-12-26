@@ -9,13 +9,15 @@
 // one naming neither as the shape writes them is skipped, as a malformed entry is, so nothing writes into what it cannot
 // point at. A formula's or a rollup's result type is not known here (D-057, D-061): what a view sets on one is kept when
 // it fits any result type, and cleaned by the result's own once they are worked out (`withResults`). A relation's role
-// and a view's way of showing sub-items are read as stored (D-064); whether the role acts is `parentProperty`'s.
+// and a view's way of showing sub-items are read as stored (D-064); whether the role acts is `parentProperty`'s, or for
+// dependencies `blockedByProperty`'s, whose settings stand beside the role (D-065).
 
 import * as Y from 'yjs';
 
 import { byPos } from '#lib/editor/model/order';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
+import { readChart } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
@@ -34,6 +36,7 @@ import {
 	PROPERTY_TYPES,
 	ROLLUP_CALCS,
 	STATUS_GROUPS,
+	TIMELINE_SCALES,
 	TITLE,
 	VIEWS_ALL_MAX,
 	VIEWS_MAX,
@@ -121,6 +124,7 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			if (mirror !== undefined) property.mirror = mirror;
 			const role = roleOf(map.get('role'));
 			if (role !== undefined) property.role = role;
+			if (role === 'blocked_by') readDepSettings(map, property);
 		}
 		out.push(property);
 		if (out.length >= PROPERTIES_MAX) break;
@@ -169,6 +173,7 @@ export function readColumns(cols: unknown, properties: ReadonlyArray<Property & 
 		const calc = own?.get('calc');
 		const field = f.id === TITLE ? { id: TITLE, name: '', type: 'title' as const, options: [] } : fields.get(f.id);
 		if (typeof calc === 'string' && field !== undefined && calcsFor(field).includes(calc as Calc)) column.calc = calc as Calc;
+		if (f.id !== TITLE && own?.get('side') === true) column.side = true;
 		return { column, key, id: f.id };
 	});
 	placed.sort((a, b) => {
@@ -204,9 +209,26 @@ function cardSizeOf(stored: unknown): CardSize | undefined {
 	return CARD_SIZES.find((size) => size === stored);
 }
 
+/** A timeline's end property: a live one that is a date and not `date`; anything else reads as none. */
+function dateEndOf(stored: unknown, date: string | undefined, properties: readonly Property[]): string | undefined {
+	if (stored === date) return undefined;
+	return properties.find((p) => p.id === stored && asSeen(p).some((f) => f.type === 'date'))?.id;
+}
+
 /** A relation's role (D-064): one of `ROLES`; anything else reads as none. Whether it acts is `parentProperty`'s. */
 function roleOf(stored: unknown): Role | undefined {
 	return ROLES.find((role) => role === stored);
+}
+
+/** The plan's settings beside the role `blocked_by` (D-065), into `property`: a shift other than `gap` or `none` reads
+ * as `overlap` (none kept), weekends skipped only when `true`, a date property named by an id's shape; anything else
+ * reads as none. Whether `dates` names a date standing is `depDates`'s. */
+function readDepSettings(map: YEntry, property: Property): void {
+	const shift = map.get('shift');
+	if (shift === 'gap' || shift === 'none') property.shift = shift;
+	if (map.get('weekends') === true) property.weekends = true;
+	const dates = map.get('dates');
+	if (validId(dates)) property.dates = dates;
 }
 
 /** How a view shows sub-items: one of `SUB_MODES`; anything else reads as nested. */
@@ -258,10 +280,19 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (cover !== undefined) view.cover = cover;
 			const card = cardSizeOf(map.get('card'));
 			if (card !== undefined) view.card = card;
+			const dateEnd = dateEndOf(map.get('dateEnd'), view.date, properties);
+			if (dateEnd !== undefined) view.dateEnd = dateEnd;
+			const scale = TIMELINE_SCALES.find((one) => one === map.get('scale'));
+			if (scale !== undefined) view.scale = scale;
+			if (map.get('noSide') === true) view.noSide = true;
+			// a chart's settings (D-066): each key that fits kept, read against the properties by `chartOf`
+			const chart = map.get('chart');
+			if (chart instanceof Y.Map) view.chart = readChart(chart.toJSON());
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
 			const sub = subOf(map.get('sub'));
 			if (sub !== undefined) view.sub = sub;
+			if (map.get('noDeps') === true) view.noDeps = true;
 			// a form's questions and a feed's setting (D-067, D-068), kept whatever kind the view is turned into
 			const form = readForm(map.get('form'));
 			if (form !== undefined) view.form = form;
@@ -291,11 +322,11 @@ export function viewsOf(database: Database, set?: string): Database {
 	return { ...database, views: [defaultView(defaultViewId(database.viewIds ?? new Set<string>(), set), database.properties, set)] };
 }
 
-/** Call `cb` once after each transaction that changed the database's properties or views, whoever made it. Returns
- * the unsubscribe. */
+/** Call `cb` once after each transaction that changed the database's properties, views or automations (D-069),
+ * whoever made it. Returns the unsubscribe. */
 export function observeDatabase(doc: Y.Doc, cb: () => void): () => void {
 	// a change deep inside a root lists the root among the transaction's changed parents
-	const roots = new Set<unknown>([doc.getMap('props'), doc.getMap('views')]);
+	const roots = new Set<unknown>([doc.getMap('props'), doc.getMap('views'), doc.getMap('automations')]);
 	const onAfter = (tr: Y.Transaction): void => {
 		const touched = [...tr.changedParentTypes.keys()].some((t) => roots.has(t));
 		if (touched) cb();
