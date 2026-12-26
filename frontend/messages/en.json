@@ -1398,7 +1398,7 @@
 	"db_range_kept": "Nothing to clear: the title and computed cells are kept",
 	"db_ticks_label": "Selected rows",
 	"db_ticks_count": "Selected: {n}",
-	"db_ticks_hidden": "hidden by the filter: {n}",
+	"db_ticks_hidden": "not shown: {n}",
 	"db_ticks_row": "Select the row; with Shift, the rows between",
 	"db_ticks_all": "Select all shown",
 	"db_ticks_set": "Set a property",
