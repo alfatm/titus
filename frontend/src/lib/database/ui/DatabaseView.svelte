@@ -201,6 +201,7 @@
 	import { groupRows, presetValues } from '../group';
 	import type { Group } from '../group';
 	import { OwnView } from '../own-view.svelte';
+	import { RowPreviews } from '../previews.svelte';
 	import { observeDatabase, readDatabase, viewsOf } from '../read';
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
@@ -220,6 +221,7 @@
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
 	import DatabaseCalendar from './DatabaseCalendar.svelte';
+	import DatabaseGallery from './DatabaseGallery.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
@@ -538,7 +540,7 @@
 		});
 	});
 
-	/** *New* in the bar: a row first; the table edits its title, a list focuses its line, a board opens it, and a
+	/** *New* in the bar: a row first; the table edits its title, a list focuses its line, a gallery its card, a board opens it, and a
 	 * calendar opens it on today in its month, else on the first day of the month shown. */
 	function newFromBar(): void {
 		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined);
@@ -547,8 +549,8 @@
 			opening = row;
 			return;
 		}
-		if (view.kind === 'list') {
-			void tick().then(() => listView?.focusRow(row));
+		if (view.kind === 'list' || view.kind === 'gallery') {
+			void tick().then(() => (view.kind === 'list' ? listView : galleryView)?.focusRow(row));
 			return;
 		}
 		void tick().then(() => {
@@ -826,7 +828,7 @@
 	let ticked = $state.raw<ReadonlySet<string>>(new Set());
 	/** The row the last tick without Shift was on: a tick with Shift runs from it. */
 	let tickFrom: string | null = null;
-	const ticking = $derived(view.kind === 'table' || view.kind === 'list');
+	const ticking = $derived(view.kind === 'table' || view.kind === 'list' || view.kind === 'gallery');
 	/** The ticked rows shown, in their order: what every act touches. */
 	const tickedShown = $derived(ticked.size === 0 ? [] : list.filter((row) => ticked.has(row.id)).map((row) => row.id));
 	/** The ticked rows the filter or the search hides, those gone left out. */
@@ -964,6 +966,10 @@
 
 	let table = $state<DatabaseTable | undefined>(undefined);
 	let listView = $state<DatabaseList | undefined>(undefined);
+	let galleryView = $state<DatabaseGallery | undefined>(undefined);
+	// What a gallery's cards show of their rows' pages (D-062), read by the server for the cards drawn.
+	// svelte-ignore state_referenced_locally
+	const previews = new RowPreviews(() => id, (database, ids) => api.databasesservice.rowPreviews.call({ database_id: database, ids }));
 	let calendar = $state<DatabaseCalendar | undefined>(undefined);
 	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
 	const months = new SvelteMap<string, string>();
@@ -1008,6 +1014,7 @@
 	function focusRow(row: string): boolean {
 		if (view.kind === 'board') return focusCard(row);
 		if (view.kind === 'list') return listView?.focusRow(row) === true;
+		if (view.kind === 'gallery') return galleryView?.focusRow(row) === true;
 		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
@@ -1225,6 +1232,33 @@
 			{rowEntries}
 			onretry={retryCell}
 			ongiveup={giveUpCell}
+		/>
+	{:else if view.kind === 'gallery'}
+		<DatabaseGallery
+			bind:this={galleryView}
+			{database}
+			{view}
+			rows={list}
+			{groups}
+			total={all.length}
+			{words}
+			{readonly}
+			{unstored}
+			{folded}
+			onfold={fold}
+			onset={set}
+			onplace={(row, after) => store.place(row, after)}
+			sorted={shown.sorts.length > 0}
+			onadd={(group) => addRow(group, false)}
+			{onopen}
+			{rowEntries}
+			onretry={retryCell}
+			ongiveup={giveUpCell}
+			onhold={hold}
+			preview={(row) => previews.get(row)}
+			onwant={(wanted) => previews.want(wanted)}
+			{ticked}
+			ontick={tickRow}
 		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList

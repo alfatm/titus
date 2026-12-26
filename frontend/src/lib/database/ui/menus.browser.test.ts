@@ -340,6 +340,33 @@ describe("a view's settings", () => {
 		expect(group.value).toBe(base.ids.kind);
 	});
 
+	it("turns into a gallery whose cards preview a files property or nothing, at a size, the grouping kept", async () => {
+		// Mutation caught: *Card preview* offering properties that are no files, `none` or the page's own not written, the
+		// card size not written or medium written as a key, *Group by* not shown on a gallery, the settings shown on a table.
+		const base = makeDatabase();
+		const photos = base.edit.addProperty({ type: 'files', name: 'Photos' }) as string;
+		base.edit.setGroup(base.db().views[0].id, base.ids.kind);
+		await openView(base);
+		expect(vm()?.querySelector('[data-card-preview]')).toBeNull();
+		await userEvent.click(button(vm(), 'Gallery'));
+		expect(base.db().views[0]).toMatchObject({ kind: 'gallery', group: base.ids.kind });
+		const preview = vm()?.querySelector<HTMLSelectElement>('[data-card-preview]') as HTMLSelectElement;
+		expect([...preview.options].map((o) => o.textContent)).toEqual(['Page cover and content', 'Photos', 'None']);
+		await userEvent.selectOptions(preview, 'Photos');
+		expect(base.db().views[0].cover).toBe(photos);
+		await userEvent.selectOptions(preview, 'None');
+		expect(base.db().views[0].cover).toBe('none');
+		await userEvent.selectOptions(preview, 'Page cover and content');
+		expect(base.db().views[0].cover).toBeUndefined();
+		const size = vm()?.querySelector<HTMLSelectElement>('[data-card-size]') as HTMLSelectElement;
+		expect([...size.options].map((o) => o.textContent)).toEqual(['Small', 'Medium', 'Large']);
+		await userEvent.selectOptions(size, 'Large');
+		expect(base.db().views[0].card).toBe('large');
+		await userEvent.selectOptions(size, 'Medium');
+		expect(base.db().views[0].card).toBeUndefined();
+		expect(vm()?.textContent).toContain('Group by');
+	});
+
 	it('hides a property and moves it by the keyboard, the title always shown', async () => {
 		// Mutation caught: the title hidden, or ↓ on a grip placing the column after the wrong one.
 		const base = makeDatabase();
