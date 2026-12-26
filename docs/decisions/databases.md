@@ -3,10 +3,10 @@
 Settled before the code; the owner left these choices to the lead, who took them by offidia's behaviour, the
 principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
 
-Built so far: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
+The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. Not built yet: everything of the second wave (D-053).
+database. The second wave is being built (D-053, D-055).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -74,11 +74,12 @@ Filters, sorts, grouping and calculations are worked out in the browser over the
 **Problem:** offidia's databases are its largest part, some 9 000 lines. Carried over whole, they would be long in
 coming, and the storage of D-052 would be tried only after relations and formulas stood on it.
 
-**Decision:** three waves, the later two taken up when the team misses them.
+**Decision:** three waves, the later two taken up when the team misses them. The second was taken up on 2026-12-26 at the
+owner's word, formulas with it.
 
 | | First | Second | As missed |
 |---|---|---|---|
-| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID | formula, button |
+| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline, chart, form, feed |
 | Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items, dependencies, automations, a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
@@ -146,3 +147,34 @@ the mark beside it tells each about their own; and a filter not saved does not f
 **Rejected:** every change shared at once (members would undo each other's filters); filters never shared (no view a
 team agrees on); own grouping and columns too (a board is its grouping, and two members talking of "the third column"
 have to see the same one).
+
+## D-055. A relation is held on one side, its other side is read backwards (2026-12-26)
+
+**Problem:** *Projects* and *Tasks* have to be joined, and seen from both: a task names its project, a project shows its
+tasks. offidia writes a two-way relation into both rows. In Titus the two rows are two documents, each with its own
+edits, history, lock and trash (D-052): two writes can be half refused, a restored version of one brings back what the
+other no longer says, and nothing tells which of them is right.
+
+**Decision:** the rows of one database hold the relation; the property that shows it in the other database holds nothing
+and is worked out from them.
+
+| What | The contract |
+|---|---|
+| A relation | a property that names a database, itself included; its value is a list of that database's rows, at most 500 |
+| Its other side | a property of the named database that points back at the relation; made and removed by *Show on the other database*; as many rows as name it |
+| Changed from the other side | the rows that hold the relation are written, one edit each, by this member, in their history; a locked one refuses, and that cell says so |
+| A related row in the trash, or moved out | not shown, and kept in the value: it shows again when it is back |
+| The relation deleted | its other side says there is nothing to read; *Undo* brings both back as they were |
+| The other side deleted | the relation stands, one-way |
+| A copy of the database | names the same related rows; a relation to itself, or between two databases copied together, names the copies |
+| Restoring a version of a row | brings back what that row held; the other side follows of itself |
+| Names, the picker, filters, sorts and rollups over a relation | worked out in the browser from the related database's rows, read whole as that database is |
+
+**Why:** one place holds the fact, so the two sides cannot disagree, whatever is refused, restored, copied or trashed.
+The cost: opening a database reads each database it is related to, up to 10 000 rows each; the history of a project
+does not show tasks coming and going, the tasks' own does; adding five tasks to a project is five edits.
+
+**Rejected:**
+- Both rows written, as offidia and Notion have it: needs a transaction over documents of any number of open pages, and
+  every restore, copy and lock has to know of the pair.
+- A table of pairs in PostgreSQL alone: no history and no restore, a second truth beside the documents (D-052).
