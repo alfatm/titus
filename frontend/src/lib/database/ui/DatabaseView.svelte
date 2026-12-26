@@ -27,6 +27,7 @@
 	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
 -->
 <script lang="ts" module>
+	import { FileUploads } from '../file-uploads.svelte';
 	import { DatabaseRows } from '../rows.svelte';
 	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
@@ -89,6 +90,8 @@
 	 */
 	export class PageRows {
 		readonly store: DatabaseRows;
+		/** The uploads into the rows' files in this tab: they outlive the view, as what was typed does. */
+		readonly files = new FileUploads();
 		#refusals = $state.raw<readonly Refusal[]>([]);
 		#next = 0;
 
@@ -103,7 +106,7 @@
 
 		/** Anything typed here and not stored: a cell, an act on a row not answered, a refused creation. */
 		unsaved(): boolean {
-			return this.store.unsaved() || this.#refusals.length > 0;
+			return this.store.unsaved() || this.#refusals.length > 0 || this.files.unsaved();
 		}
 
 		/** Make the refused rows `id` anew, with all that was typed into them. */
@@ -202,7 +205,7 @@
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
 	import { COMPUTED_TYPES, fieldOf, TITLE } from '../types';
-	import type { Database, Field, Row, Sort, Value } from '../types';
+	import type { Database, Field, FileRef, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
@@ -216,6 +219,10 @@
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
+	import type { Landed } from '../file-uploads.svelte';
+	import { withFiles } from '../files';
+	import { cellUnder, fileDrops, setRowFiles } from './files-context';
+	import type { RowFiles } from './files-context';
 	import { filterBy } from './filter-edit';
 	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
 	import RowsBar from './RowsBar.svelte';
@@ -423,6 +430,26 @@
 		undo?.record(changes);
 		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
 	}
+
+	/** An upload into a row's files that landed: added to the value as it stands now, one step of Ctrl+Z; dropped when the
+	 * row left (to the trash) or the property is no row's files any more (D-059). */
+	function landFile(row: string, prop: string, file: FileRef): Landed {
+		const field = fieldOf(database, prop);
+		if (readonly || field?.type !== 'files' || !store.rows.some((one) => one.id === row)) return 'gone';
+		const next = withFiles(store.stored(row, prop), [file]);
+		if (next === 'full') return 'full';
+		if (next !== null) set([{ row, field, value: next }]);
+		return 'added';
+	}
+
+	// svelte-ignore state_referenced_locally
+	const rowFiles: RowFiles = {
+		uploads: rows.files,
+		takes: (row, prop) => !readonly && fieldOf(database, prop)?.type === 'files' && store.has(row),
+		add: (row, prop, files) => void rows.files.start(row, prop, files, landFile)
+	};
+	setRowFiles(rowFiles);
+	const drops = fileDrops(rowFiles, cellUnder);
 
 	/** A related row's title as it shows, the untitled word for none. */
 	function relatedTitle(target: string, row: string): string {
@@ -1011,6 +1038,8 @@
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
 	onclick={onRelatedPress}
 	onauxclick={onAuxclick}
+	ondragover={drops.over}
+	ondrop={drops.drop}
 >
 	<div class="db-bar">
 		<ViewTabs views={database.views} current={view.id} {edit} onselect={select} onsettings={openSettings} />

@@ -21,6 +21,7 @@ export interface CellAsk {
 	close(to: 'stay' | 'next' | 'back' | 'down'): void; // Tab, Shift+Tab, Enter; Escape is 'stay' with nothing written
 	related?: RelatedPick | null; // a relation's rows to pick from; absent or null: none is read here
 	unseen?: number; // the rows the value holds that do not show (in the trash, moved out): kept, and counted
+	row?: string; // the row edited, where files may be uploaded into it; absent for many rows at once
 }
 
 /** What the picker of a relation is given by the owner, who reads the related databases (D-055). */

@@ -1,5 +1,6 @@
 // Showing a picture full screen (offidia's `openLightbox`, block-image-tools.js:115-164): the `Lightbox`
-// mounted under `document.body`, one viewer at a time, and the close the caller holds.
+// mounted under `document.body`, one viewer at a time, and the close the caller holds; a block's one picture, or a
+// row's pictures to step through.
 
 import { mount, unmount } from 'svelte';
 
@@ -17,11 +18,24 @@ let openClose: (() => void) | null = null;
 export function openLightbox(view: BlockView): () => void {
 	const url = mediaUrl(view.src);
 	if (url === undefined) return () => {};
-	openClose?.();
 	const alt = htmlToText(view.html ?? '');
+	return show({ src: url, alt, caption: alt.trim(), name: view.name ?? 'image' });
+}
+
+/** Show `pictures` (served addresses and names) full screen from the one at `at`, stepping through them. Nothing
+ * when there is none at `at`. Answers the close function. */
+export function openPictures(pictures: readonly { src: string; name: string }[], at: number): () => void {
+	const first = pictures[at];
+	if (first === undefined) return () => {};
+	return show({ src: first.src, alt: first.name, caption: first.name, name: first.name, pictures, at });
+}
+
+/** Mount the viewer with `props`, closing one already open. */
+function show(props: { src: string; alt: string; caption: string; name: string; pictures?: readonly { src: string; name: string }[]; at?: number }): () => void {
+	openClose?.();
 	const app = mount(Lightbox, {
 		target: document.body,
-		props: { src: url, alt, caption: alt.trim(), name: view.name ?? 'image', onclose: () => openClose?.() }
+		props: { ...props, onclose: () => openClose?.() }
 	});
 	const close = (): void => {
 		if (openClose !== close) return;

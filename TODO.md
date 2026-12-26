@@ -283,3 +283,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/archive.svelte.ts:494 `rowOfPage`: a row exported without its database shows no *ID*: the number comes from the database's rows, read only when the database is in the export.
 - frontend/src/lib/database/ui/filter-edit.ts:143 `retarget`: a condition moved from a text to an *ID* reads its value with `typedNumber`, so `TASK-12` typed there is dropped instead of read as 12.
 - frontend/src/lib/database/ui/PrefixField.svelte:36 `maxlength` counts UTF-16 units, so a prefix of 20 characters outside the basic plane cannot be typed whole; `cleanPrefix` and the server count characters.
+- frontend/src/lib/import/read.ts:148 (`fromCsv`): a Notion database's *Files & media* column is imported as text (its paths), not as a row's files with the files the import holds.
+- frontend/src/lib/export/database.ts (`pieces`): a database's table links a row's uploads to the workspace's address though the archive carries them beside the row's page.
+- frontend/src/lib/export/archive.svelte.ts (`runExport`): an upload into a row's files still running or refused in this tab is not named as a block's is; the export goes on without it.
+- frontend/src/lib/database/ui/DatabaseBoard.svelte, DatabaseCalendar.svelte: a card or a calendar's bar takes no drop of files; only a table's and a list's cells and a row's page do.

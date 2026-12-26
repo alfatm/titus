@@ -1,6 +1,5 @@
-// The upload pipeline of every file entering a page: at most `UPLOAD_CONCURRENCY` uploads run at once in a tab and
-// the rest wait in the order they came (a drop of twenty photos does not hold twenty bodies in the server's
-// memory), what this tab shows on a block while one runs or after it failed, and the model write when one lands —
+// The upload pipeline of every file entering a page: each upload waits its turn in the tab's one queue
+// (`uploadQueue`, shared with a row's files), what this tab shows on a block while one runs or after it failed, and the model write when one lands —
 // the block first, as one undo step, then the upload, then M4's `attachAsset`, which carries no undo step of its
 // own. A block a peer changed meanwhile is never overwritten: a `fill` upload that finds the block taken lands in
 // a new block right after it; a `replace` keeps the old picture until the new one is up and is one undo step, so
@@ -20,6 +19,8 @@ import type { PageUndo } from '../model/undo';
 import { fmtBytes } from './files';
 import type { MediaKind } from './files';
 import { uploadAsset, uploadLimit } from './upload';
+import { uploadQueue } from './upload-queue';
+import type { UploadQueue } from './upload-queue';
 import type { UploadedAsset, Uploader } from './upload';
 
 /** What this tab shows on a block while its upload runs, or after it failed. */
@@ -43,9 +44,6 @@ export function coverKey(pageId: string): string {
 	return `cover:${pageId}`;
 }
 
-/** At most this many uploads run at once in a tab; the rest wait in the order they came. */
-export const UPLOAD_CONCURRENCY = 2;
-
 /** One upload through the queue: its block, its file and the write it answers to. */
 interface Job {
 	ctx: UploadCtx;
@@ -57,7 +55,6 @@ interface Job {
 	 * still is. */
 	was?: string;
 	uploader?: Uploader;
-	resolve: () => void;
 }
 
 export class Uploads {
@@ -66,8 +63,11 @@ export class Uploads {
 	private readonly failedJobs = new Map<string, Job>();
 	/** Each block's latest job: an earlier one that finishes late is superseded and writes nothing. */
 	private readonly current = new Map<string, Job>();
-	private readonly queue: Job[] = [];
-	private running = 0;
+	private readonly queue: UploadQueue;
+
+	constructor(queue: UploadQueue = uploadQueue) {
+		this.queue = queue;
+	}
 
 	/** Block `id`'s phase in this tab; undefined when nothing runs or failed there. Reactive (a `SvelteMap`). */
 	of(id: string): UploadPhase | undefined {
@@ -84,7 +84,7 @@ export class Uploads {
 		} else if (mode === 'cover') {
 			was = ctx.model.look().cover;
 		}
-		return this.enqueue({ ctx, id, kind, file, mode, was, uploader: upload, resolve: () => {} });
+		return this.enqueue({ ctx, id, kind, file, mode, was, uploader: upload });
 	}
 
 	/** Run block `id`'s failed upload again, same file, same mode. */
@@ -104,19 +104,7 @@ export class Uploads {
 		this.failedJobs.delete(job.id);
 		this.current.set(job.id, job);
 		this.phases.set(job.id, { phase: 'uploading', name: job.file.name, size: job.file.size });
-		return new Promise<void>((resolve) => {
-			job.resolve = resolve;
-			this.queue.push(job);
-			this.pump();
-		});
-	}
-
-	private pump(): void {
-		while (this.running < UPLOAD_CONCURRENCY && this.queue.length > 0) {
-			const job = this.queue.shift() as Job;
-			this.running += 1;
-			void this.run(job);
-		}
+		return this.queue.run(() => this.run(job)).then(() => undefined);
 	}
 
 	private async run(job: Job): Promise<void> {
@@ -126,10 +114,6 @@ export class Uploads {
 			this.land(job, asset);
 		} catch (error) {
 			await this.markFailed(job, error);
-		} finally {
-			this.running -= 1;
-			job.resolve();
-			this.pump();
 		}
 	}
 

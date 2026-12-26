@@ -12,6 +12,7 @@
 	nothing.
 -->
 <script lang="ts" module>
+	import { FileUploads } from '#lib/database/file-uploads.svelte';
 	import { observeDatabase, readDatabase } from '#lib/database/read';
 	import { RelatedDatabases } from '#lib/database/related.svelte';
 	import { mirrorFaultText, PageRows } from '#lib/database/ui/DatabaseView.svelte';
@@ -25,6 +26,8 @@
 		readonly id: string;
 		readonly live: LivePage;
 		readonly related: RelatedDatabases;
+		/** The uploads into the row's files in this tab (D-059). */
+		readonly files = new FileUploads();
 		database = $state.raw<Database>({ titleName: '', properties: [], views: [] });
 		readonly #stop: () => void;
 
@@ -48,7 +51,7 @@
 		/** An edit of the database made in this tab is not stored, or the room refused what the tab holds; or something typed
 		 * into a related database is not stored. */
 		unsaved(): boolean {
-			return this.live.unsaved() || this.related.unsaved();
+			return this.live.unsaved() || this.related.unsaved() || this.files.unsaved();
 		}
 
 		destroy(): void {
@@ -70,7 +73,11 @@
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
 	import { withRelated } from '#lib/database/related';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
-	import type { Field, Row, Value } from '#lib/database/types';
+	import type { Landed } from '#lib/database/file-uploads.svelte';
+	import { withFiles } from '#lib/database/files';
+	import { fieldOf } from '#lib/database/types';
+	import type { Field, FileRef, Row, Value } from '#lib/database/types';
+	import { setRowFiles } from '#lib/database/ui/files-context';
 	import { Deletions } from '#lib/database/ui/deleted';
 	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
@@ -168,6 +175,21 @@
 		});
 		return written;
 	}
+
+	/** An upload into the row's files that landed: added to the value as the page holds it now, one step of its undo;
+	 * dropped when the property is no row's files any more or nothing can be written (D-059). */
+	function landFile(_row: string, prop: string, file: FileRef): Landed {
+		const field = fieldOf(rowDb.database, prop);
+		if (field?.type !== 'files') return 'gone';
+		const next = withFiles(values.get(prop), [file]);
+		if (next === 'full') return 'full';
+		return next === null || onset(field, next) ? 'added' : 'gone';
+	}
+	setRowFiles({
+		uploads: rowDb.files,
+		takes: (_row, prop) => !readonly && !locked && fieldOf(rowDb.database, prop)?.type === 'files',
+		add: (row, prop, files) => void rowDb.files.start(row, prop, files, landFile)
+	});
 
 	/** The row's other side `field` set to `value` in the rows that hold the relation; false when nothing can be written. */
 	function setMirror(field: Field, value: Value | null): boolean {

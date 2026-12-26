@@ -327,6 +327,23 @@ describe('the links of a page in the archive', () => {
 		]);
 	});
 
+	it('a row’s uploaded files are wanted after its blocks, each once; a link elsewhere is not', () => {
+		// Catches: a row's files left out of the archive (its page pointing at the workspace though files were asked
+		// for); an upload a block already shows fetched twice; a link to another site taken for a file.
+		const pages: ReadPage[] = [
+			{
+				id: 'R1',
+				title: 'R1',
+				blocks: [media('image', `asset:${A1}`)],
+				values: new Map([['att', { files: [{ src: `asset:${A2}`, name: 'b.pdf' }, { src: `asset:${A1}`, name: 'a.png' }, { src: 'https://e.test/x.png', name: 'x.png' }] }]])
+			}
+		];
+		expect(wantedFiles(pages)).toEqual([
+			{ src: `asset:${A1}`, pageId: 'R1' },
+			{ src: `asset:${A2}`, pageId: 'R1' }
+		]);
+	});
+
 	it('file names', () => {
 		// Catches: the extension dropped or numbered over on a clash; a nameless file named without its type's
 		// extension; a file named like a page's folder beside it.

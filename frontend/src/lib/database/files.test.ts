@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { calculate, calcsFor } from './calc';
 import { toCsv } from './csv';
+import { filesShown, movedFile, renamedFile, typedLink, uploadedFile, withFiles, withoutFile } from './files';
 import { applyFilter, opKind } from './filter';
 import { withFormulas } from './formula/columns';
 import { rowOf, valueInput } from './rows-api';
@@ -175,5 +176,58 @@ describe('files on the wire', () => {
 			]
 		});
 		expect(JSON.stringify(read.values.get('f'))).toBe(JSON.stringify(value));
+	});
+});
+
+describe('the steps over a row’s files', () => {
+	const many = (n: number): FileRef[] => Array.from({ length: n }, (_, i) => ({ src: photo.src, name: `p${i}.png` }));
+
+	it('shows a picture by an upload’s type or a link’s extension, anything else by its mark', () => {
+		// Mutation: an upload told a picture by its name (a `.png` the server served as a PDF shown as a thumbnail), a
+		// link with a picture's extension shown as a file, or an upload taken for a link.
+		const shownFiles = filesShown([plan, photo, { src: ASSET, name: 'x.png', type: 'application/pdf' }, { src: 'https://e.test/a', name: 'a' }]);
+		expect(shownFiles.map((f) => [f.picture, f.link, f.shape])).toEqual([
+			[false, false, 'pdf'],
+			[true, true, 'image'],
+			[false, false, 'image'],
+			[false, true, 'other']
+		]);
+		expect(shownFiles[0]?.url).toBe(`/v1/assets/${'ab'.repeat(32)}`);
+	});
+
+	it('adds after the files as they stand, and refuses past the limit', () => {
+		// Mutation: an addition put first, the value replaced by the files added, or a value of 101 files written.
+		expect(withFiles({ files: [plan] }, [photo])).toEqual({ files: [plan, photo] });
+		expect(withFiles(undefined, [photo])).toEqual({ files: [photo] });
+		expect(withFiles({ files: many(99) }, [photo])).toEqual({ files: [...many(99), photo] });
+		expect(withFiles({ files: many(100) }, [photo])).toBe('full');
+		expect(withFiles({ files: [plan] }, [])).toBeNull();
+	});
+
+	it('removes, renames and moves one file, the same address twice kept apart', () => {
+		// Mutation: a removal by address (both copies go), a name kept raw or emptied, a move off by one or past the end.
+		const twice = [plan, photo, plan];
+		expect(withoutFile(twice, 2)).toEqual({ files: [plan, photo] });
+		expect(withoutFile([plan], 0)).toBeNull();
+		expect(renamedFile(twice, 1, ' new\tname ')).toEqual({ files: [plan, { ...photo, name: 'new name' }, plan] });
+		expect(renamedFile(twice, 1, '   ')).toBeNull();
+		expect(renamedFile(twice, 1, 'photo.png')).toBeNull();
+		expect(movedFile(twice, 0, 1)).toEqual({ files: [photo, plan, plan] });
+		expect(movedFile(twice, 2, 0)).toEqual({ files: [plan, plan, photo] });
+		expect(movedFile(twice, 0, 3)).toBeNull();
+		expect(movedFile(twice, 1, 1)).toBeNull();
+	});
+
+	it('takes a typed address as a link named by its path, and refuses anything else', () => {
+		// Mutation: a `javascript:` or bare word added as a link, or a link named by its whole address.
+		expect(typedLink(' https://e.test/docs/Plan%20B.pdf ')).toEqual({ src: 'https://e.test/docs/Plan%20B.pdf', name: 'Plan B.pdf' });
+		expect(typedLink('javascript:alert(1)')).toBeUndefined();
+		expect(typedLink('e.test/a.pdf')).toBeUndefined();
+	});
+
+	it('names an upload as it came, the untitled word for none, and keeps only a type the value holds', () => {
+		// Mutation: an empty name stored (a value the server refuses), or a type past 100 characters kept.
+		expect(uploadedFile({ name: '' }, { src: ASSET, size: 5, mediaType: 'image/png' }, 'File')).toEqual({ src: ASSET, name: 'File', type: 'image/png', size: 5 });
+		expect(uploadedFile({ name: 'a.bin' }, { src: ASSET, size: 5, mediaType: 'x/'.padEnd(101, 'y') }, 'File')).toEqual({ src: ASSET, name: 'a.bin', size: 5 });
 	});
 });

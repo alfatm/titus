@@ -71,7 +71,7 @@ describe('a row written out', () => {
 	it('in Markdown: a line each for the properties that hold something, in the database’s own order', () => {
 		// Catches: the view's order in place of the database's; an empty property written; a value the property cannot
 		// read written; a line break left to split the line.
-		expect(rowMarkdown(DATABASE, row('r1', 'First', FIRST_VALUES), WORDS)).toBe(
+		expect(rowMarkdown(DATABASE, row('r1', 'First', FIRST_VALUES), WORDS, LINKS)).toBe(
 			['Note: Line one line two, "q"', 'Status: Done', 'Tags: a, "b"', 'Site: example.com', 'Mail: a@b.c', 'Made by: Ada'].join('\n')
 		);
 	});
@@ -84,5 +84,25 @@ describe('a row written out', () => {
 		expect(html).toContain('<tr><th>Status</th><td><span class="pill" data-color="green_bg">Done</span></td></tr>');
 		expect(html).not.toContain('Amount');
 		expect(rowHtml({ ...DATABASE, properties: [] }, row('r1', 'First', FIRST_VALUES), WORDS, LINKS)).toBe('');
+	});
+});
+
+describe('a row’s files written out', () => {
+	const ASSET = `asset:${'a'.repeat(64)}`;
+	const FILES = { ...DATABASE, properties: [{ id: 'att', name: 'Files', type: 'files' as const, options: [] }] };
+	const HELD = row('r1', 'First', new Map([['att', { files: [{ src: ASSET, name: 'a.png', type: 'image/png', size: 3 }, { src: 'https://e.test/x.pdf', name: 'x.pdf' }] }]]));
+
+	it('as links: an upload to the workspace’s address, a link to its own, in Markdown and HTML', () => {
+		// Catches: a file written as its bare name (no link), an upload linked by its `asset:` name, which opens
+		// nowhere outside the app, or a link elsewhere sent through the workspace.
+		const url = `${ORIGIN}/v1/assets/${'a'.repeat(64)}`;
+		expect(rowMarkdown(FILES, HELD, WORDS, LINKS)).toBe(`Files: [a.png](${url}), [x.pdf](https://e.test/x.pdf)`);
+		expect(rowHtml(FILES, HELD, WORDS, LINKS)).toContain(`<td><a href="${url}">a.png</a> <a href="https://e.test/x.pdf">x.pdf</a></td>`);
+	});
+
+	it('to the copy beside the page when the archive carries it', () => {
+		// Catches: `links.file` passed over for a row's files, so a carried upload still leads to the workspace.
+		const carried = { ...LINKS, file: (src: string) => (src === ASSET ? 'First/a.png' : LINKS.file(src)) };
+		expect(rowHtml(FILES, HELD, WORDS, carried)).toContain('<a href="First/a.png">a.png</a>');
 	});
 });

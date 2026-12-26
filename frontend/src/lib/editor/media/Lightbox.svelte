@@ -2,11 +2,12 @@
 	The full-screen picture, offidia's `openLightbox` as it is (block-image-tools.js:105-165,
 	gutter-select.css:91-99): the picture fit to the window, zoomed to 800% by `+`/`−`/`0`, the wheel or a click
 	on the picture, the caption under it, the bar with Download and Close; Escape or a click on the dark ground
-	closes and the focus goes back. Mounted under `body` by `open-lightbox.ts` — every block row is its own
+	closes and the focus goes back. Given a row's pictures (`pictures`), it steps through them by ‹ and › in the bar
+	or ← and →, each named as its caption. Mounted under `body` by `open-lightbox.ts` — every block row is its own
 	stacking context, and a fixed overlay inside one would sit under the rows after it.
 -->
 <script lang="ts">
-	import { Download, X, ZoomIn, ZoomOut } from '@lucide/svelte';
+	import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { tick } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
@@ -19,6 +20,8 @@
 		alt,
 		caption,
 		name,
+		pictures,
+		at = 0,
 		onclose
 	}: {
 		src: string;
@@ -26,8 +29,30 @@
 		/** Plain text, the block's caption; empty draws nothing. */
 		caption: string;
 		name: string;
+		/** Pictures to step through, served addresses and names, in place of `src` and `name`; the one shown first is `at`. */
+		pictures?: readonly { src: string; name: string }[];
+		at?: number;
 		onclose: () => void;
 	} = $props();
+
+	/** The picture shown among `pictures`. */
+	// svelte-ignore state_referenced_locally
+	let index = $state(at);
+	const one = $derived(pictures?.[index]);
+	const shownSrc = $derived(one?.src ?? src);
+	const shownName = $derived(one?.name ?? name);
+	const shownAlt = $derived(one?.name ?? alt);
+	const shownCaption = $derived(one?.name ?? caption);
+	const many = $derived(pictures !== undefined && pictures.length > 1);
+
+	/** Show the picture `by` places on, round the ends, at fit. */
+	function step(by: number): void {
+		const count = pictures?.length ?? 0;
+		if (count < 2) return;
+		index = (index + by + count) % count;
+		zoom = 1;
+		fitW = 0;
+	}
 
 	let rootEl = $state<HTMLElement | null>(null);
 	let stageEl = $state<HTMLElement | null>(null);
@@ -99,6 +124,8 @@
 			setZoom(zoom / 1.5);
 		} else if (event.key === '0') {
 			setZoom(1);
+		} else if (many && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+			step(event.key === 'ArrowLeft' ? -1 : 1);
 		} else {
 			const mod = event.key === 'Shift' || event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta';
 			if (!mod) event.stopPropagation();
@@ -147,8 +174,8 @@
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions: the click on the picture is offidia's own. -->
 	<img
 			bind:this={imgEl}
-			src={src}
-			alt={alt}
+			src={shownSrc}
+			alt={shownAlt}
 			draggable="false"
 			class:zoomed={zoom > 1}
 			style={imgStyle}
@@ -161,6 +188,15 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events: a click on the bar never closes the viewer. -->
 	<!-- svelte-ignore a11y_no_static_element_interactions: the bar swallows clicks so they never reach the ground. -->
 	<div class="lb-bar" onclick={(event) => event.stopPropagation()}>
+		{#if many}
+			<button type="button" title={m.media_previous()} aria-label={m.media_previous()} onclick={() => step(-1)}
+				><ChevronLeft size={16} /></button
+			>
+			<span class="lb-pct" data-lightbox-at>{`${index + 1} / ${pictures?.length ?? 0}`}</span>
+			<button type="button" title={m.media_next()} aria-label={m.media_next()} onclick={() => step(1)}
+				><ChevronRight size={16} /></button
+			>
+		{/if}
 		<button type="button" title={m.media_zoom_out()} aria-label={m.media_zoom_out()} onclick={() => setZoom(zoom / 1.5)}
 			><ZoomOut size={16} /></button
 		>
@@ -172,12 +208,12 @@
 			type="button"
 			title={m.media_download()}
 			aria-label={m.media_download()}
-			onclick={() => downloadUrl(src, name)}><Download size={16} /></button
+			onclick={() => downloadUrl(shownSrc, shownName)}><Download size={16} /></button
 		>
 		<button type="button" title={m.media_close()} aria-label={m.media_close()} onclick={close}><X size={16} /></button>
 	</div>
-	{#if caption !== ''}
-		<div class="lb-cap">{caption}</div>
+	{#if shownCaption !== ''}
+		<div class="lb-cap">{shownCaption}</div>
 	{/if}
 </div>
 
