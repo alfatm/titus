@@ -645,6 +645,60 @@ describe("the layout of a row's page (D-070)", () => {
 	});
 });
 
+describe("a row's page at the side and at full width (D-070)", () => {
+	afterEach(() => {
+		localStorage.removeItem(`titus:db-side:${MEMBER}:${DB}`);
+	});
+
+	it('stands the groups at the side of a page 1200 px wide, folds them away and back, and under the title at 800', async () => {
+		// Mutation caught: the side read from anything but the switch, a page narrower than 1000 px given the side, the fold
+		// not hiding the groups or not offering them back under the title, the page's column not making room.
+		const { room: db, edit, notes } = databaseRoom();
+		edit.setRowSwitch('side', true);
+		const v = mountRow();
+		v.container.style.width = '1200px';
+		await joinBoth(v, rowRoom(), db);
+		await expect.poll(() => v.container.querySelector('[data-row-side]')).not.toBeNull();
+		const groups = (): HTMLElement => v.container.querySelector('[data-row-groups]') as HTMLElement;
+		const title = titleEl(v) as HTMLElement;
+		expect(groups().getBoundingClientRect().left).toBeGreaterThanOrEqual(title.getBoundingClientRect().right);
+		expect(valueEl(v, notes)).not.toBeNull();
+
+		await userEvent.click(v.container.querySelector('[data-row-side-fold]') as HTMLElement);
+		await expect.poll(() => v.container.querySelector('[data-row-side-show]')).not.toBeNull();
+		expect(getComputedStyle(groups()).display).toBe('none');
+		await userEvent.click(v.container.querySelector('[data-row-side-show]') as HTMLElement);
+		await expect.poll(() => getComputedStyle(groups()).display).not.toBe('none');
+
+		v.container.style.width = '800px';
+		await expect.poll(() => v.container.querySelector('[data-row-side]')).toBeNull();
+		expect(groups().getBoundingClientRect().top).toBeGreaterThan(title.getBoundingClientRect().bottom);
+		expect(v.container.querySelector('[data-row-side-fold]')).toBeNull();
+	});
+
+	it("widens every row's page of the database by its switch, writing nothing into the row's document", async () => {
+		// Mutation caught: the width read from the row's own look alone, the switch written into the row's document, or
+		// the page not widened as the switch turns on.
+		const { room: db } = databaseRoom();
+		const row = rowRoom();
+		const v = mountRow();
+		await joinBoth(v, row, db);
+		const page = (): HTMLElement => v.container.querySelector('.page') as HTMLElement;
+		expect(page().hasAttribute('data-wide')).toBe(false);
+		await userEvent.click(v.container.querySelector('[data-row-layout-open]') as HTMLElement);
+		await userEvent.click(document.querySelector('[data-rl-switch="wide"]') as HTMLElement);
+		await expect.poll(() => page().hasAttribute('data-wide')).toBe(true);
+		expect(sentDb(v, db).getMap('page').get('row_wide')).toBe(true);
+		const rowCopy = new Y.Doc();
+		Y.applyUpdate(rowCopy, Y.encodeStateAsUpdate(row));
+		for (const message of (socketOf(v, v.id) as FakeSocket).sent) {
+			const frame = clientFrame(message);
+			if (frame.tag === 0x01) Y.applyUpdate(rowCopy, frame.body);
+		}
+		expect(rowCopy.getMap('page').toJSON()).toEqual({});
+	});
+});
+
 /** The database's document as the room would hold it after the tab sent every edit, each stored as it comes. */
 function sentDb(v: View, db: Y.Doc): Y.Doc {
 	const socket = socketOf(v, DB) as FakeSocket;

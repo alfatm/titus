@@ -17,8 +17,10 @@
 	template, which is no row, sets none off.
 
 	The database's layout of its rows' pages (D-070) arranges the properties, a template's too; the sections this member
-	folded are kept in this browser for every row of the database. *Layout* opens its dialog while the database may be
-	changed, its changes taken back by Ctrl+Z there, one step of the database's undo each.
+	folded are kept in this browser for every row of the database, and so is the side folded away. The groups stand at the
+	side only on the page itself: in the panel beside a view, or while the comments stand open at the page's right, under
+	the title. *Layout* opens its dialog while the database may be changed, its changes taken back by Ctrl+Z there, one
+	step of the database's undo each.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '#lib/database/file-uploads.svelte';
@@ -112,7 +114,7 @@
 	import RowSubItems from '#lib/database/ui/RowSubItems.svelte';
 	import RowLayoutDialog from '#lib/database/ui/RowLayoutDialog.svelte';
 	import { databaseUndo } from '#lib/database/edit';
-	import { foldedSections, keepFoldedSections } from '#lib/database/views-seen';
+	import { foldedSections, keepFoldedSections, keepSideFolded, sideFolded } from '#lib/database/views-seen';
 	import { NO_TREE, doneField, parentProperty, pickRule, treeOf } from '#lib/database/sub-items';
 	import { LOCAL } from '#lib/editor/model/page';
 	import type { PageUndo } from '#lib/editor/model/undo';
@@ -132,7 +134,9 @@
 		locked,
 		today,
 		readonly = false,
-		template = false
+		template = false,
+		beside = false,
+		rightTaken = false
 	}: {
 		/** The row's page: its live one, or the trash's version (with no undo, `readonly`). */
 		live: { id: string; doc: Y.Doc; undo: PageUndo | null; title: string; icon: string | null };
@@ -148,6 +152,10 @@
 		readonly?: boolean;
 		/** The page is a row template of the database (D-060): no other side and no *ID*. */
 		template?: boolean;
+		/** The page stands in the panel beside a view: the properties stay under the title (D-070). */
+		beside?: boolean;
+		/** Something stands open at the page's right (the comments): the properties stay under the title. */
+		rightTaken?: boolean;
 	} = $props();
 
 	// Bound to the initial documents: the page remakes this head for another row or another database.
@@ -374,6 +382,15 @@
 		keepFoldedSections(memberId, rowDb.id, next);
 	}
 
+	/** The properties at the side folded away by this member here; null: as this browser keeps it. */
+	let sideNow = $state<boolean | null>(null);
+	const sideShut = $derived(sideNow ?? sideFolded(memberId, rowDb.id));
+
+	function foldSide(shut: boolean): void {
+		sideNow = shut;
+		keepSideFolded(memberId, rowDb.id, shut);
+	}
+
 	/** The dialog of the layout, with the database's undo its Ctrl+Z takes from; null while closed. */
 	let layoutUndo = $state.raw<ReturnType<typeof databaseUndo> | null>(null);
 
@@ -430,6 +447,9 @@
 		{folded}
 		onfold={fold}
 		onlayout={shaping ? openLayout : undefined}
+		side={rowDb.layout.side && !beside && !rightTaken}
+		{sideShut}
+		onside={foldSide}
 	>
 		{#snippet foot()}
 			{#if parentField !== undefined && treeRows !== undefined}

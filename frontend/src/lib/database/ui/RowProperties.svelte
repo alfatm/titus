@@ -20,10 +20,12 @@
 	the owner keeps it (`folded`, `onfold`); what hides, under *N more properties* at the foot, opened for as long as this
 	list stands. Keys, presses, copies and pastes are the same in every group, ↑ and ↓ going through them in the order
 	drawn; what the owner hands as `foot` (the sub-items) stands last. *Layout* beside *Add a property* asks the owner for
-	the dialog, and a property's menu offers *Hide on rows' pages*.
+	the dialog, and a property's menu offers *Hide on rows' pages*. With `side`, on a page 1000 px wide or more, the
+	groups stand at the page's right in a box of their own, folded away by its button, which then comes back under the
+	title (`sideShut`, `onside`); narrower, and in print, they stand under the title.
 -->
 <script lang="ts">
-	import { ChevronDown, ChevronRight, LayoutTemplate, Plus } from '@lucide/svelte';
+	import { ChevronDown, ChevronRight, LayoutTemplate, PanelRight, Plus } from '@lucide/svelte';
 	import { flushSync, tick } from 'svelte';
 	import type { Snippet } from 'svelte';
 
@@ -76,6 +78,12 @@
 		onlayout?(): void;
 		/** What stands last, under the groups (the sub-items). */
 		foot?: Snippet;
+		/** The groups stand at the side of a page wide enough. */
+		side?: boolean;
+		/** The groups at the side are folded away. */
+		sideShut?: boolean;
+		/** The button at the side or the one under the title: fold away (true) or show. */
+		onside?(shut: boolean): void;
 	}
 
 	let {
@@ -95,7 +103,10 @@
 		folded = new Set(),
 		onfold,
 		onlayout,
-		foot
+		foot,
+		side = false,
+		sideShut = false,
+		onside
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -106,12 +117,32 @@
 	const plan = $derived(planRow(layout, database.properties as readonly Field[], row));
 	/** *N more properties* opened. */
 	let more = $state(false);
+
+	/** The width a page must stand in for the groups at its side. */
+	const SIDE_MIN = 1000;
+	/** The page's column is wide enough for the groups at its side. */
+	let roomy = $state(false);
+	$effect(() => {
+		if (!side) return;
+		const host = root?.closest('.page')?.parentElement;
+		if (host === null || host === undefined) return;
+		const measure = (): void => {
+			roomy = host.clientWidth >= SIDE_MIN;
+		};
+		measure();
+		const watch = new ResizeObserver(measure);
+		watch.observe(host);
+		return () => watch.disconnect();
+	});
+	const atSide = $derived(side && roomy);
+	/** The groups at the side folded away: not drawn but in print. */
+	const away = $derived(atSide && sideShut);
 	/** The properties drawn, in the order drawn: what ↑, ↓, Tab and Shift+Tab go through. */
 	const fields = $derived<readonly Field[]>([
 		...plan.pins,
-		...plan.first,
-		...plan.sections.flatMap((s) => (folded.has(s.section.id) ? [] : s.fields)),
-		...(more ? plan.hidden : [])
+		...(away ? [] : plan.first),
+		...(away ? [] : plan.sections.flatMap((s) => (folded.has(s.section.id) ? [] : s.fields))),
+		...(more && !away ? plan.hidden : [])
 	]);
 	/** The names open the property's menu, and properties may be added. */
 	const shaping = $derived(edit !== null && !readonly);
@@ -492,6 +523,7 @@
 <div
 	class="rp"
 	class:no-icons={!layout.icons}
+	class:at-side={atSide}
 	bind:this={root}
 	data-row-props
 	onkeydown={onKeydown}
@@ -506,7 +538,20 @@
 			{#each plan.pins as field (field.id)}{@render line(field)}{/each}
 		</dl>
 	{/if}
-	<div class="groups" data-row-groups>
+	{#if away}
+		<button type="button" class="side-show" onclick={() => onside?.(false)} data-row-side-show>
+			<PanelRight size={15} aria-hidden="true" /><span>{m.db_rl_side_show()}</span>
+		</button>
+	{/if}
+	<div class="groups" class:side={atSide} class:away data-row-groups data-row-side={atSide ? '' : undefined}>
+		{#if atSide}
+			<div class="side-hd">
+				<span>{m.db_rl_details()}</span>
+				<button type="button" class="side-x" title={m.db_rl_side_fold()} aria-label={m.db_rl_side_fold()} onclick={() => onside?.(true)} data-row-side-fold>
+					<PanelRight size={15} aria-hidden="true" />
+				</button>
+			</div>
+		{/if}
 		<dl class="list" aria-label={m.db_row_props()}>
 			{#each plan.first as field (field.id)}{@render line(field)}{/each}
 		</dl>
@@ -676,6 +721,116 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 		white-space: nowrap;
+	}
+
+	/* offidia's `.row-panel`: the groups at the page's right, the page's column making room for them. */
+	.rp.at-side {
+		border-bottom: 0;
+		padding-bottom: 0;
+	}
+
+	/* twice the class: over the page's own rules, whichever stands first */
+	:global(.page.page:has([data-row-side])) {
+		position: relative;
+		max-width: 1140px;
+		padding-right: 392px;
+	}
+
+	:global(.page.page[data-wide]:has([data-row-side])) {
+		max-width: none;
+		padding-right: 420px;
+	}
+
+	.groups.side {
+		position: absolute;
+		top: 64px;
+		right: 72px;
+		width: 296px;
+		padding: 10px 8px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--bg);
+	}
+
+	:global(.page[data-wide]) .groups.side {
+		right: 96px;
+	}
+
+	.groups.away {
+		display: none;
+	}
+
+	.groups.side :global(.k) {
+		width: 112px;
+	}
+
+	.side-hd {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 2px 6px 6px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+
+	.side-hd span {
+		flex: 1;
+	}
+
+	.side-x,
+	.side-show {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 6px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--faint);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+
+	.side-show {
+		margin: 0 0 8px -6px;
+	}
+
+	.side-x:hover,
+	.side-show:hover {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	.side-x:focus-visible,
+	.side-show:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+
+	@media print {
+		:global(.page.page:has([data-row-side])) {
+			max-width: none !important;
+			padding-right: 0 !important;
+		}
+
+		.groups.side {
+			position: static;
+			width: auto;
+			padding: 0;
+			border: 0;
+		}
+
+		.groups.away {
+			display: block;
+		}
+
+		.side-x,
+		.side-show,
+		.add.layout {
+			display: none;
+		}
 	}
 
 	/* offidia's `.db-sec` and `.db-more-props`. */

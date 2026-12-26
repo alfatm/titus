@@ -323,3 +323,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/automations.ts (`triggers`): the other side of a relation sets no automation off: a change written through it lands in the rows that hold the relation, and nothing compares its value before and after.
 - frontend/src/lib/collab/RowHead.svelte: the title typed on a row's own page sets no automation off (it is typed text, a keystroke at a time); only a title written in a view's cell does.
 - frontend/src/lib/database/ui/AutomationsMenu.svelte: the editor of a person's or a date's value inside the menu, the *+ Set another property* once every property is set, and an automation edited while another member deletes it have no browser test of their own.
+- frontend/src/lib/collab/RowHead.svelte: the groups kept under the title while the comments stand open at the page's right, in the panel beside a view and in print have no browser test; the side's width rule is pinned at 1200 and 800 px only.
+- frontend/src/lib/database/ui/RowLayoutDialog.svelte: a section's order cannot be changed (sections stand in the order made); offidia moves them up and down.

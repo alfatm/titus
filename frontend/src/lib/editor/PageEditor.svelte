@@ -49,8 +49,9 @@
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
 	With `locked` it draws a locked page (D-039) as read-only, but each toggle opens and closes for this reader alone,
 	starting as stored and writing nothing, and the comments take their writes. The page's look (D-039), read from
-	its own model, rides the root as `data-font`, `data-small` and `data-wide`; a lock arriving while someone types
-	first takes the focus out of the page, so the editable hands over every character before it is replaced. Its cover
+	its own model, rides the root as `data-font`, `data-small` and `data-wide` (wide too when the owner says, D-070); a
+	lock arriving while someone types first takes the focus out of the page, so the editable hands over every character
+	before it is replaced. Its cover
 	(`PageCover.svelte`) stands before the page's column, as wide as the scroller, with its tools only where the page
 	can change; *Add cover* in the head's hover row sets a gradient at random, one undo step. Its tags stand under the
 	title (`PageTags.svelte`, D-047); *Add tag* in the hover row, while it wears none, opens their row and picker.
@@ -159,7 +160,8 @@
 		blockRefs,
 		comments,
 		body,
-		databases
+		databases,
+		wide = false
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -194,6 +196,8 @@
 		/** The databases the page's blocks show, kept by the live page (D-056); absent, a database block shows its title and
 		 * a line with its link. */
 		databases?: PageDatabases;
+		/** Wide whatever the page's own look says: a row's page of a database whose rows' pages are (D-070). */
+		wide?: boolean;
 	} =
 		$props();
 
@@ -1674,7 +1678,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} oncompositionstart={onCompositionStart} oncompositionend={onCompositionEnd} onfocusout={onFocusOut} use:fileDrop={{ model, undo, readonly: blocksOff, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} oncompositionstart={onCompositionStart} oncompositionend={onCompositionEnd} onfocusout={onFocusOut} use:fileDrop={{ model, undo, readonly: blocksOff, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth || wide ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} addCover={still || look.cover !== undefined ? undefined : addCover} addTag={still || tagCount > 0 || tagRow ? undefined : () => void addTag()} />
 		<Title {model} {undo} readonly={still} diff={titleDiff} />
