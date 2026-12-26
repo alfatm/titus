@@ -62,6 +62,7 @@ export const CAPTIONED: ReadonlySet<BlockType> = new Set(['image', 'file', 'vide
  * deleting (offidia's registered kinds, edit-keys.js:209-213, 234): a second key deletes them. */
 export const SELECTED_FIRST: ReadonlySet<BlockType> = new Set([
 	'table',
+	'database',
 	'toc',
 	'breadcrumb',
 	'equation',

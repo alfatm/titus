@@ -1356,5 +1356,12 @@
 	"row_panel_previous": "Previous row ({key})",
 	"row_panel_next": "Next row ({key})",
 	"row_panel_position": "Row {at} of {count}",
-	"shortcuts_row_panel": "Previous / next row in the side panel"
+	"shortcuts_row_panel": "Previous / next row in the side panel",
+	"db_block_none": "This block names no database",
+	"db_block_itself": "A database is not shown inside itself",
+	"db_block_gone": "This database is in the trash or deleted",
+	"db_block_refused": "This database cannot be shown here ({code})",
+	"db_block_elsewhere": "Its rows are shown on its own page",
+	"db_block_name": "Name of the database",
+	"db_block_reading": "Reading the database…"
 }

@@ -1,5 +1,6 @@
 // A database's row opened beside it (D-053): which row stands in the side panel is in the address,
-// `/p/<database>?row=<row>`, so Back closes it, a reload keeps it and a copied address leads to it. This is the one place
+// `/p/<database>?row=<row>`, so Back closes it, a reload keeps it and a copied address leads to it. A row of a database
+// shown in another page (D-056) opens beside that page, `/p/<page>?row=<row>`, the page standing where it was. This is the one place
 // that knows that form; the shell reads it, the database's view and the panel open and close through it.
 
 import { goto } from '$app/navigation';
@@ -75,27 +76,42 @@ export const panelShown = $state<{ database: string | null; row: string | null }
 
 /**
  * The rows the database's view shows now, in the order drawn, a folded group's left out: what the panel's previous and
- * next walk. Kept by the live view of the database the page shows, cleared when it goes. `focus` puts the focus back on a
- * row's cell or card as the panel closes, on the view when it does not show the row; false when there is nowhere.
+ * next walk. Kept by the live view beside which the panel stands, under the page shown (`database`: the database's own,
+ * or the page holding it in a block), cleared when it goes. Where a page shows several views, the one a row was opened
+ * from claims the rows (`owner`), and the others keep nothing meanwhile. `focus` puts the focus back on a row's cell or
+ * card as the panel closes, on the view when it does not show the row; false when there is nowhere.
  */
 class PanelRows {
 	database = $state<string | null>(null);
 	ids = $state.raw<string[]>([]);
 	focus: ((row: string) => boolean) | null = null;
+	/** The view that opened the row shown, while it stands; null: whichever view keeps them. */
+	#owner: object | null = null;
 
-	/** The view of `database` shows `ids` now. */
-	keep(database: string, ids: string[], focus: (row: string) => boolean): void {
+	/** The view `owner` opens a row of page `database`: from now on its rows alone are walked. */
+	claim(database: string, owner: object): void {
+		if (this.database !== database) this.ids = [];
+		this.database = database;
+		this.#owner = owner;
+	}
+
+	/** The view of page `database` shows `ids` now; another view's claim stands against it. */
+	keep(database: string, ids: string[], focus: (row: string) => boolean, owner: object | null = null): void {
+		if (this.database === database && this.#owner !== null && this.#owner !== owner) return;
+		if (this.database !== database) this.#owner = null;
 		this.database = database;
 		this.ids = ids;
 		this.focus = focus;
 	}
 
-	/** The view of `database` is gone; another one that claimed the rows since keeps them. */
-	drop(database: string): void {
+	/** The view of page `database` is gone; another one that claimed the rows since keeps them. */
+	drop(database: string, owner: object | null = null): void {
 		if (this.database !== database) return;
+		if (this.#owner !== null && this.#owner !== owner) return;
 		this.database = null;
 		this.ids = [];
 		this.focus = null;
+		this.#owner = null;
 	}
 }
 

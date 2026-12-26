@@ -258,3 +258,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseTable.svelte (`watchDrag`): a range dragged past the scroller's edge does not scroll it (offidia's `autoScrollAt`); the wheel or Shift with the keys reaches the rest.
 - frontend/src/lib/database/ui/DatabaseView.svelte (`addRows`): rows a paste makes past the last are not kept in sight as a row made by *New* is: one whose pasted values miss the member's filter leaves the view as it is made.
 - frontend/src/lib/database/ui/paste.ts (`readHtmlTable`): a cell spanning columns or rows is read as one cell, so a merged spreadsheet range pastes shifted.
+- frontend/src/lib/editor/model/markdown.ts:295: a database shown in a page is exported (Markdown, HTML, the archive) as a link to the database's page under its title, not as its rows.
+- frontend/src/lib/database/ui/DatabaseBlock.svelte:165: in the history, the trash, a template's preview and print, a database shown in a page is a line with its link, not its title and table: those views have no rooms of their own to read the database through.
+- frontend/src/lib/editor/media/drop.ts (`onDrop`): a file dropped over a database shown in the page lands as a block of the page beside it; no view takes a file.
+- frontend/src/lib/collab/page-databases.svelte.ts: a database left lingers 5 s before its room is closed, longer while it holds unsaved edits; a page with many databases scrolled past keeps each open meanwhile.

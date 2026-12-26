@@ -50,6 +50,9 @@
 	document, and the jumps to a block or a thread, which lead to the page itself. It keeps the rest. Its `leave` settles
 	what is open, waits a moment for the edits to be stored and asks only then; one navigation asks at most one question,
 	however many views hold something.
+	The databases the page's blocks show (D-056) are kept here too (`PageDatabases`), each joined once, for the same
+	reason as the rows: what they hold and is not stored counts as the page's own, is settled before the leave question and
+	a lock, and goes again after a sign-in.
 -->
 <script lang="ts" module>
 	import * as m from '#lib/paraglide/messages.js';
@@ -140,6 +143,7 @@
 	import type { PlaceAnswer } from '#lib/shell/places.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import RowHead, { RowDatabase } from './RowHead.svelte';
+	import { PageDatabases } from './page-databases.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
 	import { TrashedPage } from './trashed-page.svelte';
@@ -316,6 +320,9 @@
 	});
 	/** The database's view in the live editor. */
 	let dbView = $state<DatabaseView | undefined>();
+	/** The databases the page's blocks show, joined once each and kept while the page stands. Bound to the initial id. */
+	// svelte-ignore state_referenced_locally
+	const pageDbs = new PageDatabases(id, { panel, deps: deps === undefined ? undefined : { open: deps.open, loc: deps.loc } });
 	/** A cell is on its way to the server: the status line says *Saving…* meanwhile. */
 	const rowsSaving = $derived(
 		pageRows !== null && [...pageRows.store.unstored.values()].some((cells) => [...cells.values()].some((cell) => cell.fault === null))
@@ -622,7 +629,7 @@
 	// Reconnect asks the gate, which resends only to the same member. A member picked in the text and not told yet
 	// holds the page too, and is told once the member is back. All answers are released when the view is destroyed.
 	const releaseUnsaved = holdUnsaved(
-		() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true
+		() => live.unsaved() || tells.pending() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true || pageDbs.unsaved()
 	);
 	const releaseSignedIn = onSignedInAgain(() => {
 		live.reconnect();
@@ -630,6 +637,7 @@
 		pageRows?.store.resend();
 		rowDb?.live.reconnect();
 		for (const one of leftDbs) one.live.reconnect();
+		pageDbs.reconnect();
 	});
 
 	/** A database's rows hold what was typed and not stored (D-052): a cell, an act on a row, a refused creation. */
@@ -954,7 +962,9 @@
 		// value holds is written first, and one holding what is no value stays, the lock drawn once it closes.
 		const editing = dbView?.editing() === true || rowHead?.editing() === true;
 		const written = untrack(() => dbView?.settle() !== false && rowHead?.settle() !== false);
-		if (editing && !written) return;
+		// a database shown in a block keeps its open editor through the lock as the page's own view does
+		const shownWritten = untrack(() => pageDbs.settle());
+		if ((editing && !written) || !shownWritten) return;
 		drawnLocked = next;
 		const el = untrack(() => entryEl?.closest('.scroller') ?? null);
 		scrollAt = el === null ? null : { el, top: el.scrollTop };
@@ -1014,6 +1024,7 @@
 		pageRows?.destroy();
 		rowDb?.destroy();
 		for (const one of leftDbs) one.destroy();
+		pageDbs.destroy();
 		pageDrafts.close();
 		live.destroy();
 		tells.close();
@@ -1041,7 +1052,8 @@
 	function holding(): boolean {
 		dbView?.settle();
 		rowHead?.settle();
-		return live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true;
+		pageDbs.settle();
+		return live.unsaved() || rowsUnsaved() || dbView?.editing() === true || rowDbUnsaved() || rowHead?.editing() === true || pageDbs.unsaved();
 	}
 
 	/** How long `leave` waits for the edits to be stored before it asks. */
@@ -1051,7 +1063,7 @@
 
 	/** The rows on their way to the server stored, or `ms` gone by. */
 	async function rowsSaved(ms: number): Promise<void> {
-		for (let left = ms; left > 0 && rowsSaving; left -= LEAVE_LOOK_MS) {
+		for (let left = ms; left > 0 && (rowsSaving || pageDbs.saving()); left -= LEAVE_LOOK_MS) {
 			await new Promise((resolve) => setTimeout(resolve, LEAVE_LOOK_MS));
 		}
 	}
@@ -1060,7 +1072,7 @@
 	 * stored, and only what is still not stored asks the leave question. Declined, nothing goes. */
 	export async function leave(go: () => Promise<void>): Promise<void> {
 		if (holding()) {
-			await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS), rowsSaved(LEAVE_WAIT_MS)]);
+			await Promise.all([live.saved(LEAVE_WAIT_MS), rowDb?.live.saved(LEAVE_WAIT_MS), rowsSaved(LEAVE_WAIT_MS), pageDbs.saved(LEAVE_WAIT_MS)]);
 			// gone meanwhile by another navigation, which weighed what it held
 			if (destroyed) return;
 			if (holding()) {
@@ -1210,7 +1222,7 @@
 {#if live.ready}
 	<div class="page-entry" class:db={isDatabase === true} bind:this={entryEl}>
 		{#key drawnLocked}
-			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} />
+			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} locked={drawnLocked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} body={isDatabase === false ? undefined : liveBody} databases={pageDbs} />
 		{/key}
 		{#if showHint && entryEl !== null}
 			<TemplateHint pageId={id} entry={entryEl} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
