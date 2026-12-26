@@ -1,15 +1,19 @@
 // The steps an editor of one cell takes: text typed into a value, options and members picked, a date's parts changed.
 import { describe, expect, it } from 'vitest';
 
-import { ALICE, BOB, prop, words } from '../test-rows';
+import { ALICE, BOB, prop, row, words } from '../test-rows';
+import { ROWS_MAX } from '../types';
 import type { Field } from '../types';
 import {
+	FOUND_SHOWN,
 	dayPicked,
 	endSet,
 	nextOptionColor,
 	optionPicked,
 	optionRows,
 	personPicked,
+	relatedFound,
+	rowPicked,
 	timePicked,
 	timeSet,
 	todayPicked,
@@ -114,5 +118,44 @@ describe('dates', () => {
 		expect(endSet({ date: '2026-12-10', end: '2026-12-11' }, false, now)).toEqual({ date: '2026-12-10' });
 		expect(todayPicked({ date: '2026-12-01T08:00', end: '2026-12-03' }, now)).toEqual({ date: '2026-12-25T08:00' });
 		expect(todayPicked({ date: '2026-12-01', end: '2026-12-31' }, now)).toEqual({ date: '2026-12-25', end: '2026-12-31' });
+	});
+});
+
+describe('a relation picked', () => {
+	const target = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+	const related = prop('rl', 'relation', { target });
+	const mirror = prop('mr', 'relation', { target, mirror: 'rl' });
+	const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+
+	// Mutation: a row put first, a chosen row picked again kept twice instead of taken off, the last one taken off
+	// leaving an empty list, the limit not lowered by the rows kept unseen (a row in the trash cut off by the store),
+	// or the other side (which holds nothing) limited.
+	it('puts a row last or takes it off, within 500 less the rows kept unseen', () => {
+		const [a, b] = ids(2);
+		expect(rowPicked(related, { rows: [a] }, b, 0)).toEqual({ rows: [a, b] });
+		expect(rowPicked(related, { rows: [a, b] }, a, 0)).toEqual({ rows: [b] });
+		expect(rowPicked(related, { rows: [a] }, a, 0)).toBeNull();
+		expect(rowPicked(related, undefined, a, 0)).toEqual({ rows: [a] });
+		const many = ids(ROWS_MAX - 3);
+		const fresh = '20000000-0000-4000-8000-000000000000';
+		expect(rowPicked(related, { rows: many }, fresh, 2)).toEqual({ rows: [...many, fresh] });
+		expect(rowPicked(related, { rows: many }, 'x', 3)).toBe('full');
+		expect(rowPicked(related, { rows: many }, many[0], 3)).toEqual({ rows: many.slice(1) });
+		expect(rowPicked(mirror, { rows: ids(ROWS_MAX) }, 'x', 0)).toEqual({ rows: [...ids(ROWS_MAX), 'x'] });
+	});
+
+	// Mutation: rows found by case, an untitled row not found by the untitled word, more than 100 listed or the rest not
+	// counted, *Create* offered for a title a row bears whole (in another case), or not offered for a part of one.
+	it('finds rows by title, the first 100 with how many more, and offers Create for a title none bears', () => {
+		const rows = [row('a', {}, { title: 'Alpha' }), row('b', {}, { title: '' }), row('c', {}, { title: 'alphabet' })];
+		const w = words();
+		expect(relatedFound(rows, 'ALPHA', w)).toEqual({ rows: [rows[0], rows[2]], more: 0, create: null });
+		expect(relatedFound(rows, 'untit', w).rows).toEqual([rows[1]]);
+		expect(relatedFound(rows, 'alp', w).create).toBe('alp');
+		expect(relatedFound(rows, '  ', w)).toEqual({ rows, more: 0, create: null });
+		const lots = ids(FOUND_SHOWN + 7).map((id) => row(id, {}, { title: 'Same' }));
+		const found = relatedFound(lots, 'same', w);
+		expect(found.rows.length).toBe(FOUND_SHOWN);
+		expect(found.more).toBe(7);
 	});
 });

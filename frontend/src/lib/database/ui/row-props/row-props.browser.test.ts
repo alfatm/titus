@@ -36,7 +36,7 @@ afterEach(async () => {
 
 /** A database of a text, a number, a checkbox, a select with *Bug*, a URL and a created time; a row holding a text, the
  * select, the URL and a value of a property the database does not have. */
-function makePage(options: { readonly?: boolean; locked?: boolean } = {}) {
+function makePage(options: { readonly?: boolean; locked?: boolean; faults?: (ids: { notes: string }) => ReadonlyMap<string, { fault: string | null }> } = {}) {
 	const dbDoc = new Y.Doc();
 	const edit = new DatabaseEdit(dbDoc);
 	const notes = edit.addProperty({ type: 'text', name: 'Notes' }) as string;
@@ -71,7 +71,8 @@ function makePage(options: { readonly?: boolean; locked?: boolean } = {}) {
 	]);
 	const stops = [observeDatabase(dbDoc, () => state.set('db', readDatabase(dbDoc))), observeRowValues(rowDoc, () => state.set('row', rowOf()))];
 
-	const owner = { refuse: false, sets: [] as Array<{ field: string; value: Value | null }> };
+	const owner = { refuse: false, sets: [] as Array<{ field: string; value: Value | null }>, retried: [] as string[], givenUp: [] as string[] };
+	const faults = options.faults?.({ notes });
 	const target = document.createElement('div');
 	target.style.cssText = 'width:720px;padding:40px';
 	document.body.append(target);
@@ -91,7 +92,10 @@ function makePage(options: { readonly?: boolean; locked?: boolean } = {}) {
 			onset: (field: Field, value: Value | null) => {
 				owner.sets.push({ field: field.id, value });
 				return !owner.refuse && writeRowValue(rowDoc, field, value, LOCAL, unknownRows);
-			}
+			},
+			faults,
+			onretry: (prop: string) => owner.retried.push(prop),
+			ongiveup: (prop: string) => owner.givenUp.push(prop)
 		}
 	});
 	cleanups.push(() => {
@@ -371,5 +375,28 @@ describe("a row's properties and the database", () => {
 		await expect.poll(() => field()).not.toBeNull();
 		await userEvent.keyboard('Still{Enter}');
 		expect(stored(page.rowDoc, page.ids.notes)).toEqual({ text: 'Still' });
+	});
+});
+
+describe("a row's properties and a change refused elsewhere", () => {
+	it('says a refused change at its value, with Try again and Give up handed back, and nothing at one on its way', async () => {
+		// Mutation caught: the fault not shown (the value read as stored), shown at another property or for a change still on
+		// its way, not said to a screen reader, or *Try again* and *Give up* not handed back with the property.
+		const page = makePage({ faults: ({ notes }) => new Map([[notes, { fault: 'Locked' }], ['on-its-way', { fault: null }]]) });
+		await tick();
+		const marks = document.querySelectorAll('[data-row-fault]');
+		expect(marks.length).toBe(1);
+		const line = marks[0].closest('[data-prop]') as HTMLElement;
+		expect(line.dataset.prop).toBe(page.ids.notes);
+		const described = valueEl(page.ids.notes).getAttribute('aria-describedby') ?? '';
+		expect(text(document.getElementById(described))).toContain('Locked');
+		expect(valueEl(page.ids.cost).hasAttribute('aria-describedby')).toBe(false);
+		await userEvent.click(marks[0] as HTMLElement);
+		await userEvent.click(await vi.waitUntil(() => document.querySelector<HTMLElement>('[data-fault-prop] button')));
+		expect(page.owner.retried).toEqual([page.ids.notes]);
+		const giveUp = document.querySelectorAll<HTMLElement>('[data-fault-prop] button')[1];
+		await userEvent.click(giveUp);
+		expect(page.owner.givenUp).toEqual([page.ids.notes]);
+		expect(field()).toBeNull();
 	});
 });

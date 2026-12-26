@@ -10,7 +10,9 @@
 	hands into it. A value refused (`onset` answers false) is said; what was typed stands in its field again, to be changed
 	or written again by Enter or Tab, and given up by Escape. With `edit` the names open the property's menu and *Add a
 	property* stands at the foot; without it (a locked database) no property or option is made or changed. `readonly` (the
-	row locked, in the trash, a version) writes nothing, and the links in values still open.
+	row locked, in the trash, a version) writes nothing, and the links in values still open. A change the owner sent
+	elsewhere and was refused there (the other side of a relation, written into the rows that hold it) is said at its
+	value from `faults`, with *Try again* and *Give up* handed back.
 -->
 <script lang="ts">
 	import { Plus } from '@lucide/svelte';
@@ -22,7 +24,7 @@
 	import { COMPUTED_TYPES, VALUES_MAX, fieldOf } from '../types';
 	import type { Database, Field, ReadWords, Row, Value } from '../types';
 	import { rowValue, shown } from '../values';
-	import type { CellAsk, CloseTo } from './cell-ask';
+	import type { CellAsk, CloseTo, Relations } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { fieldName } from './labels';
 	import NewProperty from './NewProperty.svelte';
@@ -45,9 +47,15 @@
 		onset(field: Field, value: Value | null): boolean;
 		/** A property or an option was deleted, under this name: the owner may offer its undo. */
 		ondeleted?(name: string): void;
+		/** The related databases, read by the owner: a relation's rows to pick from, and its making; absent: none. */
+		relations?: Relations | null;
+		/** The changes of this row not stored, by property: the fault in words, null while on its way. */
+		faults?: ReadonlyMap<string, { fault: string | null }>;
+		onretry?(prop: string): void;
+		ongiveup?(prop: string): void;
 	}
 
-	let { database, row, words, members, edit, readonly = false, onset, ondeleted }: Props = $props();
+	let { database, row, words, members, edit, readonly = false, onset, ondeleted, relations = null, faults, onretry, ongiveup }: Props = $props();
 
 	const uid = $props.id();
 
@@ -119,6 +127,12 @@
 			},
 			get edit() {
 				return edit;
+			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(current(), [row.id]) ?? 0;
 			},
 			set: (value: Value | null) => {
 				const f = current();
@@ -389,7 +403,10 @@
 				edited={!readonly && !computed(field)}
 				editing={editing?.prop === field.id}
 				idBase={uid}
+				fault={faults?.get(field.id)?.fault ?? null}
 				onname={(f, anchor) => (propMenu = { field: f, anchor })}
+				{onretry}
+				{ongiveup}
 			/>
 		{/each}
 	</dl>
@@ -407,6 +424,7 @@
 
 {#if propMenu !== null && shaping}
 	<PropertyMenu
+		{relations}
 		{database}
 		view={null}
 		field={propMenu.field}
@@ -425,7 +443,7 @@
 	/>
 {/if}
 {#if newProp !== null && edit !== null && shaping}
-	<NewProperty {edit} anchor={newProp} onmade={(id) => (made = id)} onclose={() => (newProp = null)} />
+	<NewProperty {edit} {relations} anchor={newProp} onmade={(id) => (made = id)} onclose={() => (newProp = null)} />
 {/if}
 
 <style>

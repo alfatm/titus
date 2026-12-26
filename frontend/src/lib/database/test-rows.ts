@@ -16,6 +16,7 @@ export function words(now: Date = new Date(2026, 11, 25, 12)): ReadWords {
 		member: (id) => NAMES.get(id) ?? '?',
 		row: () => undefined,
 		memberNamed: (name) => [...NAMES].find(([, n]) => n.toLowerCase() === name.toLowerCase())?.[0],
+		rowNamed: () => undefined,
 		now,
 		locale: 'en',
 		untitled: 'Untitled'

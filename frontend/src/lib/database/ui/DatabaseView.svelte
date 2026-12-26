@@ -31,6 +31,7 @@
 	import type { RowRefused } from '../rows.svelte';
 	import { rowsCalls } from '../rows-api';
 	import type { Fault, RowsCalls } from '../rows-api';
+	import type { HolderFault, RelatedDatabases } from '../related.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import * as msg from '#lib/paraglide/messages.js';
 
@@ -56,6 +57,14 @@
 			case 'refused':
 				return msg.db_fault_refused();
 		}
+	}
+
+	/** What a cell of the other side says of the holder's change behind it, the holder named by its title; null while
+	 * the change is on its way. A view's cell and a row's page say it alike. */
+	export function mirrorFaultText(one: HolderFault, related: RelatedDatabases, untitled: string): string | null {
+		if (one.fault === null) return null;
+		const title = related.row(one.target, one.holder)?.title ?? '';
+		return msg.db_mirror_fault({ title: title === '' ? untitled : title, fault: faultText(one.fault) });
 	}
 
 	type Act = 'create' | 'trash' | 'restore' | 'copy' | 'place';
@@ -222,8 +231,7 @@
 	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
 	import { withRelated } from '../related';
-	import { cellsRouter, mirrorUnstored, setCells, withRows } from '../related.svelte';
-	import type { RelatedDatabases } from '../related.svelte';
+	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
@@ -232,7 +240,7 @@
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { Deletions } from './deleted';
 	import { filterBy } from './filter-edit';
-	import { fieldName, kindLabel, wordsOf } from './labels';
+	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
 	import RowsBar from './RowsBar.svelte';
 	import ViewChips from './ViewChips.svelte';
 	import ViewMenu from './ViewMenu.svelte';
@@ -304,7 +312,6 @@
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
-	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
@@ -349,6 +356,7 @@
 	});
 	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
 	const seen = $derived(withRelated(store.rows, id, database, (target) => related.source(target), (target, row) => related.row(target, row)));
+	const words = $derived(withRows(wordsOf(members, today, getLocale()), related, seen.faults));
 	const all = $derived(seen.rows);
 	const searched = $derived(searchRows(all, query, database, words));
 	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
@@ -401,34 +409,17 @@
 			out.set(row, said);
 		}
 		// A cell of the other side wears the fault of the holder's cell behind it, the holder named by its title.
-		for (const field of mirrors) {
-			for (const [row, behind] of mirrorUnstored(related, field)) {
-				const at = behind.holders.find((one) => related.store(field.target ?? '')?.unstored.get(one)?.get(field.mirror ?? '')?.fault === behind.fault);
-				const fault = behind.fault === null ? null : m.db_mirror_fault({ title: relatedTitle(field.target ?? '', at ?? behind.holders[0]), fault: faultText(behind.fault) });
-				const said = out.get(row) ?? new Map<string, { fault: string | null }>();
-				said.set(field.id, { fault });
-				out.set(row, said);
-			}
+		for (const [row, props] of mirrorFaults(related, mirrors)) {
+			const said = out.get(row) ?? new Map<string, { fault: string | null }>();
+			for (const [prop, one] of props) said.set(prop, { fault: mirrorFaultText(one, related, words.untitled) });
+			out.set(row, said);
 		}
 		return out;
 	});
 
-	/** The holders' cells behind `row`'s other sides (`prop` alone, when given): each with its store and relation. */
-	function behind(row: string, prop?: string): Array<{ store: DatabaseRows; holder: string; relation: string }> {
-		const out: Array<{ store: DatabaseRows; holder: string; relation: string }> = [];
-		for (const field of mirrors) {
-			if (prop !== undefined && field.id !== prop) continue;
-			const holders = related.store(field.target ?? '');
-			const cell = mirrorUnstored(related, field).get(row);
-			if (holders === null || cell === undefined) continue;
-			for (const holder of cell.holders) out.push({ store: holders, holder, relation: field.mirror ?? '' });
-		}
-		return out;
-	}
-
 	/** Show what is stored instead of what was typed, in the row and in the holders behind its other sides. */
 	function giveUpCell(row: string, prop?: string): void {
-		for (const one of behind(row, prop)) one.store.giveUp(one.holder, one.relation);
+		giveUpMirrors(related, mirrors, row, prop);
 		store.giveUp(row, prop);
 	}
 
@@ -462,8 +453,17 @@
 		return title === '' ? words.untitled : title;
 	}
 
+	/** The databases a relation may name, from the tree. */
+	// only where a relation can be made: a view in the trash asks nothing of the tree, whose answers tell the page it is back
+	const treeQuery = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: !readonly }));
+	const targets = $derived(treeQuery.data === undefined ? undefined : relatedTargets(treeQuery.data, id, words.untitled));
+	/** What a relation's picker and its making are given: the related rows, what each row keeps unseen as it stands
+	 * here, and the databases. */
+	// svelte-ignore state_referenced_locally
+	const relations = readonly ? null : relationsOf(related, (row, prop) => store.stored(row, prop), () => targets);
+
 	/** The other sides of relations among the properties. */
-	const mirrors = $derived(database.properties.filter((p) => p.type === 'relation' && p.mirror !== undefined));
+	const mirrors = $derived(mirrorsOf(database.properties));
 
 	/** A new row with what the filter shown and its group say, and on a calendar its `day`: after the group's last row,
 	 * after the last row, or first from the bar. Its id; null when none is made. */
@@ -589,6 +589,17 @@
 		const last = press;
 		press = null;
 		openRow(row, last !== null && last.newTab && Date.now() - last.at < 1000 ? 'tab' : 'panel');
+	}
+
+	/** A plain press on a related row's link opens it as a row of this view opens: beside the page shown, whichever
+	 * database holds it; with Ctrl, Shift or a middle press the link is the browser's (a new tab or window). */
+	function onRelatedPress(event: MouseEvent): void {
+		if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-related-row]') : null;
+		const row = link?.dataset.relatedRow;
+		if (row === undefined) return;
+		event.preventDefault();
+		openRow(row, 'panel');
 	}
 
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */
@@ -875,6 +886,12 @@
 			get edit() {
 				return edit;
 			},
+			get related() {
+				return relations;
+			},
+			get unseen() {
+				return relations?.unseen(fieldOf(database, first.id) ?? field, tickedShown) ?? 0;
+			},
 			set: (value) => {
 				const now = fieldOf(database, first.id) ?? field;
 				set(tickedShown.map((row) => ({ row, field: now, value })));
@@ -918,11 +935,10 @@
 
 	/** Send a kept cell again. One kept for want of a session goes once the page's gate has seen the same member. */
 	function retryCell(row: string, prop?: string): void {
-		const holders = behind(row, prop);
-		for (const one of holders) one.store.retry(one.holder, one.relation);
+		const mirrorsSignedOut = retryMirrors(related, mirrors, row, prop);
 		store.retry(row, prop);
-		const cells = [...(store.unstored.get(row)?.values() ?? []), ...holders.map((one) => one.store.unstored.get(one.holder)?.get(one.relation))];
-		if (cells.some((cell) => cell?.fault === 'signed-out')) askAgain();
+		const cells = [...(store.unstored.get(row)?.values() ?? [])];
+		if (mirrorsSignedOut || cells.some((cell) => cell.fault === 'signed-out')) askAgain();
 	}
 
 	/** The focus to the view's first cell, or its first card; false when it holds none. */
@@ -1016,6 +1032,7 @@
 	data-database={id}
 	onkeydown={onKeydown}
 	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
+	onclick={onRelatedPress}
 	onauxclick={onAuxclick}
 >
 	<div class="db-bar">
@@ -1069,7 +1086,7 @@
 	</div>
 
 	<div class="chips" hidden={!chipsShown && chips === null}>
-		<ViewChips {view} {own} {database} {words} {members} {edit} bind:opened={chips} anchor={chipsAnchor} />
+		<ViewChips {view} {own} {database} {words} {members} related={relations} {edit} bind:opened={chips} anchor={chipsAnchor} />
 	</div>
 
 	{#each rows.refusals as refusal (refusal.id)}
@@ -1191,6 +1208,7 @@
 			total={all.length}
 			{words}
 			{members}
+			{relations}
 			{edit}
 			{readonly}
 			{unstored}

@@ -6,7 +6,7 @@
 
 import { conditionActive, opKind } from './filter';
 import { collator } from './sort';
-import { momentDay, momentOf, rowValue } from './values';
+import { momentDay, momentOf, rowValue, validPageId } from './values';
 import { TITLE, fieldMap, fieldOf, isFilter } from './types';
 import type { Condition, Database, Field, Filter, Option, PropertyType, Row, Value, View, Words } from './types';
 
@@ -144,11 +144,13 @@ function joined(into: Map<string, Value>, prop: string, value: Value): void {
 	const was = into.get(prop);
 	if (was !== undefined && 'options' in was && 'options' in value) into.set(prop, { options: [...new Set([...was.options, ...value.options])] });
 	else if (was !== undefined && 'people' in was && 'people' in value) into.set(prop, { people: [...new Set([...was.people, ...value.people])] });
+	else if (was !== undefined && 'rows' in was && 'rows' in value) into.set(prop, { rows: [...new Set([...was.rows, ...value.rows])] });
 	else into.set(prop, value);
 }
 
 /** The value a required condition gives a new row, if it says one: a text `is`/`contains`, a number `eq`, an option
- * `is` (a status group's first option), a multi-select or person `has`, a ticked box, a date `is` on a stored day. */
+ * `is` (a status group's first option), a multi-select, person or relation `has`, a ticked box, a date `is` on a stored
+ * day. */
 function conditionValue(field: Field, c: Condition): Value | undefined {
 	if (!conditionActive(c) || field.type === 'title') return undefined;
 	const value = c.value;
@@ -175,6 +177,9 @@ function conditionValue(field: Field, c: Condition): Value | undefined {
 			return c.is === 'has' && typeof value === 'string' && field.options.some((o) => o.id === value) ? { options: [value] } : undefined;
 		case 'person':
 			return c.is === 'has' && typeof value === 'string' ? { people: [value] } : undefined;
+		case 'relation':
+			// the other side holds nothing of its own: a row made there names nobody (D-055)
+			return c.is === 'has' && typeof value === 'string' && field.mirror === undefined && validPageId(value) ? { rows: [value] } : undefined;
 		case 'checkbox':
 			return c.is === 'checked' ? { check: true } : undefined;
 		case 'date':
