@@ -189,6 +189,8 @@ export function cleanSorts(raw: unknown, fields: ReadonlyMap<string, Field> | nu
 		const { prop, desc } = s as Record<string, unknown>;
 		if (typeof prop !== 'string' || !(prop === TITLE || validId(prop))) continue;
 		if (fields !== null && !fields.has(prop)) continue;
+		// a button holds nothing to sort by (D-071)
+		if (fields?.get(prop)?.type === 'button') continue;
 		if (out.some((x) => x.prop === prop)) continue;
 		out.push(desc === true ? { prop, desc: true } : { prop });
 	}

@@ -243,12 +243,12 @@ const STOPS: Readonly<Record<Fault, NonNullable<ImportOutcome['stop']>>> = {
 
 /** A property a database is made with: any but a relation, which names another database and is made in the browser
  * that has it open (D-055), a formula, whose text names properties by their ids (D-057), and a rollup, which names a
- * relation and the related database's property by theirs (D-061); an import makes none of them, turning a relation into
- * text (D-053). */
-type MadeWith = Property & { type: Exclude<PropertyType, 'relation' | 'formula' | 'rollup'> };
+ * relation and the related database's property by theirs (D-061), and a button, whose steps name both by theirs
+ * (D-071); an import makes none of them, turning a relation into text (D-053). */
+type MadeWith = Property & { type: Exclude<PropertyType, 'relation' | 'formula' | 'rollup' | 'button'> };
 
 function madeWith(property: Property): property is MadeWith {
-	return property.type !== 'relation' && property.type !== 'formula' && property.type !== 'rollup';
+	return property.type !== 'relation' && property.type !== 'formula' && property.type !== 'rollup' && property.type !== 'button';
 }
 
 /** A property as the server takes it with a new database: its format and options only when it has them. */

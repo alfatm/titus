@@ -54,7 +54,8 @@ export function toCsv(rows: readonly Row[], view: View, database: Database, word
 	const fields = view.columns
 		.filter((c) => !c.hidden)
 		.map((c) => fieldOf(database, c.prop))
-		.filter((f): f is Field => f !== undefined);
+		// a button holds nothing to write (D-071)
+		.filter((f): f is Field => f !== undefined && f.type !== 'button');
 	const lines = [fields.map((f) => csvCell(f.name)), ...rows.map((row) => fields.map((f) => csvCell(csvText(f, row, words))))];
 	return `﻿${lines.map((cells) => cells.join(',')).join('\r\n')}`;
 }

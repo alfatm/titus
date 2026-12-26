@@ -1,7 +1,8 @@
 // The databases related to one (D-055), read beside it for as long as its page stands: each database a relation or its
 // other side names is joined once, its document (for its properties) and its rows (for their titles and for the other
 // side read backwards). The page keeps them, since a lock remakes the view and what was typed into a related row must
-// not go with it: every hold the page has on its own rows it has on these. A database with no relation joins nothing.
+// not go with it: every hold the page has on its own rows it has on these. A database a button's steps add rows to or
+// change is joined so too, so a press finds it read (D-071). A database with neither joins nothing.
 //
 // A cell of the other side holds nothing: setting it writes into the rows that hold the relation, raw, one change each,
 // and the page's one Ctrl+Z takes them back with the step's other cells, a row's id naming the store it is in.
@@ -10,6 +11,7 @@ import type * as Y from 'yjs';
 
 import type { CollabStatus } from '#lib/collab/provider';
 import type { PageLook } from '#lib/editor/model/page';
+import { buttonDatabases } from './buttons';
 import { CellChanges } from './changes';
 import type { CellChange } from './changes';
 import { DatabaseEdit } from './edit';
@@ -140,6 +142,8 @@ export class RelatedDatabases {
 		for (const property of database.properties) {
 			if (property.type === 'relation' && property.target !== undefined) named.add(property.target);
 		}
+		// the databases a button's steps add rows to or change, read before a press (D-071)
+		for (const target of buttonDatabases(database, this.id)) named.add(target);
 		this.#named = named;
 		let next: Map<string, Joined> | null = null;
 		for (const target of named) {

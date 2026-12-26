@@ -56,7 +56,7 @@
 	<label class="row">
 		<span class="lb">{chart.kind === 'donut' ? m.db_chart_slice_by() : m.db_chart_x()}</span>
 		<select class="sel" value={chart.x?.id ?? ''} onchange={(event) => set('x', event.currentTarget.value)} data-chart-x>
-			{#each database.properties as p (p.id)}
+			{#each database.properties.filter((p) => p.type !== 'button') as p (p.id)}
 				<option value={p.id}>{fieldName(p)}</option>
 			{/each}
 		</select>
@@ -101,7 +101,7 @@
 			<span class="lb">{m.db_chart_series()}</span>
 			<select class="sel" value={chart.series?.id ?? ''} onchange={(event) => set('series', event.currentTarget.value)} data-chart-series>
 				<option value="">{m.db_chart_series_none()}</option>
-				{#each database.properties.filter((p) => p.id !== chart.x?.id) as p (p.id)}
+				{#each database.properties.filter((p) => p.id !== chart.x?.id && p.type !== 'button') as p (p.id)}
 					<option value={p.id}>{fieldName(p)}</option>
 				{/each}
 			</select>

@@ -46,6 +46,12 @@ export function todayOf(now: Date): string {
 	return dayOfUtc(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
 }
 
+/** The reader's minute of the moment `now` as a date with a time stores it (`YYYY-MM-DDTHH:MM`). */
+export function nowOf(now: Date): string {
+	const two = (n: number): string => String(n).padStart(2, '0');
+	return `${todayOf(now)}T${two(now.getHours())}:${two(now.getMinutes())}`;
+}
+
 /** The first day of the month that holds `day`. */
 export function monthOf(day: string): string {
 	return `${day.slice(0, 7)}-01`;
