@@ -21,8 +21,9 @@ import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import type { DatabaseRow, Page, RowValueInput, RowValuesSetInput } from '#lib/api/generated';
 import { DatabaseEdit } from '#lib/database/edit';
+import { readDatabase } from '#lib/database/read';
 import { PageModel } from '#lib/editor/model/page';
-import { clientFrame, FakeSocket, syncedFrame, editFrame } from '#lib/test-support/fake-room';
+import { clientFrame, FakeSocket, STORED, syncedFrame, editFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
@@ -149,6 +150,8 @@ interface View {
 	container: HTMLElement;
 	room: Y.Doc;
 	socket: () => FakeSocket;
+	/** Every socket the page opened, the first its own room's. */
+	sockets: FakeSocket[];
 }
 
 /** Sets the query client and the member on context, as the shell does, and renders the view under them. */
@@ -162,13 +165,18 @@ const open: View[] = [];
 
 /** The open page `ID` over `room`. `kind`: what the tree says it is; `pending` and `failing` stand for a tree and
  * templates that never answer or fail, so nothing tells what the page is. */
-function mountPage(room: Y.Doc, kind: boolean | 'pending' | 'failing', more: { check?: () => Promise<CheckAnswer>; trashed?: Partial<TrashedDeps> } = {}): View {
+function mountPage(
+	room: Y.Doc,
+	kind: boolean | 'pending' | 'failing',
+	more: { check?: () => Promise<CheckAnswer>; trashed?: Partial<TrashedDeps>; id?: string; pages?: Page[] } = {}
+): View {
 	const client = testQueryClient();
 	const never = (): Promise<never> => new Promise<never>(() => {});
 	const fail = async (): Promise<never> => {
 		throw new Error('no answer');
 	};
-	const treeAnswer = typeof kind === 'boolean' ? async () => [pageRow(kind)] : kind === 'pending' ? never : fail;
+	const pages = more.pages ?? (typeof kind === 'boolean' ? [pageRow(kind)] : []);
+	const treeAnswer = typeof kind === 'boolean' ? async () => pages : kind === 'pending' ? never : fail;
 	const templatesAnswer = typeof kind === 'boolean' ? async () => [] : kind === 'pending' ? never : fail;
 	vi.spyOn(api.pagesservice.tree, 'queryOptions').mockImplementation(() => ({ queryKey: api.pagesservice.tree.queryKey(), queryFn: treeAnswer }));
 	vi.spyOn(api.pagesservice.templates, 'queryOptions').mockImplementation(() => ({ queryKey: api.pagesservice.templates.queryKey(), queryFn: templatesAnswer }));
@@ -176,7 +184,7 @@ function mountPage(room: Y.Doc, kind: boolean | 'pending' | 'failing', more: { c
 		queryKey: api.membersservice.list.queryKey(),
 		queryFn: async () => [{ id: MEMBER, name: 'U' }]
 	}));
-	if (typeof kind === 'boolean') client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow(kind)]);
+	if (typeof kind === 'boolean') client.setQueryData(api.pagesservice.tree.queryKey(), pages);
 	const sockets: FakeSocket[] = [];
 	const container = document.createElement('div');
 	document.body.append(container);
@@ -185,7 +193,7 @@ function mountPage(room: Y.Doc, kind: boolean | 'pending' | 'failing', more: { c
 		props: {
 			client,
 			viewProps: {
-				id: ID,
+				id: more.id ?? ID,
 				hash: '',
 				trashed: more.trashed,
 				deps: {
@@ -200,7 +208,7 @@ function mountPage(room: Y.Doc, kind: boolean | 'pending' | 'failing', more: { c
 			}
 		}
 	});
-	const view: View = { app, container, room, socket: () => sockets[sockets.length - 1] };
+	const view: View = { app, container, room, socket: () => sockets[sockets.length - 1], sockets };
 	open.push(view);
 	return view;
 }
@@ -545,6 +553,52 @@ describe('Ctrl+Z, and what this member sees', () => {
 		expect(shownRows(v)).toEqual(['r1', 'r2', 'r3']);
 		outside().focus();
 		await expect.poll(() => shownRows(v)).toEqual(['r2', 'r3', 'r1']);
+	});
+});
+
+describe("a gallery's cards", () => {
+	it("asks a card's preview again once its page's cover, changed in the row's page of this tab, is stored, and once", async () => {
+		// Mutations: the preview asked again only at the next reading of the rows (the card keeps no cover until then), asked
+		// on the edit rather than on its `Stored` (the server would answer the old page), or asked more than once a change.
+		// The side panel holds this same view of the row's page, mounted here beside the database's.
+		const ROW = 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f';
+		const { doc } = databaseDoc('Tasks');
+		const views = new DatabaseEdit(doc);
+		views.addView('gallery', 'G');
+		views.deleteView(readDatabase(doc).views[0].id); // the table written beside it: the gallery alone stands
+		serve([wireRow(ROW, 'First')]);
+		const covers = new Map<string, string>();
+		const asked = vi.spyOn(api.databasesservice.rowPreviews, 'call').mockImplementation(async (input) =>
+			input.ids.map((id) => ({ id, text: '', cover: covers.get(id) }))
+		);
+		const pages = [pageRow(true), { ...pageRow(false), id: ROW, parent_id: ID, title: 'First' }];
+		const db = mountPage(doc, true, { pages });
+		await join(db);
+		await expect.poll(() => asked.mock.calls.map(([input]) => input.ids)).toEqual([[ROW]]);
+		const card = (): HTMLElement | null => db.container.querySelector<HTMLElement>(`[data-gallery-card] [data-preview]`);
+		await expect.poll(() => card()?.dataset.preview).toBe('box');
+
+		const rowRoom = new Y.Doc();
+		rowRoom.getText('title').insert(0, 'First');
+		const row = mountPage(rowRoom, true, { id: ROW, pages });
+		await tick();
+		const own = row.sockets[0];
+		own.serverOpen();
+		own.serverSend(syncedFrame(rowRoom, clientFrame(own.sent[0]).body));
+		await expect.poll(() => row.container.querySelector('[data-add-cover]')).not.toBeNull();
+		await userEvent.click(row.container.querySelector('[data-add-cover]') as HTMLElement);
+		await expect.poll(() => own.sent.length).toBe(2);
+		const edit = clientFrame(own.sent[1]);
+		expect(edit.tag).toBe(1);
+		Y.applyUpdate(rowRoom, edit.body, 'room');
+		covers.set(ROW, rowRoom.getMap('page').get('cover') as string);
+		await tick();
+		expect(asked).toHaveBeenCalledTimes(1); // in flight: the server does not hold the cover yet
+		own.serverSend(STORED);
+		await expect.poll(() => card()?.dataset.preview).toBe('fill');
+		expect(asked.mock.calls.map(([input]) => input.ids)).toEqual([[ROW], [ROW]]);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(asked).toHaveBeenCalledTimes(2);
 	});
 });
 

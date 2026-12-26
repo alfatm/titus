@@ -12,6 +12,7 @@ import { LOCAL } from '#lib/editor/model/page';
 import { clientFrame, COMMENTS, editFrame, FakeSocket, STORED, syncedFrame } from '#lib/test-support/fake-room';
 import { collabUrl, leaveBlocked, LivePage, pageCheck } from './live-page.svelte';
 import type { CheckAnswer } from './live-page.svelte';
+import { onPageStored } from './stored-pages';
 
 interface Harness {
 	live: LivePage;
@@ -308,6 +309,39 @@ describe('the live page', () => {
 		second.serverOpen();
 		h.handshake(second);
 		expect(page.commentsAsk).toBe(3); // a change missed while away is read again
+	});
+
+	it('tells a gallery once this tab\'s change to the cover or the blocks is stored, not a title nor a peer\'s change', () => {
+		// Mutations: told on the edit rather than on its `Stored` (the card would ask before the server holds the
+		// change and keep the old preview), told for a peer's change (a second request beside the one its rows bring),
+		// told for the title alone, or told again at the next `Stored` with nothing new to preview.
+		const h = harness({ roomText: 'x' });
+		const page = h.live;
+		const told: string[] = [];
+		const stop = onPageStored((id) => told.push(id));
+		const socket = live(h);
+		const store = (): void => {
+			const edit = clientFrame(socket.sent[socket.sent.length - 1]);
+			expect(edit.tag).toBe(1);
+			Y.applyUpdate(h.room, edit.body, 'room');
+			socket.serverSend(STORED);
+		};
+		page.doc.transact(() => page.doc.getMap('page').set('cover', 'gradient:1'), LOCAL);
+		expect(told).toEqual([]); // in flight: the server does not hold it yet
+		store();
+		expect(told).toEqual(['page-1']);
+		page.doc.transact(() => page.doc.getText('title').insert(0, 'Renamed '), LOCAL);
+		store();
+		expect(told).toEqual(['page-1']); // a card's title comes with its row, not its preview
+		page.doc.transact(() => page.doc.getMap('blocks').set('b1', new Y.Map()), LOCAL);
+		store();
+		expect(told).toEqual(['page-1', 'page-1']);
+		socket.serverSend(peerChange((peer) => peer.getMap('page').set('cover', 'gradient:2'), page.doc));
+		page.doc.transact(() => page.doc.getText('title').insert(0, 'Again '), LOCAL);
+		store();
+		expect(told).toEqual(['page-1', 'page-1']); // the peer's cover reaches the view with its rows
+		stop();
+		page.destroy();
 	});
 
 	it('hands the rows the database room names to `onRows`: all of them after a join, the ids named after a change', () => {

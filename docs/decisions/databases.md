@@ -574,15 +574,21 @@ from the row's document when the card is drawn; nothing of it is kept in the row
 | What a card does | opens, ticks, has its ⋯, and is grouped, folded, dragged and refused as a list's row; *+ New* is the last card of each group, or of all |
 | Many rows | only the lines of cards near the window are drawn, and only their previews are read, at most 100 a request |
 | A preview read | shown at once as the empty box, never waited for; read again once its row's last edit moves, the old one shown meanwhile; a failed read shows the box and is tried again with the next cards drawn |
+| A page changed in this tab | its cover, or its blocks, changed in the side panel or on its page: its card's preview is read again once the server has stored the change, at most one request a change stored, never polled; a title changed alone reads none |
 | A locked database, one in the trash, a phone | as the other views |
 
 **Why:**
 - A page's cover, pictures and text live in its document only (D-008), and a card needs just a few of them: reading them
   for the cards drawn costs a few documents a scroll, never ten thousand.
 - The document stays the only truth (D-052): a preview read when asked never falls out of step with the page.
+- A member who changes a cover looks at the card next: waiting for search to read the edit and for the rows to be read
+  again showed the old cover just then. The change's `Stored` is the moment the server can answer it, and the one
+  request it costs is the member's own.
 - The cost: each request of 100 previews replays 100 histories (about 0.1 s on the test database, more once a history
-  is sealed into the object store); a preview follows a row's last edit as search reads it, so a cover changed shows
-  late; the same previews are read again in every tab that opens the gallery.
+  is sealed into the object store); the same previews are read again in every tab that opens the gallery. What still
+  shows late: another member's change, and one made in another tab of the same member, which follow the row's last
+  edit as search reads it and reach a view with its rows; any change of the blocks asks again, though most change no
+  preview.
 
 **Rejected:**
 - Each row's document opened in the browser: a socket and a whole history a card, and a gallery of a thousand rows

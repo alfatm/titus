@@ -207,6 +207,7 @@
 
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
+	import { onPageStored } from '#lib/collab/stored-pages';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { useMember } from '#lib/session/session.svelte';
@@ -1624,6 +1625,8 @@
 	// What a gallery's cards show of their rows' pages (D-062), read by the server for the cards drawn.
 	// svelte-ignore state_referenced_locally
 	const previews = new RowPreviews(() => id, (database, ids) => api.databasesservice.rowPreviews.call({ database_id: database, ids }));
+	// a card whose page this tab changed asks its preview again once the change is stored, not at the next reading of the rows
+	$effect(() => onPageStored((page) => previews.again(page)));
 	// A chart (D-066): the rows of the mark a row was last opened from, which the panel then walks, and whether its figures
 	// show as a table, this member's own choice while the page stands.
 	let chartWalk = $state.raw<{ view: string; rows: string[] } | null>(null);

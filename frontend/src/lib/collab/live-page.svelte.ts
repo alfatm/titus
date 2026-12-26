@@ -6,7 +6,8 @@
 // away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`,
 // `icon`, `look` (D-039), `commentsAsk`, which tells it when to read the page's comments (D-035), and `inboxAsk`, when to read the
 // member's Inbox (D-036); a comment on selected text
-// waits on `saved` for this tab's own edits to be stored.
+// waits on `saved` for this tab's own edits to be stored; once this tab's change to the cover or the blocks is stored,
+// `stored-pages` is told, so a gallery showing the page as a card asks its preview again (D-062).
 
 import * as Y from 'yjs';
 
@@ -16,8 +17,12 @@ import { PAGE_ID } from '#lib/editor/model/block-ref';
 import { PageModel } from '#lib/editor/model/page';
 import type { PageLook } from '#lib/editor/model/page';
 import { PageUndo } from '#lib/editor/model/undo';
-import { CollabProvider } from './provider';
+import { CollabProvider, REMOTE } from './provider';
 import type { CollabStatus, SocketLike } from './provider';
+import { pageStored } from './stored-pages';
+
+/** The keys of the root map `page` a gallery's card previews (D-062). */
+const PREVIEW_KEYS: readonly string[] = ['cover', 'coverPos'];
 
 /** What `check()` answers: try again, the session is over, or the page is gone. */
 export type CheckAnswer = 'retry' | 'signed-out' | 'gone';
@@ -117,6 +122,19 @@ export class LivePage {
 	private destroyed = false;
 	/** Who waits in `saved`, each answered once. */
 	private readonly waiters = new Set<(stored: boolean) => void>();
+	/** This tab changed what a card previews of the page (its cover, its blocks) since the last time all was stored. */
+	private previewChanged = false;
+	/** The roots `page` and `blocks`, held as what `Transaction` names them by. */
+	private readonly pageRoot: unknown;
+	private readonly blocksRoot: unknown;
+	private readonly onChange = (tr: Y.Transaction): void => {
+		if (tr.origin === REMOTE) return;
+		const keys = [...tr.changed].find(([type]) => type === this.pageRoot)?.[1] ?? new Set<string | null>();
+		const cover = [...keys].some((key) => key !== null && PREVIEW_KEYS.includes(key));
+		// a block's own change marks its parents too, up to the root `blocks`
+		const blocks = [...tr.changedParentTypes.keys()].some((type) => type === this.blocksRoot);
+		if (cover || blocks) this.previewChanged = true;
+	};
 
 	constructor(id: string, deps: LivePageDeps = {}) {
 		this.id = id;
@@ -134,6 +152,9 @@ export class LivePage {
 		this.stopLook = this.model.observeLook(() => {
 			this.look = this.model.look();
 		});
+		this.pageRoot = this.doc.getMap('page');
+		this.blocksRoot = this.doc.getMap('blocks');
+		this.doc.on('afterTransaction', this.onChange);
 		this.provider = this.openProvider();
 	}
 
@@ -178,6 +199,7 @@ export class LivePage {
 		if (this.destroyed) return;
 		this.destroyed = true;
 		this.provider.destroy();
+		this.doc.off('afterTransaction', this.onChange);
 		this.titleText.unobserve(this.onTitle);
 		this.stopIcon();
 		this.stopLook();
@@ -213,6 +235,11 @@ export class LivePage {
 	private onStatus(status: CollabStatus): void {
 		this.status = status;
 		if (status.kind === 'synced' || status.kind === 'saving') this.ready = true;
+		// all this tab changed is stored: a card showing this page asks its preview again (D-062)
+		if (status.kind === 'synced' && this.previewChanged) {
+			this.previewChanged = false;
+			pageStored(this.id);
+		}
 		// The first status arrives while the provider is still being made, and nobody can wait yet.
 		if (this.waiters.size === 0) return;
 		const verdict = this.verdict();
