@@ -248,6 +248,32 @@ describe("a row's properties", () => {
 		expect(data.getData('text/plain')).toBe('Bug');
 	});
 
+	it('pastes into a focused value as the table does: an option named made first, what cannot be read said', async () => {
+		// Mutation caught: the paste left to the browser (nothing written), the option chosen before it is made (an id
+		// the database lacks), or an unreadable number written or kept silent.
+		const page = makePage();
+		await tick();
+		const paste = (prop: string, words: string): ClipboardEvent => {
+			valueEl(prop).focus();
+			const data = new DataTransfer();
+			data.setData('text/plain', words);
+			const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+			valueEl(prop).dispatchEvent(event);
+			return event;
+		};
+		expect(paste(page.ids.kind, 'Feature').defaultPrevented).toBe(true);
+		const feature = readDatabase(page.dbDoc)
+			.properties.find((p) => p.id === page.ids.kind)
+			?.options.find((o) => o.name === 'Feature');
+		expect(feature).toBeDefined();
+		expect(stored(page.rowDoc, page.ids.kind)).toEqual({ options: [feature?.id] });
+		paste(page.ids.cost, 'twelve');
+		expect(stored(page.rowDoc, page.ids.cost)).toBeUndefined();
+		expect(toastStub).toHaveBeenCalledTimes(1);
+		paste(page.ids.cost, '12');
+		expect(stored(page.rowDoc, page.ids.cost)).toEqual({ number: 12 });
+	});
+
 	it('writes nothing when readonly, its links still opening, and changes no property', async () => {
 		// Mutation caught: a locked row or one in the trash edited by a press, Enter, Space or Delete, the names opening a
 		// menu that changes the database, *Add a property* offered, or a link no longer a link.

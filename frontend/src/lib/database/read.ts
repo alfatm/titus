@@ -131,6 +131,11 @@ function groupOf(stored: unknown, kind: ViewKind, properties: readonly Property[
 	return (properties.find((p) => p.type === 'status') ?? properties.find((p) => p.type === 'select'))?.id;
 }
 
+/** The date property a view lays its days by: its own when it stands and is a date, else the first date property. */
+function dateOf(stored: unknown, properties: readonly Property[]): string | undefined {
+	return (properties.find((p) => p.id === stored && p.type === 'date') ?? properties.find((p) => p.type === 'date'))?.id;
+}
+
 /** A database's document as the client shows it. */
 export function readDatabase(doc: Y.Doc): Database {
 	const props = doc.getMap<unknown>('props');
@@ -159,6 +164,8 @@ export function readDatabase(doc: Y.Doc): Database {
 			};
 			const group = groupOf(map.get('group'), kind, properties);
 			if (group !== undefined) view.group = group;
+			const date = dateOf(map.get('date'), properties);
+			if (date !== undefined) view.date = date;
 			return view;
 		});
 	if (views.length === 0) {

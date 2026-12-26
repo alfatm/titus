@@ -18,6 +18,12 @@
 	press or typing begins an edit through `CellEditor`; Delete clears, Space ticks, Ctrl+C and Ctrl+V copy and paste one
 	cell's text. In the trash (`readonly`) nothing is written and rows open; on a locked database (`edit: null`) rows and
 	cells still change, the properties and the view do not.
+
+	A range of cells runs from an anchor to the focused cell over the lines drawn, headings and *New* skipped, whether
+	drawn or not: a drag, Shift with a press, Shift with the arrows, Home or End make it, Ctrl+A takes the column and
+	then all, an arrow alone or Escape leaves one cell. Copied and cut as tab-separated text and an HTML table, pasted
+	through `paste.ts`, cleared by Delete (the title and computed cells left), and an edit begun in it goes into every
+	cell of its column within it: each one step of the owner's undo.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
@@ -32,8 +38,7 @@
 	import type { Group } from '../group';
 	import { COMPUTED_TYPES, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
 	import type { Database, Field, Option, Property, ReadWords, Row, Sort, Value, View } from '../types';
-	import { parseValue, rowValue, sameValue, shown } from '../values';
-	import { nextOptionColor, typedCell } from './cell-ask';
+	import { rowValue, shown } from '../values';
 	import type { CellAsk, CloseTo } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { dragItem, onDragEnd } from './drag-items';
@@ -54,6 +59,8 @@
 	import { columnsOf } from './table/columns';
 	import TableHead from './table/TableHead.svelte';
 	import TableRow from './table/TableRow.svelte';
+	import { clipGrid, pasteSaid, readPaste, refusedOne, writeHtml, writePaste, writeTsv } from './paste';
+	import type { Grid, PasteCell, PasteWrite } from './paste';
 	import { refusal, rowMove, rowStep } from './view-rows';
 	import type { MoveScope } from './view-rows';
 
@@ -81,6 +88,11 @@
 		onset(cells: ReadonlyArray<{ row: string; field: Field; value: Value | null }>): void;
 		/** *New*: the owner makes the row and answers its id; the table then edits its title. */
 		onadd(group: Group | null): string | null;
+		/** Rows a paste lays past the last one: the owner makes them after it, in one creation, in `group` (null: not
+		 * grouped), with what the filter and the group say under what was pasted. */
+		onaddrows(group: Group | null, rows: ReadonlyArray<{ title: string; values: ReadonlyMap<string, Value> }>): void;
+		/** What `write` changes (options made, then one `onset`) is one step of the owner's undo. */
+		onstep(write: () => void): void;
 		/** *Open*, Ctrl+Enter. */
 		onopen(row: string): void;
 		/** The row's menu, on its handle and a right click. */
@@ -114,6 +126,8 @@
 		onfold,
 		onset,
 		onadd,
+		onaddrows,
+		onstep,
 		onopen,
 		rowEntries,
 		onretry,
@@ -175,9 +189,237 @@
 	/** Whether the focus is in the table. */
 	let inside = $state(false);
 
+	// ---- A range of cells -------------------------------------------------------------------------------------------
+
+	/** The range's other end, the focus being the one end: its line's key, its row, its column's property; null: one
+	 * cell. It holds a row, not a place: found again by its key, else by its row. */
+	let anchor = $state<{ key: string; row: string; prop: string } | null>(null);
+
+	/** The line of row `row` keyed `key`, or its first line when the key is gone; -1: not drawn. */
+	function lineOfRow(key: string, row: string): number {
+		const found = keyIndex.get(key);
+		if (found !== undefined && lines[found]?.kind === 'row') return found;
+		return lines.findIndex((l) => l.kind === 'row' && l.row.id === row);
+	}
+
+	/** The range: its first and last lines (both a row's), its first and last columns; 'gone' when an end no longer
+	 * shows; null when there is none. */
+	const rangeAt = $derived.by((): { top: number; bottom: number; left: number; right: number } | 'gone' | null => {
+		const a = anchor;
+		if (a === null) return null;
+		const focusLine = keyIndex.get(active.key);
+		const focusCol = cellAt(shape, at);
+		const anchorLine = lineOfRow(a.key, a.row);
+		const anchorCol = columns.findIndex((c) => c.field.id === a.prop);
+		if (focusLine === undefined || rowLine(focusLine) === undefined || anchorLine < 0 || anchorCol < 0) return 'gone';
+		return {
+			top: Math.min(anchorLine, focusLine),
+			bottom: Math.max(anchorLine, focusLine),
+			left: Math.min(anchorCol, focusCol),
+			right: Math.max(anchorCol, focusCol)
+		};
+	});
+	/** The range when it holds more than one cell. */
+	const range = $derived(rangeAt === null || rangeAt === 'gone' || (rangeAt.top === rangeAt.bottom && rangeAt.left === rangeAt.right) ? null : rangeAt);
+	/** The row lines of the range, in the order drawn: headings, calculations and *New* skipped. */
+	const rangeLines = $derived(range === null ? [] : rowLinesIn(range.top, range.bottom));
+
+	// An end that no longer shows leaves the one cell.
+	$effect(() => {
+		if (rangeAt === 'gone') untrack(() => (anchor = null));
+	});
+
+	// The range's size is said as it changes.
+	let saidSize = '';
+	$effect(() => {
+		const size = range === null ? '' : `${rangeLines.length}×${range.right - range.left + 1}`;
+		if (size === saidSize) return;
+		saidSize = size;
+		if (range !== null) untrack(() => say(m.db_range_size({ rows: rangeLines.length, cols: range.right - range.left + 1 })));
+	});
+
+	/** The indices of the row lines from `top` to `bottom`. */
+	function rowLinesIn(top: number, bottom: number): number[] {
+		const out: number[] = [];
+		for (let i = top; i <= bottom; i++) if (lines[i]?.kind === 'row') out.push(i);
+		return out;
+	}
+
+	/** What the range draws on line `index`: its columns and whether the line is its first or last; null: none. */
+	function selOf(index: number): { from: number; to: number; top: boolean; bottom: boolean } | null {
+		if (range === null || index < range.top || index > range.bottom) return null;
+		return { from: range.left, to: range.right, top: index === range.top, bottom: index === range.bottom };
+	}
+
+	/** The cell at `pos`, as an end of a range. */
+	function endAt(pos: GridAt): { key: string; row: string; prop: string } | null {
+		const line = rowLine(pos.line);
+		const field = columns[cellAt(shape, pos)]?.field;
+		return line === undefined || field === undefined ? null : { key: line.key, row: line.row.id, prop: field.id };
+	}
+
+	/** The range from `from` (kept when one stands) to `to`, the focus going there. */
+	function extendTo(from: GridAt, to: GridAt): void {
+		if (anchor === null || rangeAt === null || rangeAt === 'gone') anchor = endAt(from);
+		focusAt(to);
+		cellEl(lines[to.line]?.key ?? '', to.col)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
+
+	/** The next row line from `line` in direction `dir`, past headings, calculations and *New*; null: none. */
+	function nextRowLine(line: number, dir: -1 | 1): number | null {
+		for (let i = line + dir; i >= 0 && i < lines.length; i += dir) if (lines[i]?.kind === 'row') return i;
+		return null;
+	}
+
+	const firstRowLine = (): number | null => nextRowLine(-1, 1);
+	const lastRowLine = (): number | null => nextRowLine(lines.length, -1);
+
+	/** Shift with an arrow, Home or End on a row's cell: the range grows or shrinks; true when the key was taken. */
+	function rangeKey(pos: GridAt, key: string, ctrl: boolean): boolean {
+		const col = cellAt(shape, pos);
+		let to: GridAt | null = null;
+		if (key === 'ArrowUp' || key === 'ArrowDown') {
+			const line = nextRowLine(pos.line, key === 'ArrowUp' ? -1 : 1);
+			to = line === null ? null : { line, col };
+		} else if (key === 'ArrowLeft') to = col > 0 ? { line: pos.line, col: col - 1 } : null;
+		else if (key === 'ArrowRight') to = col < columns.length - 1 ? { line: pos.line, col: col + 1 } : null;
+		else if (key === 'Home' || key === 'End') {
+			const line = ctrl ? (key === 'Home' ? firstRowLine() : lastRowLine()) : pos.line;
+			to = line === null ? null : { line, col: key === 'Home' ? 0 : columns.length - 1 };
+		} else return false;
+		if (to !== null) extendTo(pos, to);
+		return true;
+	}
+
+	/** Ctrl+A on a row's cell: its column, and once the column is ranged, every cell. */
+	function rangeAll(pos: GridAt): void {
+		const first = firstRowLine();
+		const last = lastRowLine();
+		if (first === null || last === null) return;
+		const col = cellAt(shape, pos);
+		const column = range !== null && range.left === col && range.right === col && rangeLines[0] === first && rangeLines.at(-1) === last;
+		anchor = endAt(column ? { line: first, col: 0 } : { line: first, col });
+		focusAt(column ? { line: last, col: columns.length - 1 } : { line: last, col });
+	}
+
+	/** The cells of the range, or the focused one, as rows of `{ row, field }` in the order drawn. */
+	function rangeCells(): Array<Array<{ row: Row; field: Field }>> {
+		if (range === null) {
+			const one = focusedCell();
+			return one === null ? [] : [[one]];
+		}
+		const fields = columns.slice(range.left, range.right + 1).map((c) => c.field);
+		return rangeLines.flatMap((i) => {
+			const line = rowLine(i);
+			return line === undefined ? [] : [fields.map((field) => ({ row: line.row, field }))];
+		});
+	}
+
+	/** Clear the range: computed cells and the title are left; a row in two groups is written once. Said when the range
+	 * holds nothing else. */
+	function clearRange(): void {
+		if (readonly) return;
+		const cells = rangeCells().flat();
+		const writable = cells.filter((c) => c.field.type !== 'title' && !computed(c.field));
+		if (writable.length === 0) {
+			say(m.db_range_kept());
+			return;
+		}
+		const seen = new Set<string>();
+		const out: Array<{ row: string; field: Field; value: Value | null }> = [];
+		for (const { row, field } of writable) {
+			const key = `${row.id}/${field.id}`;
+			if (seen.has(key) || rowValue(field, row) === undefined) continue;
+			seen.add(key);
+			out.push({ row: row.id, field, value: null });
+		}
+		if (out.length > 0) onset(out);
+	}
+
+	/** The range as a spreadsheet takes it: tab-separated text and an HTML table, each cell as shown. */
+	function copyRange(data: DataTransfer): void {
+		const grid = rangeCells().map((cells) => cells.map(({ row, field }) => shown(field, row, words)));
+		data.setData('text/plain', writeTsv(grid));
+		data.setData('text/html', writeHtml(grid));
+	}
+
+	/** Paste `grid` from the range's first cell (or the focused cell): one value fills the range, a range a whole number
+	 * of times larger repeats it, else it is laid once, rows past the last made after it and columns past the last left
+	 * out. Every cell is read before one is written; the options named are made with the cells in one step; what is not
+	 * pasted is said in one message. */
+	function pasteGrid(grid: Grid): void {
+		const first = range === null ? (rowLine(at.line) === undefined ? null : at.line) : range.top;
+		if (first === null || grid.length === 0) return;
+		const left = range === null ? cellAt(shape, at) : range.left;
+		const rangeRows = range === null ? 1 : rangeLines.length;
+		const rangeCols = range === null ? 1 : range.right - range.left + 1;
+		const gridRows = grid.length;
+		const gridCols = Math.max(...grid.map((cells) => cells.length));
+		const one = gridRows === 1 && gridCols === 1;
+		const tiles = !one && rangeRows % gridRows === 0 && rangeCols % gridCols === 0 && rangeRows * rangeCols > gridRows * gridCols;
+		const outRows = one || tiles ? rangeRows : gridRows;
+		const outCols = one || tiles ? rangeCols : gridCols;
+		const textAt = (i: number, j: number): string | undefined => (one ? grid[0][0] : tiles ? grid[i % gridRows]?.[j % gridCols] : grid[i]?.[j]);
+
+		const rowLines = rowLinesIn(0, lines.length - 1);
+		const start = rowLines.indexOf(first);
+		const targets: PasteCell[] = [];
+		const seen = new Set<string>();
+		let leftOut = 0;
+		const leftColumns = Math.max(0, left + outCols - columns.length);
+		for (let i = 0; i < outRows; i++) {
+			const line = rowLine(rowLines[start + i] ?? -1);
+			for (let j = 0; j < outCols; j++) {
+				const text = textAt(i, j);
+				if (text === undefined) continue;
+				const field = columns[left + j]?.field;
+				if (field === undefined) {
+					leftOut++;
+					continue;
+				}
+				if (line === undefined) {
+					targets.push({ row: start + i - rowLines.length, field, text, now: undefined });
+					continue;
+				}
+				const key = `${line.row.id}/${field.id}`;
+				if (seen.has(key)) continue;
+				seen.add(key);
+				targets.push({ row: line.row.id, field, text, now: rowValue(field, line.row) });
+			}
+		}
+		const read = readPaste(targets, words, edit === null);
+		let out: PasteWrite | null = null;
+		onstep(() => {
+			out = writePaste(read, edit);
+			if (out.sets.length > 0) onset(out.sets);
+		});
+		const done = out as PasteWrite | null;
+		if (done === null) return;
+		if (done.made.size > 0) {
+			const count = Math.max(...done.made.keys()) + 1;
+			const lastRow = rowLine(rowLines.at(-1) ?? -1);
+			const group = lastRow === undefined || lastRow.group === null ? null : (groups.find((g) => g.key === lastRow.group) ?? null);
+			onaddrows(group, Array.from({ length: count }, (_, k) => done.made.get(k) ?? { title: '', values: new Map<string, Value>() }));
+		}
+		if (targets.length + leftOut === 1 && done.refused.length === 1) {
+			toast(refusedOne(done.refused[0]));
+			return;
+		}
+		const said = pasteSaid(done.pasted, done.refused, { cells: leftOut, columns: leftColumns });
+		if (said !== null) toast(said);
+		else if (targets.length > 1) say(m.db_range_pasted({ n: done.pasted }));
+		// The cells pasted into, those of rows standing, are the range now.
+		const lastLine = rowLines[Math.min(start + outRows, rowLines.length) - 1];
+		const lastCol = Math.min(left + outCols, columns.length) - 1;
+		if (targets.length > 1 && lastLine !== undefined && lastCol >= 0) {
+			anchor = endAt({ line: first, col: left });
+			focusAt({ line: lastLine, col: lastCol });
+		}
+	}
+
 	// ---- Editing -----------------------------------------------------------------------------------------------------
 
-	let editing = $state<{ key: string; row: string; prop: string; col: number; seq: number } | null>(null);
+	let editing = $state<{ key: string; row: string; prop: string; col: number; seq: number; spread: readonly string[] } | null>(null);
 	let editSeq = 0;
 	let editAnchor = $state<HTMLElement | null>(null);
 	let cellEditor = $state<CellEditor | undefined>(undefined);
@@ -195,7 +437,7 @@
 	 * editor taken down (the edit settled, the row gone) still hands on what was typed as it goes. */
 	let ask = $state.raw<CellAsk | null>(null);
 
-	function askFor(e: { row: string; prop: string; seq: number }, first: Field): CellAsk {
+	function askFor(e: { row: string; prop: string; seq: number; spread: readonly string[] }, first: Field): CellAsk {
 		let field = first;
 		return {
 			get field() {
@@ -215,7 +457,10 @@
 			get edit() {
 				return edit;
 			},
-			set: (value: Value | null) => onset([{ row: e.row, field: fieldOf(database, e.prop) ?? field, value }]),
+			set: (value: Value | null) => {
+				const now = fieldOf(database, e.prop) ?? field;
+				onset([e.row, ...e.spread].map((row) => ({ row, field: now, value })));
+			},
 			close: (to: CloseTo) => closeEditor(e.seq, to)
 		};
 	}
@@ -280,10 +525,12 @@
 			if (focusedCell() !== null) event.preventDefault();
 		};
 		el.addEventListener('beforecopy', takes);
+		el.addEventListener('beforecut', takes);
 		el.addEventListener('beforepaste', takes);
 		return () => {
 			stop();
 			el.removeEventListener('beforecopy', takes);
+			el.removeEventListener('beforecut', takes);
 			el.removeEventListener('beforepaste', takes);
 		};
 	});
@@ -328,15 +575,18 @@
 		const col = cellAt(shape, pos);
 		const field = columns[col]?.field;
 		if (line === undefined || field === undefined || computed(field)) return false;
+		// In a range, what is stored goes into every cell of its column within it, a row in two groups once.
+		const spread = range === null ? [] : [...new Set(rangeLines.map((i) => rowLine(i)?.row.id ?? line.row.id))].filter((id) => id !== line.row.id);
+		anchor = null;
 		if (field.type === 'checkbox') {
-			toggle(line.row, field);
+			toggle(line.row, field, spread);
 			return true;
 		}
 		active = { key: line.key, col, index: pos.line };
 		// An edit begun elsewhere: a row made before and shown only later takes no focus from it.
 		pendingTitle = null;
 		editSeq++;
-		editing = { key: line.key, row: line.row.id, prop: field.id, col, seq: editSeq };
+		editing = { key: line.key, row: line.row.id, prop: field.id, col, seq: editSeq, spread };
 		ask = askFor(editing, field);
 		editAnchor = cellEl(line.key, col);
 		flushSync();
@@ -391,60 +641,26 @@
 		return editing !== null;
 	}
 
-	/** Focus the cell of `row` and `prop`, drawing it and scrolling to it; false when it is not in this table. */
+	/** Focus the cell of `row` and `prop`, drawing it and scrolling to it, one cell; false when it is not in this table. */
 	export function focusCell(row: string, prop: string): boolean {
 		const line = lines.findIndex((l) => l.kind === 'row' && l.row.id === row);
 		const col = columns.findIndex((c) => c.field.id === prop);
 		if (line < 0 || col < 0) return false;
+		anchor = null;
 		focusAt({ line, col });
 		cellEl(lines[line].key, col)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 		return true;
 	}
 
-	/** Tick or untick `field` of `row`. */
-	function toggle(row: Row, field: Field): void {
-		onset([{ row: row.id, field, value: rowValue(field, row) === undefined ? { check: true } : null }]);
+	/** Tick or untick `field` of `row`, and of the rows `spread` the same. */
+	function toggle(row: Row, field: Field, spread: readonly string[] = []): void {
+		const value: Value | null = rowValue(field, row) === undefined ? { check: true } : null;
+		onset([row.id, ...spread].map((id) => ({ row: id, field, value })));
 	}
 
 	function clear(row: Row, field: Field): void {
 		if (readonly || computed(field) || rowValue(field, row) === undefined) return;
 		onset([{ row: row.id, field, value: null }]);
-	}
-
-	/** Paste `text` into `field` of `row`: read as the type reads it, the options it names made first; what cannot be read
-	 * is said and nothing is written. */
-	function paste(row: Row, field: Field, text: string): void {
-		if (computed(field)) {
-			toast(m.db_paste_computed({ name: fieldName(field) }));
-			return;
-		}
-		const bad = (): void => toast(m.db_paste_bad({ text: text.length > 40 ? `${text.slice(0, 40)}…` : text, type: typeLabel(field.type) }));
-		let value: Value | null;
-		if (field.type === 'title') {
-			const typed = typedCell(field, text, words);
-			if ('wrong' in typed) return bad();
-			value = typed.value;
-		} else {
-			const parsed = parseValue(field as Property, text, words);
-			if (parsed === 'unreadable') return bad();
-			value = parsed.value;
-			if (parsed.newOptions.length > 0) {
-				if (edit === null) {
-					toast(m.db_paste_locked());
-					return;
-				}
-				const made: Option[] = [];
-				for (const name of parsed.newOptions) {
-					const id = edit.addOption(field.id, name, nextOptionColor({ ...field, options: [...field.options, ...made] }));
-					if (id === null) return bad();
-					made.push({ id, name });
-				}
-				const ids = [...(value !== null && 'options' in value ? value.options : []), ...made.map((o) => o.id)];
-				value = { options: field.type === 'multi_select' ? ids : ids.slice(0, 1) };
-			}
-		}
-		if (sameValue(value ?? undefined, rowValue(field, row))) return;
-		onset([{ row: row.id, field, value }]);
 	}
 
 	// ---- Menus and popovers ------------------------------------------------------------------------------------------
@@ -758,10 +974,26 @@
 			return;
 		}
 		if (event.altKey && !altGraph) return;
-		// Copy and paste go to the focused cell: the selection is brought into it, so their events are fired there.
-		if (ctrl && row !== undefined && (event.key === 'c' || event.key === 'v')) {
+		// Copy, cut and paste go to the focused cell: the selection is brought into it, so their events are fired there.
+		const letter = event.key.toLowerCase();
+		if (ctrl && row !== undefined && (letter === 'c' || letter === 'x' || letter === 'v')) {
 			const selection = document.getSelection();
 			if (selection !== null && !cell.contains(selection.anchorNode)) selection.collapse(cell, 0);
+			return;
+		}
+		// Shift with an arrow, Home or End grows the range from a row's cell; Ctrl+A takes the column, then all.
+		if (row !== undefined && event.shiftKey && rangeKey(pos, event.key, ctrl)) {
+			event.preventDefault();
+			return;
+		}
+		if (row !== undefined && ctrl && !event.shiftKey && letter === 'a') {
+			event.preventDefault();
+			rangeAll(pos);
+			return;
+		}
+		if (event.key === 'Escape' && range !== null) {
+			event.preventDefault();
+			anchor = null;
 			return;
 		}
 		if (!(ctrl && event.key === 'Tab')) {
@@ -769,6 +1001,7 @@
 			if (move === 'out') return;
 			if (move !== null) {
 				event.preventDefault();
+				anchor = null;
 				focusAt(move);
 				return;
 			}
@@ -823,12 +1056,13 @@
 		}
 		if (event.key === 'Delete' || event.key === 'Backspace') {
 			event.preventDefault();
-			clear(row.row, field);
+			if (range === null) clear(row.row, field);
+			else clearRange();
 			return;
 		}
 		if (event.key === ' ' && field.type === 'checkbox') {
 			event.preventDefault();
-			if (!readonly) toggle(row.row, field);
+			if (!readonly) startEdit(pos);
 			return;
 		}
 		// A character typed begins an edit with it: the editor takes the focus before the character lands.
@@ -837,9 +1071,63 @@
 		if (!began && event.key === ' ') event.preventDefault();
 	}
 
+	/** The press just ended made a range: its click begins no edit. */
+	let ranged = false;
+
+	/** A press on a row's cell: with Shift, the range from the focused cell to it; else the range goes, and a drag from
+	 * it to another cell makes one. */
+	function onPointerdown(event: PointerEvent): void {
+		ranged = false;
+		const target = event.target as Element;
+		if (event.button !== 0 || target.closest('a, button, [data-rz]') !== null) return;
+		const el = cellOf(target.closest('[data-cell]'));
+		const pos = el === null ? null : posOf(el);
+		if (pos === null || rowLine(pos.line) === undefined) return;
+		if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+			event.preventDefault();
+			ranged = true;
+			extendTo(inside && rowLine(at.line) !== undefined ? at : pos, pos);
+			return;
+		}
+		anchor = null;
+		watchDrag(pos);
+	}
+
+	/** Follow a press begun on the cell at `start`: once it reaches another row's cell the range runs from `start` to
+	 * there, until it is let go. */
+	function watchDrag(start: GridAt): void {
+		const move = (ev: PointerEvent): void => {
+			if ((ev.buttons & 1) === 0) {
+				stop();
+				return;
+			}
+			const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-cell]') ?? null;
+			const el = cellOf(over);
+			const pos = el === null ? null : posOf(el);
+			if (pos === null || rowLine(pos.line) === undefined) return;
+			const same = pos.line === start.line && cellAt(shape, pos) === cellAt(shape, start);
+			if (same && !ranged) return;
+			ranged = true;
+			if (anchor === null) anchor = endAt(start);
+			if (keyIndex.get(active.key) !== pos.line || cellAt(shape, at) !== cellAt(shape, pos)) focusAt(pos, { preventScroll: true });
+		};
+		const stop = (): void => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', stop);
+			window.removeEventListener('pointercancel', stop);
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', stop);
+		window.addEventListener('pointercancel', stop);
+	}
+
 	function onClick(event: MouseEvent): void {
 		const target = event.target as Element;
 		if (target.closest('a, button, [data-rz]') !== null) return;
+		if (ranged || event.shiftKey) {
+			ranged = false;
+			return;
+		}
 		const cell = target.closest<HTMLElement>('[data-cell]');
 		if (cell === null || grid?.contains(cell) !== true) return;
 		const pos = posOf(cell);
@@ -892,13 +1180,18 @@
 		return line === undefined || field === undefined ? null : { row: line.row, field };
 	}
 
-	function onCopy(event: ClipboardEvent): void {
+	/** A copy or a cut of the range, or of the focused cell's shown text; a cut then clears what it copied. */
+	function onCopy(event: ClipboardEvent, cut = false): void {
 		const at = focusedCell();
 		const selection = document.getSelection();
 		if (at === null || event.clipboardData === null) return;
 		if (selection !== null && !selection.isCollapsed && grid?.contains(selection.anchorNode) === true) return;
 		event.preventDefault();
-		event.clipboardData.setData('text/plain', shown(at.field, at.row, words));
+		if (range === null) event.clipboardData.setData('text/plain', shown(at.field, at.row, words));
+		else copyRange(event.clipboardData);
+		if (!cut || readonly) return;
+		if (range === null) clear(at.row, at.field);
+		else clearRange();
 	}
 
 	function onPaste(event: ClipboardEvent): void {
@@ -906,7 +1199,7 @@
 		if (at === null || event.clipboardData === null) return;
 		event.preventDefault();
 		if (readonly) return;
-		paste(at.row, at.field, event.clipboardData.getData('text/plain'));
+		pasteGrid(clipGrid(event.clipboardData.getData('text/html'), event.clipboardData.getData('text/plain')));
 	}
 
 	function onFocusin(event: FocusEvent): void {
@@ -945,11 +1238,14 @@
 		aria-readonly={readonly ? 'true' : undefined}
 		style={colStyle}
 		tabindex="-1"
+		aria-multiselectable="true"
 		onkeydown={onKeydown}
+		onpointerdown={onPointerdown}
 		onclick={onClick}
 		ondblclick={onDblclick}
 		oncontextmenu={onContextmenu}
-		oncopy={onCopy}
+		oncopy={(event) => onCopy(event)}
+		oncut={(event) => onCopy(event, true)}
 		onpaste={onPaste}
 		onfocusin={onFocusin}
 		onfocusout={onFocusout}
@@ -988,6 +1284,7 @@
 								{words}
 								index={item.index + 2}
 								active={mine ? activeCell : -1}
+								sel={selOf(item.index)}
 								editing={editing !== null && editing.key === line.key ? editing.col : -1}
 								faults={unstored?.get(line.row.id)}
 								{readonly}
@@ -1273,6 +1570,37 @@
 
 	.grid :global(.td.title) {
 		font-weight: 500;
+	}
+
+	/* A range of cells (offidia's `.csel`): filled, its edge drawn round it, so it reads by its shape too. */
+	.grid :global(.td.sel),
+	.grid :global(.td.sel:not([aria-readonly]):hover) {
+		background: var(--sel);
+	}
+
+	.grid :global(.td.sel::after) {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border: 0 solid var(--accent);
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	.grid :global(.td.sel.st::after) {
+		border-top-width: 2px;
+	}
+
+	.grid :global(.td.sel.sb::after) {
+		border-bottom-width: 2px;
+	}
+
+	.grid :global(.td.sel.sl::after) {
+		border-left-width: 2px;
+	}
+
+	.grid :global(.td.sel.sr::after) {
+		border-right-width: 2px;
 	}
 
 	.grid :global(.td.t-number) {

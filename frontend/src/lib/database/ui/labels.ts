@@ -6,6 +6,7 @@ import type { LucideIcon } from '@lucide/svelte';
 import {
 	AtSign,
 	Calendar,
+	CalendarDays,
 	CircleChevronDown,
 	CircleDotDashed,
 	Clock,
@@ -81,11 +82,12 @@ export function typeIcon(type: PropertyType | 'title'): LucideIcon {
 const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	table: m.db_kind_table,
 	board: m.db_kind_board,
-	list: m.db_kind_list
+	list: m.db_kind_list,
+	calendar: m.db_kind_calendar
 };
 
 /** offidia's icons of the views (`VIEW_TYPES`). */
-const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = { table: Table, board: SquareKanban, list: List };
+const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = { table: Table, board: SquareKanban, list: List, calendar: CalendarDays };
 
 /** The name of a kind of view: what a view with no name of its own shows. */
 export function kindLabel(kind: ViewKind): string {

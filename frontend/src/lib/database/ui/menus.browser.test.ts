@@ -311,6 +311,27 @@ describe("a view's settings", () => {
 		expect(base.db().views[0].hideEmpty).toBe(true);
 	});
 
+	it('lays a calendar by a date property where the grouping stands, the grouping kept', async () => {
+		// Mutation caught: *Calendar by* offering properties of other types, the choice not written, *Group by* still shown
+		// on a calendar, or the grouping dropped when the view becomes a calendar.
+		const base = makeDatabase();
+		const due = base.edit.addProperty({ type: 'date', name: 'Due' }) as string;
+		const start = base.edit.addProperty({ type: 'date', name: 'Start' }) as string;
+		base.edit.setGroup(base.db().views[0].id, base.ids.kind);
+		await openView(base);
+		await userEvent.click(button(vm(), 'Calendar'));
+		expect(base.db().views[0]).toMatchObject({ kind: 'calendar', date: due, group: base.ids.kind });
+		const by = vm()?.querySelector<HTMLSelectElement>('[data-calendar-by]') as HTMLSelectElement;
+		expect([...by.options].map((o) => o.textContent)).toEqual(['Due', 'Start']);
+		expect(vm()?.querySelectorAll('select')).toHaveLength(1);
+		expect(vm()?.textContent).not.toContain('Group by');
+		await userEvent.selectOptions(by, 'Start');
+		expect(base.db().views[0].date).toBe(start);
+		await userEvent.click(button(vm(), 'Table'));
+		const group = vm()?.querySelector<HTMLSelectElement>('select') as HTMLSelectElement;
+		expect(group.value).toBe(base.ids.kind);
+	});
+
 	it('hides a property and moves it by the keyboard, the title always shown', async () => {
 		// Mutation caught: the title hidden, or ↓ on a grip placing the column after the wrong one.
 		const base = makeDatabase();

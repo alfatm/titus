@@ -120,6 +120,14 @@ Where the database's page differs from offidia, as a member meets it:
 | The rows of an import taken back | not in one step: each row goes to the trash on its own; the new properties and options are one step of Ctrl+Z | the rows are pages made on the server (D-052), which no undo of the view's takes back; the dialog says so before *Import* |
 | A locked database | its rows still come; a column that would be a new property and a cell naming a new option are named among what does not fit | the lock holds the properties, not the rows (D-039) |
 | Rows past 10 000 with those the database holds | named by their count and not made | the server would refuse their whole call |
+| A calendar's month | this member's own, kept for the view while the page stands, opening on today's; never stored | one member turning the month would turn it under the team |
+| A calendar's crowded day | five lines, then *+N more*, which opens its week whole; a range is one bar a week, above the single days | offidia draws every event, so one busy day stretches its whole week off the screen |
+| A range of cells copied | tab-separated text and an HTML table, a cell holding a tab or a line break quoted as spreadsheets quote it; offidia turns them into spaces | what is copied comes back whole, here or in a spreadsheet |
+| A range pasted | every cell read before one is written; what cannot be read, a computed column and columns past the last named in one message, the rest written; offidia writes each cell as it converts, one that does not (a word in a number, a day that does not exist) written empty, unsaid | nothing is lost silently, nothing half read is written |
+| A paste longer than the table | the rows past the last made after it, in one creation, with the filter's and the group's values; offidia stops at the last row | a spreadsheet's rows land whole |
+| A paste of one value, or of a table that fits a whole number of times | fills the range, or repeats the table over it, as spreadsheets do | |
+| Delete or a cut over a range | the title and computed cells are left, said when nothing else was there | a row's title is its page's name: a range swept by Delete should not leave a column of *Untitled* |
+| A paste's Ctrl+Z | the cells and the options it made, one step; the rows it made past the last are not taken back, each goes to the trash on its own | the rows are pages made on the server, as an import's are |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
