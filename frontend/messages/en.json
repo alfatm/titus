@@ -870,6 +870,7 @@
 	"export_gone": "“{title}” is in the trash or deleted.",
 	"export_failed": "The export failed. Try again.",
 	"export_picture": "Picture",
+	"export_db_more": [{"declarations": ["input count", "input n", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{n} more row", "countPlural=*": "{n} more rows"}}],
 	"export_cover": "Cover",
 	"toast_exported": "Exported {name}",
 	"import_menu": "Import…",

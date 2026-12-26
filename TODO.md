@@ -263,8 +263,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/RowsBar.svelte: offidia's rubber band over rows (`rubberSelectRows`) is not built; rows are ticked one by one, by a run or all shown.
 - frontend/src/lib/database/related.svelte.ts: a write into a related database refused, and the property that shows it deleted: the refusal is shown nowhere, the page only asks on leaving; undoing the deletion shows it again.
 - frontend/src/lib/database/related.svelte.ts: a related database's rows read by `PageRows` hold a refused creation as unsaved with a toast's *Try again* and no line to give it up, as the database's own page has.
-- frontend/src/lib/editor/model/markdown.ts:295: a database shown in a page is exported (Markdown, HTML, the archive) as a link to the database's page under its title, not as its rows.
-- frontend/src/lib/database/ui/DatabaseBlock.svelte:165: in the history, the trash, a template's preview and print, a database shown in a page is a line with its link, not its title and table: those views have no rooms of their own to read the database through.
 - frontend/src/lib/editor/media/drop.ts (`onDrop`): a file dropped over a database shown in the page lands as a block of the page beside it; no view takes a file.
 - frontend/src/lib/collab/page-databases.svelte.ts: a database left lingers 5 s before its room is closed, longer while it holds unsaved edits; a page with many databases scrolled past keeps each open meanwhile.
 - frontend/src/lib/database/related.svelte.ts `giveUpMirrors`: *Give up* on a cell of the other side (in a view or on a row's page) gives up the whole relation cell of each holder behind it, so another row's change typed into the same holder and not stored goes with it.
@@ -346,3 +344,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/RowLayoutDialog.svelte: a section's order cannot be changed (sections stand in the order made); offidia moves them up and down.
 - frontend/src/lib/history/VersionView.svelte (`readTitles`): the titles of a relation's rows in a version are read once per database while the version stands; a failed read leaves the cell's mark that the database cannot be read, with no *Try again*.
 - frontend/src/lib/history/VersionView.svelte: a row template's versions (D-060) show its text alone, not the database's properties its page shows under the title; the history is told only of a row's database.
+- frontend/src/lib/export/database.ts (`shownTable`): a database shown in a page goes out without its view's sub-items mode (*parent items alone* or nested): every row the filter passes stands flat.
+- frontend/src/lib/export/archive.svelte.ts (`runExport`): a page showing a database the member can no longer read cannot be exported until its block goes: the failure names the database each time.
+- frontend/src/lib/import/read.ts: a page's table of a database it showed comes back as a link to the database's page and a plain table, not as a block showing the database again.

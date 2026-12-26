@@ -870,6 +870,7 @@
 	"export_gone": "«{title}» в корзине или удалена.",
 	"export_failed": "Не удалось выполнить экспорт. Попробуйте ещё раз.",
 	"export_picture": "Картинка",
+	"export_db_more": [{"declarations": ["input count", "input n", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Ещё {n} строка", "countPlural=few": "Ещё {n} строки", "countPlural=many": "Ещё {n} строк", "countPlural=*": "Ещё {n} строки"}}],
 	"export_cover": "Обложка",
 	"toast_exported": "Экспортировано: {name}",
 	"import_menu": "Импорт…",

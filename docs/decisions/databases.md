@@ -919,13 +919,15 @@ arranging at once cannot lose each other's: a property's place on the property i
 - A layout kept as one value, as offidia keeps it: two members arranging at once would lose one's.
 - A layout a row: each row arranged apart is what a page's own blocks are for, and a database's rows are read alike.
 
-## D-073. A version of a row reads its values with the database as it stands (2026-12-27)
+## D-073. A version of a row reads its values with the database as it stands; a database shown in a page exports its view (2026-12-27)
 
 **Problem:** a change of a row's cells is a version of its page (D-052), but the history panel drew only the page's
 text, so such a version showed no change at all. A version of a database showed its title and nothing of the
-properties and views it changed.
+properties and views it changed. And a database shown in another page (D-056) went out of *Export…* (D-037) as a link
+under its title, so a page built around a table of tasks exported without the tasks.
 
-**Decision:** a version shows what it holds of a database's shape through today's database.
+**Decision:** a version shows what it holds of a database's shape through today's database; an export writes the
+block's first view as a table.
 
 | What | The contract |
 |---|---|
@@ -938,6 +940,20 @@ properties and views it changed.
 | The database not read (no right, offline) | the version shows its text, and one line in the properties' place with *Try again* |
 | Restore | as before (D-052) |
 
+A database shown in a page, in an export:
+
+| What | The contract |
+|---|---|
+| What goes out | the title as a link, as before, and under it the table of the block's first view: its shown columns in their order, its saved filter and sorts (nobody's own, D-054), its groups as its CSV orders them, each row once; a row's title leads to its page when the export holds it, else to its address |
+| At most | 1,000 rows, then a line *N more rows* leading to the database |
+| Kinds of view | each as a table; a form: the link alone; a place with no view standing: its table of every property, as the block shows it |
+| Where | Markdown, HTML, the archive, the PDF; a database the export holds already is read once |
+| Read | with the member's rights, four reads at a time as the export's other reads; one that cannot be read is named among what the export could not read, and nothing downloads (D-037) |
+| Worked-out values | as the database's own table in an export writes them |
+| Its CSV | beside it only when the database itself is in the export, as before |
+| Read back by the import | the link as a link to the page, the table as a plain table: never a second database |
+| The history, the trash, a template's preview | keep the link: today's rows under an old text would mislead |
+
 **Why:**
 - Today's database is already what a row's page reads its values with, and the values keep their own kind (D-052),
   so a value written under a property's old type still reads as that property reads it now.
@@ -948,10 +964,19 @@ properties and views it changed.
 - The cost: a property renamed or retyped since shows the old value under the new name and type; a value of a property
   deleted since is only counted; a database in the trash still reads through its history, as the trash view reads a
   page; the titles of a relation's rows are read as they stand.
+- The block's first view, not the database's whole table: it is what the page showed its reader, and the database's
+  own export, when it is in the archive, still holds every row and its CSV.
+- A database that cannot be read fails the export as a page would (D-037): a link where a table stood looks complete.
+- The cost: each database shown in a page and not in the export is two reads more (its document, its rows); a view's
+  sub-items mode and a member's own filter are not applied; a page showing a database it may no longer read cannot
+  be exported until the block goes.
 
 **Rejected:**
 - The database as it was then, read from its own version of that moment: two histories to line up for each step
   through the panel, and a row's version would show properties a member can no longer find.
 - A value-by-value list in place of the row's properties: a second way of drawing values, which would drift from the
   row's page.
+- Every row of the database under the block: a view's filter is what the page's author chose to show.
+- The link left where the database cannot be read, with a note in the dialog: the file would pass for whole once
+  saved.
 
