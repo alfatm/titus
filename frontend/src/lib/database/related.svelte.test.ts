@@ -336,4 +336,36 @@ describe('setCells', () => {
 		expect(s.tasks.stored(t2, s.proj)).toEqual({ rows: [p2] });
 		expect(back()).toBe(false);
 	});
+
+	// Mutation: each change of one holder kept apart, so only the last of them is still held and taken back.
+	it('takes back every row a step took off, or put into, one holder', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p1, p2] } }), R(t2), R(t3)]);
+		const undo = new DatabaseUndo(s.projectsDoc, cellsRouter(s.own, s.related));
+		const both = (value: Value | null) => [p1, p2].map((row) => ({ row, field: s.back, value }));
+		undo.record(setCells(s.own, s.related, both(null)).changes);
+		expect(s.tasks.stored(t1, s.proj)).toBeUndefined();
+		undo.record(setCells(s.own, s.related, both({ rows: [t2] })).changes);
+		expect(s.tasks.stored(t2, s.proj)).toEqual({ rows: [p1, p2] });
+		expect(undo.undo()).toBe(true);
+		expect(s.tasks.stored(t2, s.proj)).toBeUndefined();
+		expect(undo.undo()).toBe(true);
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p1, p2] });
+		expect(undo.redo()).toBe(true);
+		expect(s.tasks.stored(t1, s.proj)).toBeUndefined();
+	});
+
+	// Mutation: the step passed over (and lost) because no store knows its row yet.
+	it('keeps a step over a related database still being read for the next Ctrl+Z', async () => {
+		const s = await projectsWithTasks(() => [R(t1), R(t2), R(t3)]);
+		const undo = new DatabaseUndo(s.projectsDoc, cellsRouter(s.own, s.related));
+		undo.record(setCells(s.own, s.related, [{ row: p1, field: s.back, value: { rows: [t2] } }]).changes);
+		const stored = R(t2, { [s.proj]: { rows: [p1] } });
+		await answer(s.take(TASKS, 'setValues'), stored);
+		s.related.follow({ titleName: '', properties: [], views: [] });
+		s.related.follow(s.projects);
+		expect(undo.undo()).toBe(false);
+		await answer(s.take(TASKS, 'read'), [R(t1), stored, R(t3)]);
+		expect(undo.undo()).toBe(true);
+		expect((s.related.store(TASKS) as DatabaseRows).stored(t2, s.proj)).toBeUndefined();
+	});
 });

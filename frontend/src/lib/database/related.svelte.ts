@@ -195,6 +195,11 @@ export class RelatedDatabases {
 		return 'reading';
 	}
 
+	/** Whether a related database is still being read. */
+	reading(): boolean {
+		return [...this.#joined.keys()].some((target) => this.state(target) === 'reading');
+	}
+
 	/** Something typed here into a related database is not stored: a cell, an act on a row, a refused creation, an edit
 	 * of its properties. The page's own are the page's to tell. */
 	unsaved(): boolean {
@@ -329,15 +334,17 @@ export function setCells(own: DatabaseRows, related: RelatedDatabases, cells: re
 		full.push(...set.full);
 	}
 	const changes = plain.length === 0 ? [] : own.set(plain, (target, id) => related.row(target, id));
-	return { changes: [...changes, ...mirrored], full };
+	// in the order written: a cell written by both is one change of the step, from its first to its last
+	return { changes: [...mirrored, ...changes], full };
 }
 
 /** The undo's rows over `own` and every related store: a row's id names the store it is in, and a step may hold cells
- * of several. */
+ * of several. A row no store knows while a related database is being read may be that one's: its step waits. */
 export function cellsRouter(own: DatabaseRows | null, related: RelatedDatabases): UndoRows {
 	const storeOf = (row: string): DatabaseRows | undefined => (own?.has(row) === true ? own : related.stores().find((store) => store.has(row)));
 	return {
 		stored: (row, prop) => storeOf(row)?.stored(row, prop),
+		reading: (row) => storeOf(row) === undefined && related.reading(),
 		write: (changes) => {
 			const by = new Map<DatabaseRows, CellChange[]>();
 			for (const change of changes) {

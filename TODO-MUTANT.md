@@ -2792,6 +2792,8 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/related.svelte.test.ts › RelatedDatabases › leaves a target only once what was typed into it is stored, holding the page meanwhile: leave a target with an unstored write at once; never leave it once stored.
 - frontend/src/lib/database/related.svelte.test.ts › setCells › takes a row off a relation, and keeps one in the trash: call `toStore` without `related` (every related row unknown).
 - frontend/src/lib/database/related.svelte.test.ts › setCells › writes the other side into the holders alone, and one undo takes both back: write the other side into its own row; route the undo to the own store only.
+- frontend/src/lib/database/related.svelte.test.ts › setCells › takes back every row a step took off, or put into, one holder: keep each change of one cell apart in `CellChanges.record`; keep the first `now` instead of the last.
+- frontend/src/lib/database/related.svelte.test.ts › setCells › keeps a step over a related database still being read for the next Ctrl+Z: pop the step before asking `reading`; answer `reading` false for a row no store knows.
 - frontend/src/lib/database/related.svelte.test.ts › setCells › names a holder that is full instead of writing it: drop `full` from what `setCells` answers.
 - frontend/src/lib/database/related.svelte.test.ts › setCells › shows a refusal of the holder at the other side, and tries it again: compare a holder's typed value with what it shows instead of what the server holds.
 - frontend/src/lib/database/related.svelte.test.ts › setCells › takes a change back once from a toast, while it still stands: write back every cell of the change whatever it holds now.
