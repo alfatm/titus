@@ -26,6 +26,7 @@ const MISSING = 'asset:' + 'cd'.repeat(32);
 interface Options {
 	rows?: (ids: ReturnType<typeof makeDatabase>['ids'] & { photos: string }) => Row[];
 	previews?: Record<string, PagePreview>;
+	subs?: Record<string, { done: number | null; total: number }>;
 	cover?: 'photos' | 'none';
 	card?: 'small' | 'large';
 	group?: boolean;
@@ -125,6 +126,7 @@ function mountGallery(options: Options = {}) {
 			ongiveup: () => {},
 			onhold: () => {},
 			preview: (row: string) => options.previews?.[row],
+			subOf: (row: string) => options.subs?.[row] ?? null,
 			onwant: (wanted: readonly Row[]) => void seen.wanted.push(wanted.map((r) => r.id)),
 			ticked: new Set<string>()
 		}
@@ -164,6 +166,16 @@ describe('a gallery', () => {
 		expect(previewOf(g.box, 'r4')?.textContent).toBe('Under the cover');
 		expect(cardOf(g.box, 'r1').querySelector('.ct')?.textContent).toContain('Card 1');
 		expect(g.seen.wanted.at(-1)).toEqual(['r1', 'r2', 'r3', 'r4', 'r5']);
+	});
+
+	it('says a card’s sub-items in line with its title', () => {
+		// Mutation caught: the badge drawn at the card's very edge, outside the padding its title and values stand in.
+		const g = mountGallery({ subs: { r1: { done: 1, total: 2 } } });
+		const badge = cardOf(g.box, 'r1').querySelector('[data-sub-badge]') as HTMLElement;
+		const title = cardOf(g.box, 'r1').querySelector('.ct') as HTMLElement;
+		expect(badge.textContent).toContain('↳ 1/2');
+		expect(badge.getBoundingClientRect().left).toBe(title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft));
+		expect(cardOf(g.box, 'r2').querySelector('[data-sub-badge]')).toBeNull();
 	});
 
 	it('previews a files property by its first picture, leaving it off the card; under none, nothing; neither wants a page', async () => {

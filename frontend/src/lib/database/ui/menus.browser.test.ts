@@ -10,6 +10,7 @@ import { mount, tick, unmount } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 
 import '../../../app.css';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { DatabaseEdit } from '../edit';
 import { observeDatabase, readDatabase } from '../read';
 import { allGroups, levelOf } from '../group';
@@ -304,6 +305,21 @@ describe("a view's settings", () => {
 		return seen;
 	}
 	const vm = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-view-menu]');
+
+	it('holds every kind’s name in its button, in Russian too', async () => {
+		// Mutation caught: the kinds four across, *Календарь* and *Форма* past the menu's edge.
+		const was = getLocale;
+		overwriteGetLocale(() => 'ru');
+		cleanups.push(() => overwriteGetLocale(was));
+		await openView(makeDatabase());
+		const kinds = [...(vm()?.querySelectorAll<HTMLElement>('.kind') ?? [])];
+		expect(kinds.map((k) => k.textContent?.trim())).toContain('Календарь');
+		const edge = (vm() as HTMLElement).getBoundingClientRect().right;
+		for (const kind of kinds) {
+			expect(kind.scrollWidth).toBeLessThanOrEqual(kind.clientWidth);
+			expect(kind.getBoundingClientRect().right).toBeLessThan(edge);
+		}
+	});
 
 	it('renames, changes the kind and the grouping, each one edit shared at once', async () => {
 		// Mutation caught: the name written blank as the kind's English word, the kind not told as checked, or grouping by a

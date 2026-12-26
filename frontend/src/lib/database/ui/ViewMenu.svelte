@@ -712,7 +712,8 @@
 
 	.kinds {
 		display: grid;
-		grid-template-columns: repeat(4, 1fr);
+		/* nine kinds, three across: four leave no room for the longest names of a language */
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 		gap: 4px;
 	}
 

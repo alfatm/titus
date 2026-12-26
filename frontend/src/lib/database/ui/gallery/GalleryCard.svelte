@@ -128,7 +128,7 @@
 		</div>
 	{/each}
 	{#if sub !== null}
-		<SubBadge done={sub.done} total={sub.total} />
+		<div class="cp"><SubBadge done={sub.done} total={sub.total} /></div>
 	{/if}
 	{#if !readonly}
 		<div class="tools">

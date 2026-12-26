@@ -3,7 +3,7 @@
  * mounted, at a rank that fixes its place in the menu, and the shell shows ⋯ while an offer stands. The
  * entries are built at each click, so they read the page as it is then.
  */
-import type { MenuEntry } from '#lib/ui/menu';
+import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
 import { fillMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 
 /** One standing offer: its builder and its rank in the menu (lower first). */
@@ -47,6 +47,11 @@ export function offerPageMenu(entries: () => MenuEntry[], rank: number): () => v
 	return pageMenu.offer({ entries, rank });
 }
 
+/** Open the ⋯ menu of `entries` at `anchor`, at its own size (`more-menu`, popups.css). */
+export function openPageMenu(anchor: MenuAnchor, entries: MenuEntry[]): void {
+	openMenu(anchor, entries, { cls: 'more-menu' });
+}
+
 /** How many frames the menu shown again is watched for the focus its opening puts on the first row. */
 const FOCUS_FRAMES = 6;
 
@@ -61,7 +66,7 @@ export function reopenPageMenu(picked?: string): void {
 	const entries = pageMenu.entries;
 	if (anchor === null || entries === null) return;
 	const built = entries();
-	openMenu(anchor, built);
+	openPageMenu(anchor, built);
 	fillMenu(built);
 	if (picked !== undefined) focusRow(picked, FOCUS_FRAMES);
 }
