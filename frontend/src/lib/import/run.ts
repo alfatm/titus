@@ -329,7 +329,7 @@ function stepsOf(plan: ImportPlan, ids: ReadonlyMap<string, string>, newId: () =
  * `resolvePlan` (the file's name in its place); then, when the plan holds more than one top page, the page
  * `rootTitle` that holds them, at the place asked; then each page, parents first, by `createFilled` (`makePage`) with
  * its first part, and `createBlocks` for each further part (`appendPart`). A database is made by `createDatabase` with
- * its properties and no view (a table over them all), then its rows in order (`stepsOf`): those with no page by
+ * its title column's name, its properties and no view (a table over them all), then its rows in order (`stepsOf`): those with no page by
  * `createRows`, each call after the last row made, and a row's page as any page, its values by `setValues` before its
  * further parts. A page refused is named, and so is every page under it, never made elsewhere; a server's repeated
  * `500` to one page or file, and a page this tab cannot write out, are refusals of that one alone. A call of rows
@@ -501,7 +501,7 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 			const input = { id, parent_id: parentId, after_id: afterId, title: resolved.title, icon: resolved.icon };
 			const database = page.database;
 			if (database === undefined) await makePage(deps, { ...input, tags: resolved.tags, blocks: first });
-			else await tried(deps, () => deps.createDatabase({ ...input, properties: database.properties.map(propertyInput), views: [] }));
+			else await tried(deps, () => deps.createDatabase({ ...input, title_name: database.titleName, properties: database.properties.map(propertyInput), views: [] }));
 		} catch (error) {
 			const fault = lastFaultOf(error);
 			if (fault === 'network' || fault === 'signed_out' || (fault === 'gone' && atTop)) {

@@ -384,10 +384,11 @@ fn id_of(id: &str, taken: &mut HashSet<String>, what: &str) -> Result<String, St
 fn new_database(input: &DatabaseCreateInput) -> erris::Result<collab::NewDatabase> {
     let title = title_of(&input.title)?;
     let icon = icon_of(input.icon.as_deref())?;
-    let checked = shape_of(input);
+    let checked = name_of(input.title_name.as_deref().unwrap_or_default(), "the title's column")
+        .and_then(|title_name| shape_of(input).map(|(properties, views)| (title_name, properties, views)));
     match checked {
-        std::result::Result::Ok((properties, views)) => {
-            erris::Result::Ok(collab::NewDatabase { title, icon, properties, views })
+        std::result::Result::Ok((title_name, properties, views)) => {
+            erris::Result::Ok(collab::NewDatabase { title, icon, title_name, properties, views })
         }
         std::result::Result::Err(message) => erris::Result::Err(DatabaseRefused::Invalid(message).into()),
     }
