@@ -30,7 +30,8 @@ import type { ChartKey, ChartStored } from './chart';
 import { cleanFilter, cleanSorts } from './filter';
 import { FORM_DESC_MAX, askable, formOf, readForm } from './form';
 import { FORMULA_MAX } from './formula/parse';
-import { GROUPED_TYPES } from './group';
+import { GROUPED_TYPES, byFits, settingKeys } from './group';
+import type { GroupBy, GroupSort, GroupStep, LevelKey } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
 import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
 import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, depSettings } from './dependencies';
@@ -58,7 +59,7 @@ import {
 	newId,
 	validId
 } from './types';
-import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, TimelineScale, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, Field, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, TimelineScale, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -83,6 +84,23 @@ function put(map: YEntry, key: string, value: unknown): boolean {
 	if (value === undefined) map.delete(key);
 	else map.set(key, value);
 	return true;
+}
+
+/** Delete every group of `view` hidden at `level` (D-072). */
+function dropHidden(view: YEntry, level: LevelKey): void {
+	const prefix = settingKeys(level).hide;
+	const hidden = [...view.keys()].filter((key) => key.startsWith(prefix));
+	for (const key of hidden) view.delete(key);
+}
+
+/** Delete the property `view` groups by at `level` and every setting of it (D-072). */
+function dropLevel(view: YEntry, level: LevelKey): void {
+	const keys = settingKeys(level);
+	put(view, level, undefined);
+	put(view, keys.by, undefined);
+	put(view, keys.step, undefined);
+	put(view, keys.sort, undefined);
+	dropHidden(view, level);
 }
 
 /** A child map of `parent` under `key`, made when absent. */
@@ -644,7 +662,15 @@ export class DatabaseEdit {
 		if ((stored ?? null) === prop) return false;
 		return this.write(() => {
 			const view = this.viewEntry(viewId);
-			return view !== undefined && put(view, 'group', prop ?? undefined);
+			if (view === undefined) return false;
+			// the groups are by something else now: what they were by, and the ones hidden, go with it (D-072)
+			const keys = settingKeys('group');
+			put(view, keys.by, undefined);
+			put(view, keys.step, undefined);
+			dropHidden(view, 'group');
+			// grouped by nothing, or by what the groups within were by: the second level goes whole
+			if (prop === null || view.get('subgroup') === prop) dropLevel(view, 'subgroup');
+			return put(view, 'group', prop ?? undefined);
 		});
 	}
 
@@ -744,6 +770,82 @@ export class DatabaseEdit {
 			const view = this.viewEntry(viewId);
 			return view !== undefined && put(view, 'hideEmpty', hideEmpty ? true : undefined);
 		});
+	}
+
+	// ---- how a view groups (D-072) ----
+
+	/** The property view `viewId` groups by at `level`, as stored (a formula as every type its result may take). */
+	private groupedBy(viewId: string, level: LevelKey): Field[] | undefined {
+		const shown = this.shown(viewId);
+		const prop = level === 'group' ? shown?.view.group : shown?.view.subgroup;
+		const p = prop === undefined ? undefined : shown?.database.properties.find((x) => x.id === prop);
+		return p === undefined ? undefined : asSeen(p);
+	}
+
+	/** Write `value` under `key` of view `viewId`, and with `rekey` drop the groups hidden at `level` the old way. */
+	private groupSetting(viewId: string, key: string, value: unknown, level: LevelKey, rekey: boolean): boolean {
+		if ((this.live(this.views, viewId)?.get(key) ?? undefined) === (value ?? undefined)) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			if (view === undefined) return false;
+			if (rekey) dropHidden(view, level);
+			return put(view, key, value ?? undefined);
+		});
+	}
+
+	/** Group the groups of view `viewId` by property `prop` within each (D-072); null: by nothing. Refused while the
+	 * view groups by nothing, for the property it groups by, and for one of no type grouped by. What the groups within
+	 * were by, and the ones hidden, go with a change. */
+	setSubgroup(viewId: string, prop: string | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown?.view.group === undefined || prop === shown.view.group) return false;
+		if (prop !== null) {
+			const p = shown.database.properties.find((x) => x.id === prop);
+			if (p === undefined || !asSeen(p).some((f) => f.type !== 'title' && GROUPED_TYPES.has(f.type))) return false;
+		}
+		if ((this.live(this.views, viewId)?.get('subgroup') ?? null) === prop) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			if (view === undefined) return false;
+			if (prop === null) {
+				dropLevel(view, 'subgroup');
+				return true;
+			}
+			const keys = settingKeys('subgroup');
+			put(view, keys.by, undefined);
+			put(view, keys.step, undefined);
+			dropHidden(view, 'subgroup');
+			return put(view, 'subgroup', prop);
+		});
+	}
+
+	/** What view `viewId`'s groups at `level` are by beyond the property: a date's unit or *Relative*, a text's first
+	 * letter, a status's group; null for the default. Refused when it fits no type the property may be seen as. The
+	 * groups hidden the old way go in the same step. */
+	setGroupBy(viewId: string, by: GroupBy | null, level: LevelKey = 'group'): boolean {
+		const seen = this.groupedBy(viewId, level);
+		if (seen === undefined || (by !== null && !seen.some((f) => byFits(f, by)))) return false;
+		return this.groupSetting(viewId, settingKeys(level).by, by, level, true);
+	}
+
+	/** The size of view `viewId`'s number ranges at `level`; null: by value. The groups hidden the old way go with it. */
+	setGroupStep(viewId: string, step: GroupStep | null, level: LevelKey = 'group'): boolean {
+		const seen = this.groupedBy(viewId, level);
+		if (seen === undefined || (step !== null && !seen.some((f) => f.type === 'number'))) return false;
+		return this.groupSetting(viewId, settingKeys(level).step, step, level, true);
+	}
+
+	/** The order of view `viewId`'s groups at `level`; null: the default. */
+	setGroupSort(viewId: string, sort: GroupSort | null, level: LevelKey = 'group'): boolean {
+		if (this.groupedBy(viewId, level) === undefined) return false;
+		return this.groupSetting(viewId, settingKeys(level).sort, sort, level, false);
+	}
+
+	/** Hide group `key` of view `viewId` at `level`, or show it again: one key a group, so two members hiding two groups
+	 * keep both. */
+	setGroupHidden(viewId: string, key: string, hidden: boolean, level: LevelKey = 'group'): boolean {
+		if (this.groupedBy(viewId, level) === undefined) return false;
+		return this.groupSetting(viewId, settingKeys(level).hide + key, hidden ? true : null, level, false);
 	}
 
 	/** *Save for everyone* (D-054): view `viewId`'s filters and sorts replaced by the member's, kept within the shape's

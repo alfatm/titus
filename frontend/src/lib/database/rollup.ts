@@ -2,25 +2,27 @@
 // of the related database it has read for the relation (D-055), and stored nowhere, as a formula is (D-057). A rollup
 // names a relation of its database, a property of the related database (or its title) and what to work out: the values
 // shown, a column's calculation, or the share done. It runs after the relations are read (the rows a member does not
-// see already left out) and before the formulas, which may read it. A formula of the related database is worked out
-// there first; one that reads relations, or leans on one that does, is not: the databases its relations name are not
-// read here. Each result is put among the row's values under the rollup's id, so filters, sorts, groups, search and a
-// CSV read it as any value of its result's type (`withResults`).
+// see already left out) and before the formulas, which may read it. What it reads of the related database is worked
+// out there first, in that database's own order (`worked.ts`): its relations, its rollups and its formulas, only those
+// the property read needs. Those may read databases further away, at most `REACH_MAX` from the one shown; a rollup
+// that would read past them, or that comes back to itself through any databases, is a fault, never a hang. Each result
+// is put among the row's values under the rollup's id, so filters, sorts, groups, search and a CSV read it as any value
+// of its result's type (`withResults`).
 //
-// One pass over a database keeps an index of each related database's rows by id and what each related row's value
-// gives a rollup, read once; a pass ends when the related rows, the properties or the words change. Between those a
-// row typed into is the only one worked out again (`RollupMemo`).
+// One pass over a database keeps, for each rollup, an index of the related rows by id and what each related row's
+// value gives it, read once; a pass ends when the rows of any database it reads, the properties or the words change.
+// Between those a row typed into is the only one worked out again (`RollupMemo`).
 
 import { calcsFor, figure, readingOf } from './calc';
 import type { Reading } from './calc';
 import { emptyFor } from './filter';
-import { formulasOf, fieldsOf, withFormulas, withResults } from './formula/columns';
-import type { FormulaColumn } from './formula/columns';
+import type { ResultColumn } from './formula/columns';
 import { parse, references } from './formula/parse';
 import { joinCut } from './formula/value';
-import { FILES_MAX, OPTION_TYPES, PEOPLE_MAX, VALUE_OPTIONS_MAX, fieldMap } from './types';
+import { FILES_MAX, OPTION_TYPES, PEOPLE_MAX, ROWS_MAX, VALUE_OPTIONS_MAX, fieldMap } from './types';
 import type { Database, Field, FileRef, NumberFormat, Option, Property, RollupCalc, Row, Value, Words } from './types';
 import { rowValue, sameValue, shown } from './values';
+import { DatabaseWork } from './worked';
 
 /** Why a rollup shows no values: what to choose, what is gone, or why it cannot be read here. */
 export type RollupFault =
@@ -34,11 +36,11 @@ export type RollupFault =
 	| 'choose_of'
 	/** The property it names is deleted there. */
 	| 'of_gone'
-	/** The property is a rollup: a rollup of a rollup is not worked out. */
-	| 'of_rollup'
-	/** The property is a relation, or a formula reading relations: the databases they name are not read here. */
-	| 'of_relations'
-	/** The property is a formula that cannot be worked out. */
+	/** It comes back to itself through the rollups it reads, in any databases. */
+	| 'cycle'
+	/** What it reads needs a database more than `REACH_MAX` away from the one shown. */
+	| 'too_far'
+	/** The property is a formula or a rollup that cannot be worked out. */
 	| 'of_broken'
 	/** The calculation means nothing for the property's type. */
 	| 'calc'
@@ -47,11 +49,26 @@ export type RollupFault =
 	| 'refused'
 	| 'gone';
 
-/** What a rollup's column shows: its values' type (a multi-select's with the related options, a percent's format), or
- * why it shows none. */
+/** What a rollup's column shows: its values' type (a multi-select's with the related options, a percent's format, a
+ * relation's database), or why it shows none. */
 export type RollupColumn =
-	| { type: 'number' | 'date' | 'text' | 'multi_select' | 'person' | 'files'; format?: NumberFormat; options?: Option[] }
+	| { type: 'number' | 'date' | 'text' | 'multi_select' | 'person' | 'files' | 'relation'; format?: NumberFormat; options?: Option[]; target?: string }
 	| { fault: RollupFault };
+
+/** How many databases away from the one shown a rollup reads at most (D-061). */
+export const REACH_MAX = 3;
+
+/** Where a pass stands: the database worked out (its page `id`), how many databases away from the one shown, and the
+ * rollups it is worked out for, each `<database>#<rollup>`. The one shown stands at 0 with none. */
+export interface Reach {
+	id: string;
+	depth: number;
+	chain: readonly string[];
+}
+
+/** Where the database shown stands; `id` none when the caller does not say it (a ring through it is then cut by the
+ * reach). */
+const SHOWN: Reach = { id: '', depth: 0, chain: [] };
 
 /** The calculations whose figure is a share in percent. */
 const PERCENTS: ReadonlySet<RollupCalc> = new Set(['percent_empty', 'percent_not_empty', 'percent_checked', 'percent_unchecked', 'percent_done']);
@@ -65,32 +82,81 @@ export function rollupCalcs(field: Field): RollupCalc[] {
 	return ['show', 'show_unique', ...calcsFor(field), ...(DONE_TYPES.has(field.type) ? (['percent_done'] as const) : [])];
 }
 
-/** What a rollup may read in `database`: each field as its readers see it (a formula under its result's type), and
- * those it cannot read here (`relational`): a relation, a rollup, a formula reading either or leaning on one that does. */
-export function relatedFields(database: Database, words: Words): {
-	fields: ReadonlyMap<string, Field>;
-	formulas: ReadonlyMap<string, FormulaColumn>;
-	relational: ReadonlySet<string>;
-} {
-	const formulas = formulasOf(database);
-	// a formula's type and fault are known from its text alone, with no row
-	const columns = withFormulas([], fieldsOf(database), formulas, words).columns;
-	// a button holds nothing to roll up (D-071): left out as what cannot be read is
-	const relational = new Set(database.properties.flatMap((p) => (p.type === 'relation' || p.type === 'rollup' || p.type === 'button' ? [p.id] : [])));
-	const leans = new Map<string, string[]>();
-	for (const formula of formulas) {
-		const read = parse(formula.expr);
-		if ('node' in read) leans.set(formula.id, references(read.node).flatMap((r) => (r.bare || !r.ref.startsWith('#') ? [] : [r.ref.slice(1)])));
-	}
-	for (let grew = true; grew; ) {
-		grew = false;
-		for (const [id, named] of leans) {
-			if (relational.has(id) || !named.some((one) => relational.has(one))) continue;
-			relational.add(id);
-			grew = true;
+/** The property ids of `database` that reading `of` needs worked out there: `of`, the properties a formula among them
+ * names, the relation a rollup among them reads. */
+function closureOf(database: Database, of: string): ReadonlySet<string> {
+	const byId = new Map(database.properties.map((p) => [p.id, p]));
+	const out = new Set<string>();
+	const walk = (id: string): void => {
+		const p = byId.get(id);
+		if (p === undefined || out.has(id)) return;
+		out.add(id);
+		if (p.type === 'rollup' && p.relation !== undefined) walk(p.relation);
+		if (p.type !== 'formula') return;
+		const read = parse(p.expr ?? '');
+		if (!('node' in read)) return;
+		for (const r of references(read.node)) if (!r.bare && r.ref.startsWith('#')) walk(r.ref.slice(1));
+	};
+	walk(of);
+	return out;
+}
+
+/** `database` with only the properties reading `of` needs, and no view: what a rollup works out of it. */
+function prunedFor(database: Database, of: string): Database {
+	const needed = closureOf(database, of);
+	return { ...database, properties: database.properties.filter((p) => needed.has(p.id)), views: [] };
+}
+
+/**
+ * Every database the rollups of `database` (the page `id`) read, as far as `databaseOf` knows their properties: the
+ * databases their relations name, and further those a property read there needs (a relation's, a rollup's, through
+ * formulas), at most `REACH_MAX` away. What the page joins beside its own relations' databases, and what a pass
+ * looks at to know whether it still stands.
+ */
+export function reachedBy(id: string, database: Database, databaseOf: (target: string) => Database | undefined): ReadonlySet<string> {
+	const out = new Set<string>();
+	const visit = (at: string, db: Database, p: Property, depth: number, chain: readonly string[]): void => {
+		const key = `${at}#${p.id}`;
+		if (chain.includes(key) || depth >= REACH_MAX) return;
+		const target = db.properties.find((one) => one.id === p.relation && one.type === 'relation')?.target;
+		if (target === undefined) return;
+		out.add(target);
+		const related = databaseOf(target);
+		if (related === undefined || p.of === undefined) return;
+		const needed = closureOf(related, p.of);
+		for (const q of related.properties) {
+			if (!needed.has(q.id)) continue;
+			if (q.type === 'relation' && q.target !== undefined && depth + 2 <= REACH_MAX) out.add(q.target);
+			if (q.type === 'rollup') visit(target, related, q, depth + 1, [...chain, key]);
 		}
-	}
-	return { fields: fieldMap(withResults(database, columns)), formulas: columns, relational };
+	};
+	for (const p of rollupsOf(database)) visit(id, database, p, 0, []);
+	return out;
+}
+
+/**
+ * What a rollup may read of the related database `target`, as its readers see it: each field under its result's type
+ * (a formula's, a rollup's), the buttons left out, which hold nothing (D-071). `databaseOf` gives what is known of a
+ * database's properties; no row is read. Undefined while `target` is not known.
+ */
+export function relatedFields(target: string, databaseOf: (target: string) => Database | undefined, words: Words): ReadonlyMap<string, Field> | undefined {
+	const database = databaseOf(target);
+	if (database === undefined) return undefined;
+	const worked = new DatabaseWork<Words>().work({
+		id: target,
+		database,
+		rows: [],
+		source: (t) => {
+			const held = databaseOf(t);
+			return held === undefined ? undefined : { database: held, rows: [] };
+		},
+		row: words.row,
+		words: () => words,
+		reach: { depth: 1, chain: [] }
+	});
+	const fields = new Map(fieldMap(worked.database));
+	for (const p of database.properties) if (p.type === 'button') fields.delete(p.id);
+	return fields;
 }
 
 /** The rollup properties of `database`. */
@@ -109,35 +175,78 @@ function columnFor(calc: RollupCalc, field: Field | undefined): RollupColumn {
 		return { type: 'multi_select', options: field.options.map((o) => (o.color === undefined ? { id: o.id, name: o.name } : { id: o.id, name: o.name, color: o.color })) };
 	}
 	if (field.type === 'person' || field.type === 'created_by' || field.type === 'edited_by') return { type: 'person' };
+	// a relation's rows, as its cell shows them, each once
+	if (field.type === 'relation' && field.target !== undefined) return { type: 'relation', target: field.target };
 	return field.type === 'files' ? { type: 'files' } : { type: 'text' };
 }
 
-/** What a related database gives the rollups of one pass, each made the first time it is asked for. */
+/** The faults of what a rollup reads that are said as its own: where it stands, and what cannot be read. */
+const PASSED: ReadonlySet<RollupFault> = new Set(['cycle', 'too_far', 'trashed', 'refused', 'gone', 'unlinked']);
+
+/** What the related database gives one rollup in a pass: its rows with the property read worked out there first, in
+ * that database's own order, each made the first time it is asked for. */
 class Related {
-	readonly database: Database;
+	readonly #target: string;
+	readonly #database: Database;
 	readonly #rows: readonly Row[];
+	readonly #of: string;
+	readonly #source: RollupSource;
 	readonly #words: Words;
-	#read: ReturnType<typeof relatedFields> | null = null;
+	readonly #reach: Reach;
+	#worked: { database: Database; rows: readonly Row[]; columns: ReadonlyMap<string, ResultColumn> } | null = null;
 	#index: ReadonlyMap<string, Row> | null = null;
 
-	constructor(database: Database, rows: readonly Row[], words: Words) {
-		this.database = database;
-		this.#rows = rows;
+	constructor(target: string, held: { database: Database; rows: readonly Row[] }, of: string, source: RollupSource, words: Words, reach: Reach) {
+		this.#target = target;
+		this.#database = prunedFor(held.database, of);
+		this.#rows = held.rows;
+		this.#of = of;
+		this.#source = source;
 		this.#words = words;
+		this.#reach = reach;
 	}
 
-	fields(): ReturnType<typeof relatedFields> {
-		this.#read ??= relatedFields(this.database, this.#words);
-		return this.#read;
+	/** The related database worked out for the property read: its relations, its rollups, its formulas (`worked.ts`). */
+	private worked(): { database: Database; rows: readonly Row[]; columns: ReadonlyMap<string, ResultColumn> } {
+		this.#worked ??= new DatabaseWork<Words>().work({
+			id: this.#target,
+			database: this.#database,
+			rows: this.#rows,
+			source: this.#source,
+			row: this.#words.row,
+			words: () => this.#words,
+			reach: { depth: this.#reach.depth, chain: this.#reach.chain }
+		});
+		return this.#worked;
 	}
 
-	/** Its rows by id, each formula a rollup may read worked out first. */
+	/** Each field there as its readers see it. */
+	fields(): ReadonlyMap<string, Field> {
+		return fieldMap(this.worked().database);
+	}
+
+	/** Why the property read cannot be worked out, said as the rollup's own: a ring or a reach past the limit among what it
+	 * needs, a database there that cannot be read, a formula or a rollup with a fault of its own; undefined for none. */
+	fault(): RollupFault | undefined {
+		const { columns } = this.worked();
+		const said: RollupFault[] = [];
+		for (const p of this.#database.properties) {
+			const column = columns.get(p.id);
+			if (column !== undefined && 'fault' in column) {
+				if (p.type === 'rollup' && PASSED.has(column.fault as RollupFault)) said.push(column.fault as RollupFault);
+				else if (p.id === this.#of) said.push('of_broken');
+			}
+			if (p.type !== 'relation') continue;
+			if (this.#reach.depth >= REACH_MAX) said.push('too_far');
+			const state = this.#words.related?.(p);
+			if (state !== undefined && PASSED.has(state as RollupFault)) said.push(state as RollupFault);
+		}
+		return ['cycle', 'too_far', 'trashed', 'refused', 'gone', 'unlinked', 'of_broken'].find((one) => said.includes(one as RollupFault)) as RollupFault | undefined;
+	}
+
+	/** Its rows by id, worked out. */
 	index(): ReadonlyMap<string, Row> {
-		if (this.#index !== null) return this.#index;
-		const { relational } = this.fields();
-		const formulas = formulasOf(this.database).filter((f) => !relational.has(f.id));
-		const rows = formulas.length === 0 ? this.#rows : withFormulas(this.#rows, fieldsOf(this.database), formulas, this.#words).rows;
-		this.#index = new Map(rows.map((row) => [row.id, row]));
+		this.#index ??= new Map(this.worked().rows.map((row) => [row.id, row]));
 		return this.#index;
 	}
 }
@@ -178,6 +287,18 @@ function rolled(live: Live, rows: readonly Row[], words: Words): Value | undefin
 					)
 				);
 				return ids.size === 0 ? undefined : { options: [...ids].slice(0, VALUE_OPTIONS_MAX) };
+			}
+			case 'relation': {
+				// the related rows' rows, each once, as a relation's cell shows them
+				const ids = new Set(
+					rows.flatMap((row) =>
+						once(row, () => {
+							const v = rowValue(of, row);
+							return v !== undefined && 'rows' in v ? v.rows : [];
+						})
+					)
+				);
+				return ids.size === 0 ? undefined : { rows: [...ids].slice(0, ROWS_MAX) };
 			}
 			case 'person': {
 				const ids = new Set(
@@ -249,11 +370,11 @@ export type RollupSource = (target: string) => { database: Database; rows: reado
 function plan(
 	database: Database,
 	source: RollupSource,
-	words: Words
+	words: Words,
+	reach: Reach
 ): { columns: Map<string, RollupColumn>; live: Live[]; dead: string[] } {
 	const columns = new Map<string, RollupColumn>();
 	const live: Live[] = [];
-	const targets = new Map<string, Related>();
 	for (const p of rollupsOf(database)) {
 		const calc = p.rollup ?? 'show';
 		const at = (fault: RollupFault): void => void columns.set(p.id, { fault });
@@ -267,6 +388,15 @@ function plan(
 			at('relation_gone');
 			continue;
 		}
+		const key = `${reach.id}#${p.id}`;
+		if (reach.chain.includes(key)) {
+			at('cycle');
+			continue;
+		}
+		if (reach.depth >= REACH_MAX) {
+			at('too_far');
+			continue;
+		}
 		const held = source(target);
 		const state = words.related?.(relation) ?? (held === undefined ? 'reading' : 'ready');
 		if (state === 'unlinked' || state === 'trashed' || state === 'refused' || state === 'gone') {
@@ -278,24 +408,15 @@ function plan(
 			columns.set(p.id, columnFor(calc, undefined));
 			continue;
 		}
-		let related = targets.get(target);
-		if (related === undefined) {
-			related = new Related(held.database, held.rows, words);
-			targets.set(target, related);
-		}
 		if (p.of === undefined) {
 			at('choose_of');
 			continue;
 		}
-		const read = related.fields();
-		const of = read.fields.get(p.of);
-		const made = related.database.properties.find((one) => one.id === p.of)?.type;
-		const formula = read.formulas.get(p.of);
-		if (of === undefined) at('of_gone');
-		else if (made === 'rollup') at('of_rollup');
-		else if (read.relational.has(p.of)) at('of_relations');
-		else if (formula !== undefined && 'fault' in formula) at('of_broken');
-		else if (!rollupCalcs(of).includes(calc)) at('calc');
+		const related = new Related(target, held, p.of, source, words, { id: target, depth: reach.depth + 1, chain: [...reach.chain, key] });
+		const of = related.fields().get(p.of);
+		const fault = of === undefined || held.database.properties.find((one) => one.id === p.of)?.type === 'button' ? 'of_gone' : related.fault();
+		if (fault !== undefined) at(fault);
+		else if (of === undefined || !rollupCalcs(of).includes(calc)) at('calc');
 		else {
 			const column = columnFor(calc, of) as Live['column'];
 			columns.set(p.id, column);
@@ -341,15 +462,17 @@ function apply(rows: readonly Row[], pass: ReturnType<typeof plan>, words: Words
  * `, `; none for nothing to show. Each row's relation is read as it stands in `rows` (`withRelated` has left out the
  * related rows the member does not see); the related rows are read through `source`. What a row holds under a
  * rollup's id is none of the rollup's. The very `rows` are answered when nothing changes, and the very `Row` where
- * nothing did. `columns` tells each rollup's type, or its fault.
+ * nothing did. `columns` tells each rollup's type, or its fault. `reach` says where the database stands among those
+ * a rollup reads.
  */
 export function withRollups(
 	rows: readonly Row[],
 	database: Database,
 	source: RollupSource,
-	words: Words
+	words: Words,
+	reach: Reach = SHOWN
 ): { rows: readonly Row[]; columns: ReadonlyMap<string, RollupColumn> } {
-	const pass = plan(database, source, words);
+	const pass = plan(database, source, words, reach);
 	return { rows: apply(rows, pass, words), columns: pass.columns };
 }
 
@@ -365,10 +488,17 @@ export class RollupMemo {
 	#words: Words | null = null;
 	#pass: ReturnType<typeof plan> | null = null;
 	#sources = new Map<string, { database: Database; rows: readonly Row[] } | undefined>();
+	#reach: Reach = SHOWN;
 	#rows = new WeakMap<Row, Row>();
 
 	/** The rows' rollups worked out, as `withRollups` answers them; the same `columns` while the pass stands. */
-	work(database: Database, rows: readonly Row[], source: RollupSource, words: Words): { rows: readonly Row[]; columns: ReadonlyMap<string, RollupColumn> } {
+	work(
+		database: Database,
+		rows: readonly Row[],
+		source: RollupSource,
+		words: Words,
+		reach: Reach = SHOWN
+	): { rows: readonly Row[]; columns: ReadonlyMap<string, RollupColumn> } {
 		if (!database.properties.some((p) => p.type === 'rollup')) {
 			this.#pass = null;
 			this.#database = null;
@@ -381,11 +511,9 @@ export class RollupMemo {
 			this.#properties = properties;
 			this.#database = database;
 		}
-		// each related database a rollup reads, as `source` has it now: its rows or its properties changed is a new pass
+		// each database a rollup reads, as `source` has it now: its rows or its properties changed is a new pass
 		const sources = new Map<string, { database: Database; rows: readonly Row[] } | undefined>();
-		for (const p of rollupsOf(database)) {
-			const target = database.properties.find((one) => one.id === p.relation)?.target;
-			if (target === undefined || sources.has(target)) continue;
+		for (const target of reachedBy(reach.id, database, (t) => source(t)?.database)) {
 			const held = source(target);
 			sources.set(target, held);
 			const was = this.#sources.get(target);
@@ -393,8 +521,10 @@ export class RollupMemo {
 		}
 		this.#sources = sources;
 		this.#words = words;
+		fresh ||= reach.id !== this.#reach.id || reach.depth !== this.#reach.depth || reach.chain.join() !== this.#reach.chain.join();
+		this.#reach = reach;
 		if (fresh || this.#pass === null) {
-			this.#pass = plan(database, source, words);
+			this.#pass = plan(database, source, words, reach);
 			this.#rows = new WeakMap();
 		}
 		const pass = this.#pass;

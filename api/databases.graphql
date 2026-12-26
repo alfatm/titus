@@ -376,6 +376,28 @@ enum NumberFormat {
     comma
     "As a percent: `0.5` is `50%`."
     percent
+    "Russian rubles, as the reader's language writes an amount: two decimals where it has any, none where it is whole."
+    rub
+    "US dollars, as `rub` is written."
+    usd
+    "Euros, as `rub` is written."
+    eur
+    "Pounds sterling, as `rub` is written."
+    gbp
+    "Japanese yen, as `rub` is written but never with decimals."
+    jpy
+    "Chinese yuan, as `rub` is written."
+    cny
+    "South Korean won, as `rub` is written but never with decimals."
+    krw
+    "Kazakhstani tenge, as `rub` is written."
+    kzt
+    "Turkish lira, as `rub` is written."
+    try
+    "Indian rupees, as `rub` is written."
+    inr
+    "Swiss francs, as `rub` is written."
+    chf
 }
 
 """The group of a status's option."""

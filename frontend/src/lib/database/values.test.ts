@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { ALICE, BOB, prop, row, unknownRows, words } from './test-rows';
-import { parseValue, readValue, rowValue, rowsNamed, sameValue, shown, toStore, unseenRows, valueFor } from './values';
+import { currencyIn, formatNumber, parseValue, readValue, rowValue, rowsNamed, sameValue, shown, toStore, typedNumber, unseenRows, valueFor } from './values';
+import { CURRENCIES } from './types';
 import type { Property, Words } from './types';
 import cases from './rows-value-cases.json';
 
@@ -136,6 +137,81 @@ describe('shown', () => {
 		expect(shown(prop('d', 'date'), r, w)).toBe('Today → January 2, 2027');
 		expect(shown(prop('c', 'checkbox'), r, w)).toBe('✓');
 		expect(shown(prop('none', 'text'), r, w)).toBe('');
+	});
+});
+
+describe('a number as money (D-053)', () => {
+	const plain = (s: string): string => s.replace(/[\u00a0\u202f]/g, ' ');
+	// Mutation: a currency written with its code or plain symbol (`RUB`, `CN¥`), with decimals on a whole amount or
+	// without them on cents, the yen or the won given decimals, the minus lost, or the language's order of sign and
+	// number ignored.
+	it("writes each currency as the page's language does, two decimals where it has any", () => {
+		const en: Record<string, [string, string, string]> = {
+			rub: ['₽1,234', '₽1,234.50', '-₽0.25'],
+			usd: ['$1,234', '$1,234.50', '-$0.25'],
+			eur: ['€1,234', '€1,234.50', '-€0.25'],
+			gbp: ['£1,234', '£1,234.50', '-£0.25'],
+			jpy: ['¥1,234', '¥1,235', '-¥0'],
+			cny: ['¥1,234', '¥1,234.50', '-¥0.25'],
+			krw: ['₩1,234', '₩1,235', '-₩0'],
+			kzt: ['₸1,234', '₸1,234.50', '-₸0.25'],
+			try: ['₺1,234', '₺1,234.50', '-₺0.25'],
+			inr: ['₹1,234', '₹1,234.50', '-₹0.25'],
+			chf: ['CHF 1,234', 'CHF 1,234.50', '-CHF 0.25']
+		};
+		const ru: Record<string, [string, string, string]> = {
+			rub: ['1 234 ₽', '1 234,50 ₽', '-0,25 ₽'],
+			usd: ['1 234 $', '1 234,50 $', '-0,25 $'],
+			eur: ['1 234 €', '1 234,50 €', '-0,25 €'],
+			gbp: ['1 234 £', '1 234,50 £', '-0,25 £'],
+			jpy: ['1 234 ¥', '1 235 ¥', '-0 ¥'],
+			cny: ['1 234 ¥', '1 234,50 ¥', '-0,25 ¥'],
+			krw: ['1 234 ₩', '1 235 ₩', '-0 ₩'],
+			kzt: ['1 234 ₸', '1 234,50 ₸', '-0,25 ₸'],
+			try: ['1 234 ₺', '1 234,50 ₺', '-0,25 ₺'],
+			inr: ['1 234 ₹', '1 234,50 ₹', '-0,25 ₹'],
+			chf: ['1 234 CHF', '1 234,50 CHF', '-0,25 CHF']
+		};
+		for (const c of CURRENCIES) {
+			expect([1234, 1234.5, -0.25].map((n) => plain(formatNumber(n, c, 'en')))).toEqual(en[c]);
+			expect([1234, 1234.5, -0.25].map((n) => plain(formatNumber(n, c, 'ru')))).toEqual(ru[c]);
+		}
+	});
+
+	// Mutation: a currency's sign or code left in, read only before the number or only after it, a minus before the
+	// sign lost, or a code read only in capitals.
+	it('reads a typed or pasted amount without its sign or code, before the number or after it', () => {
+		expect(typedNumber('$1,234.50')).toBe(1234.5);
+		expect(typedNumber('-$5')).toBe(-5);
+		expect(typedNumber('$-5')).toBe(-5);
+		expect(typedNumber('1 234,50 ₽')).toBe(1234.5);
+		expect(typedNumber('1\u202f234,50\u00a0₽')).toBe(1234.5);
+		expect(typedNumber('¥1,200')).toBe(1200);
+		expect(typedNumber('CN¥12')).toBe(12);
+		expect(typedNumber('US$7')).toBe(7);
+		for (const c of CURRENCIES) {
+			expect(typedNumber(`${c.toUpperCase()} 12.5`)).toBe(12.5);
+			expect(typedNumber(`12.5 ${c}`)).toBe(12.5);
+		}
+		for (const sign of ['₽', '€', '£', '₩', '₸', '₺', '₹']) expect(typedNumber(`${sign}3`)).toBe(3);
+		expect(typedNumber('USD')).toBeUndefined();
+		expect(typedNumber('12 dollars')).toBeUndefined();
+		const w = words();
+		expect(parseValue(prop('n', 'number'), '€ 3,5', w)).toEqual({ value: { number: 3.5 }, newOptions: [] });
+	});
+
+	// Mutation: `¥` read as the yuan, `CN¥` as the yen, `US$` as no currency, a code not known, a sign in the
+	// middle of a text taken for one.
+	it('names the currency an amount bears, the yen for ¥ alone', () => {
+		expect(currencyIn('¥100')).toBe('jpy');
+		expect(currencyIn('CN¥100')).toBe('cny');
+		expect(currencyIn('US$7')).toBe('usd');
+		expect(currencyIn('7 $')).toBe('usd');
+		expect(currencyIn('-₽3')).toBe('rub');
+		expect(currencyIn('3 kzt')).toBe('kzt');
+		expect(currencyIn('CHF 3')).toBe('chf');
+		expect(currencyIn('100')).toBeUndefined();
+		expect(currencyIn('a $ b')).toBeUndefined();
 	});
 });
 

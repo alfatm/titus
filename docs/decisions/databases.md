@@ -87,9 +87,9 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 
 | | First | Second | Third |
 |---|---|---|---|
-| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071) |
+| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button (built, D-071), a number as money (built) |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form (built, D-067), feed (built, D-068) |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
+| Working with rows | filters with and/or groups, sorts, grouping (D-072), calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies (built, D-065), automations (built, D-069), a customised row layout (built, D-070) |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -176,7 +176,7 @@ Where the database's page differs from offidia, as a member meets it:
 | Files in a filter, a sort, a calculation | *contains* and *does not contain* over the names, empty or not; sorted by the first name; the counts; never grouped by | a name is what a member reads in the cell |
 | A rollup made | *Rollup* among the types opens its menu at once on offidia's *Relation*, *Property* and *Calculate*; with no relation in the database a sentence says to make one first; the calculations offered are those the property's type means something for, with *Percent done* over a status or a checkbox; changing the relation keeps the property when it stands there; offidia offers every calculation over any property and always falls back to the title | a member picks among what works, and a new relation does not undo a choice that still fits |
 | A rollup's result | a column of its result's type: a count, a figure or a share a number (a share in percent), a day a date, options as a multi-select's pills in the related colours, each once, people as people, files as files, anything else a text joined by `, `; offidia shows every *Show original* as a text, options alone as pills | a rollup filters, sorts, groups and exports as the values it shows |
-| What a rollup does not read | another rollup, a relation of the related database, and a formula there reading relations, or leaning on one that does: a fault in the header and the cells; offidia reads them all through its one document | the databases they name are not read here (D-061) |
+| What a rollup reads further | a rollup, a relation (an other side too) and a formula of the related database, the databases they need read only for it, at most three away; past that, or round in a ring, a fault in the header and the cells; offidia reads them all through its one document | each database is a document read on its own, and a ring must end in words (D-061) |
 | A rollup over nothing that fits | its relation or property deleted or retyped, or a calculation its property's type no longer takes: a quiet mark with the sentence, and *Undo* brings it back; over no related row a count is 0 and a share, a sum, a mean or a day is none; offidia shows an empty cell, and 0 for a sum of related rows holding no number | an empty cell would read as nothing related |
 | A row template | a page template that names its database, outside the rows (D-060); offidia keeps it as a marked row among them | no reader of rows has to skip it |
 | A template moved to the trash | from its ⋯, with *Undo*, restored from the trash; offidia deletes it and the pages under it for good | a template is a page, and a page is trashed, never deleted at a press |
@@ -211,6 +211,12 @@ Where the database's page differs from offidia, as a member meets it:
 | Rows a press added | said with *Undo*, which sends them to the trash; offidia says how many | a row is a page made on the server, which no Ctrl+Z takes back |
 | A press that changes values, and who may press | anyone who may edit the rows, a locked database too; offidia only in its edit mode, a locked page refused | the lock holds the properties, not the rows (D-039) |
 | A button's press on a card or a row | presses, never opens the row; Enter and Space on its cell in a table press it | a press that also opened the row would hide what it did |
+| How the groups are made | each setting its own key on the view, every hidden group one more (D-072); offidia keeps them in one value | two members changing two settings keep both |
+| A week's first day in a group | the member's calendar's; offidia always Sunday | a week reads as the member's calendar shows it |
+| A row moved into a range of numbers or a first letter | refused, said at the group; offidia writes the range's start, and leaves a letter unsaid | which number or text was meant is not guessed |
+| Grouped by a relation whose database is not read | the view waits, or says it cannot be read; offidia reads every database at once | a group of *No …* standing for a moment would move rows under the pointer |
+| A number as money | eleven currencies beside plain, with separators and percent: ruble, dollar, euro, pound, yen, yuan, won, tenge, lira, rupee and franc, stored by their ISO codes and offered under a heading of their own; an amount written as the reader's language writes it, with the narrow sign, two decimals where it has any and none where it is whole, never any for the yen and the won; in cells, calculations, a chart, a rollup and a formula alike; offidia has the won and the dollar, each written one way | a team counts in its own money, and reads an amount as its own language writes one |
+| Money typed, pasted or imported | a currency's sign or code before the number or after it is left out; a column of a CSV or a Notion export whose every filled cell bears one sign becomes a number in that currency, `¥` alone the yen's; mixed signs make a plain number; a CSV writes the bare number; offidia leaves out `₩` and `$` alone | an amount pasted from a bank or a spreadsheet reads whole, and the file a spreadsheet reads holds numbers |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -502,7 +508,7 @@ parent, has no number, and is in no view, no search, no export of the rows and n
   already is, and a database's document, read by every view in every browser, growing with each template.
 - A template as a child page of the database: it would stand among the rows wherever rows are read by their parent.
 
-## D-061. A rollup is worked out in each reader's browser from the related rows it has read (2026-12-26)
+## D-061. A rollup is worked out in each reader's browser from the related rows it has read (2026-12-26, amended 2026-12-27)
 
 **Problem:** a project's row should say what its tasks come to: how many, how many done, the sum of their hours, the
 latest due date, their people. offidia works a rollup out over its one document, any property of any related row at
@@ -517,15 +523,17 @@ reader's browser works it out over the related rows it has already read for the 
 |---|---|
 | The property | type `rollup`; `relation`: a relation of this database, an other side (D-055) included; `of`: a property of the related database, or its title; `calc`. Any may be missing or name nothing: the column then says what to choose, or what is gone |
 | What it works out | *Show original* (none stored, or one unknown: this), *Show unique values*, every calculation of a column, and *Percent done* (a status in its *done* group, a ticked checkbox); each offered only for a type it means something for, as a column's calculations are |
-| The result | a count, a share, a sum, a mean, a median, the smallest, the largest, a spread or the days between: a number, a share in percent; the earliest or latest day: a date; *Show* over options: those options as a multi-select's, each once, in the related names and colours; over people: people; over files: files; over anything else: a text joined by `, `, cut at a text's limit |
+| The result | a count, a share, a sum, a mean, a median, the smallest, the largest, a spread or the days between: a number, a share in percent; the earliest or latest day: a date; *Show* over options: those options as a multi-select's, each once, in the related names and colours; over people: people; over files: files; over a relation: the related rows' rows, each once, as a relation's cell shows them; over anything else: a text joined by `, `, cut at a text's limit |
 | Nothing related | a count is 0; a share, a sum, a mean, a day is no value |
 | Counted over | the related rows this member sees: those in the trash or moved out are not |
-| Over a formula of the related database | worked out there first; one that reads relations, or leans on one that does, is a fault: the databases its relations name are not read here |
-| Over a rollup, or a relation, of the related database | not offered; one that became so later is a fault |
+| Over a formula, a rollup or a relation of the related database | every one offered, an other side included; worked out there first, in that database's own order (relations, rollups, formulas), only what the property read needs |
+| The databases further away | those such a property needs are read as the related one is, only while a rollup here reads them, at most three databases away from this one; past that a fault says so in words |
+| A ring | a rollup that comes back to itself through any databases, and one leaning on such a ring: a fault in its header and cells, never a hang; over a relation of its database to itself, the rollup is not offered itself |
 | The column | bears its result's type, marked computed: filters, sorts, groups, calculations, a calendar, a CSV, a number's format and formulas read it as a column of that type; nothing is typed, pasted, imported or written into it |
+| In *Export…* | worked out at the export's moment over the databases the export reads once each, as far as the app reads them; a fault an empty cell (D-037) |
 | A setting that no longer fits | as a formula's (D-057): left out of what acts, kept in the view |
 | Order | relations, then rollups, then formulas: a formula may read a rollup; a rollup reads the related rows as they stand in their database |
-| The related database being read | empty, no fault, and a formula reading the rollup waits with it; one that cannot be read: its fault |
+| The related database being read, or one further away | empty, no fault, and a formula reading the rollup waits with it; one that cannot be read: its fault |
 | Its relation or property deleted or retyped | a quiet mark in the header and the cells with the sentence; *Undo* brings it back |
 | A locked database | shown, its choices read only |
 | Made | in the browser, from the menu; neither the server's new database nor an import makes one |
@@ -540,17 +548,26 @@ reader's browser works it out over the related rows it has already read for the 
   everything would filter and sort as letters.
 - One pass over a database reads each related row's value once, through an index by id, and a cell typed works out its
   one row: about 80 ms for 10 000 rows each with three related rows of another 10 000, and two rollups, on a laptop of
-  2026, and under a millisecond for a cell typed.
+  2026, and under a millisecond for a cell typed. A rollup of a rollup works the database between out once a pass,
+  only for what it reads: about 45 ms for 10 000 rows each with three related rows of another 10 000, each with three
+  of a third 10 000.
+- What a rollup reads further is worked out by the same order the related database's own page uses, so a value there
+  reads the same in both places; reading only what a rollup needs keeps a database's opening from reading every
+  database its neighbours name.
+- Three databases away is as far as a team's chains go (a client's projects' tasks' hours); each one more is one more
+  database read whole on opening, and a ring through several databases is caught by name, not by running out.
 - The cost: a rollup is only as fresh as what this browser has read of the related database, and shows nothing until it
-  is read; the server's search does not find a row by a rollup; a formula of the related database that reads relations
-  is not counted, nor is a rollup of a rollup; every reader works every rollup out on every opening.
+  is read; the server's search does not find a row by a rollup; every reader works every rollup out on every opening;
+  a database three away is read whole for one rollup, up to 10 000 rows each.
 
 **Rejected:**
 - Worked out by the server and stored beside the values: one answer for everyone and found by search, but a write into
   every row naming a task each time the task changes, and every restore, copy and lock of either side made to know of
   it (the cost D-055 refused for relations).
-- A rollup of a rollup at first: it needs the related database's own related databases read, and a ring of rollups over
-  two databases has to be caught; taken up when a team misses it.
+- No rollup of a rollup, as at first: a team's chains of databases (a client's projects' tasks) could not be summed up,
+  and a formula reading relations there was a fault.
+- No limit of distance: one opening could read a whole workspace through a chain of relations, and only a ring's
+  detection would stop it.
 
 ## D-062. A gallery's card previews its row's page, read by the server for the cards drawn (2026-12-26)
 
@@ -944,16 +961,18 @@ the member who presses it, which reads everything the steps need first and refus
 | What | The contract |
 |---|---|
 | Stored | on the property in the database's document: a label (blank: the property's name), a colour, and a map of steps, ordered and deleted as views are, each step's sets a map by property, so two members editing two sets keep both. At most 20 steps, 20 sets each |
-| Steps | *Edit properties*, *Add a row* (here or in another database), *Open a page or link* (the pressed row, a row made, a page, an `http(s)` or `mailto` address with `{{Property}}` filled in, in a new tab), *Ask first* (a question, its two answers), *Set the icon* |
-| Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter |
+| Steps | *Edit properties*, *Add a row* (here or in another database), *Open a page or link* (the pressed row, a row made, a page chosen by the app's page picker, an `http(s)` or `mailto` address with `{{Property}}` filled in, in a new tab), *Ask first* (a question, its two answers), *Set the icon* |
+| Whose rows | the pressed row, the row an earlier step made, the rows of one of its relations, the rows of a database passing a filter: edited in the button's editor by the view's own filter editor, with how many rows pass now, and not offered for a database that cannot be read |
 | What a step sets | what an automation sets (D-069), and: a list added to, taken from or turned over; a number moved by +n or −n; a checkbox flipped; *Now*; the pressed row or a made row in a relation; a copy of another property of the same kind; a formula's result over the pressed row; a text with `{{Property}}` filled in, stored by id; the title too. Never files, a worked-out property or an other side |
 | A press | refused whole, with the step and why in words, when a step is at fault or a database it needs cannot be read; past 50 rows changed it asks with the number, past 500 it is refused |
+| After a question | the rest is worked out again from the rows as they stand once it is answered: what a colleague wrote meanwhile is read, not overwritten. A fault found then stops the press, says which step, and what was written before the question stays |
 | Writes | the values between two questions are one step of Ctrl+Z; at most six calls at once, a refusal said once with *Try again*; rows added said with *Undo*, which trashes them; *Ask first* refused leaves the rest undone; automations and dependencies follow in the pressed row's database only |
-| While it runs | the button is off and says so |
+| On a row's page | in the panel beside a view too: the row's values, its title among them, go into its document, one step of the page's Ctrl+Z with what the automations write after them; the other rows are written as the other side of a relation is from there, said with *Undo*. The databases the steps read are read when it is pressed, never as the page opens, and kept while the page stands |
+| While it runs | the button is off and says so, while what it needs is read too; off on the trash's version, on a template and on a locked row, saying why |
 | Never | sorted, filtered, grouped, calculated, exported to CSV, pasted into, read by a formula or a rollup; its type is not changed, nor another changed to it |
-| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps |
+| Where | in every view, on cards and lines too, pressed by a press or by Enter and Space; a press never opens the row; its tooltip lists the steps. On a row's page never hidden as empty: it holds no value, and is not empty |
 | A locked database | pressed as ever; its steps not changed |
-| A copy of the database | its steps name the copy's own properties, options and this database |
+| A copy of the database | its steps name the copy's own properties, options and this database; the databases they add to or read, the page they open, the rows a set writes and the related row a filter names are the copy's where those were copied too, as a relation's values are; what was not copied stays named |
 
 **Why:**
 - The presser's browser already holds the row, the database and what it relates to; reading the other databases the
@@ -964,13 +983,68 @@ the member who presses it, which reads everything the steps need first and refus
   on its own.
 - The cost: a press acts only where a browser of this version presses. An icon set is not taken back by Ctrl+Z (a row's
   icon is its page's header, written by its own call). Rows of another database read by a filter are seen without
-  their formulas' results.
+  their formulas' results, and so are the rows of its own database on a row's page.
+- Worked out again after each question: the press reads the rows twice, but a question that stood a while never writes
+  what was true before it.
 
 **Rejected:**
 - Steps run by the server: every row a press touches read again on the server, a second writer of rows beside their
   member, and an undo that cannot take its writes back.
 - A press half done (offidia's: skip what finds nothing, run the rest): the member cannot tell from the outcome which
   steps acted.
+
+## D-072. A view groups by any plain value, each setting its own, groups hidden one by one, in two levels (2026-12-27)
+
+**Problem:** the first wave grouped by options, a checkbox, people and a date by month alone, so a team could not see
+its tasks by week, its deals by size or its contacts by first letter, nor leave a group out of a board. offidia offers
+all of it and keeps the settings in one value of its one document.
+
+**Decision:** a view groups by any property but the title, files, an ID and a button, with offidia's settings.
+
+| What | The contract |
+|---|---|
+| Stored | on the view, each setting under a key of its own beside the property; every hidden group a key of its own. Malformed, or no longer fitting the property, reads as the default; a view storing none groups as before |
+| A date, a moment | by day, week (from the member's calendar's first day), month (the default), year, or *Relative*: last 30 days, last 7 days, yesterday, today, tomorrow, next 7 days, next 30 days, the months beyond; *today* is the view's clock |
+| A number | by value, or by ranges of 1, 10, 100, 1,000 or 10,000, named in its format |
+| A text, a link, an e-mail, a phone | by value, or by its first character as a reader sees one, upper case in the page's language |
+| A status | by option, or by its group: to do, doing, done |
+| A relation, either side | a group each related row, named by its title as it reads now; while the related database is read, or cannot be, the view says so in place of its groups |
+| A formula, a rollup | by its result's type, with the same settings |
+| The groups' order | the default (options' order, days forward, numbers and names up), ascending or descending; no value first |
+| Hidden one by one | in the view's settings the first 60 groups with their counts and a tick each, and how many are hidden; a hidden group's rows are not shown. A change of what the groups are by drops what was hidden |
+| A row moved into a group | a date keeps its time, its day of the month (cut to the month's length), in a week its weekday, a range its length; *Relative* takes offidia's day for the group; a number and a text by value, never into a range or a first letter, which refuse and say so; a status by its group takes the group's first option; a relation loses one row and gains the other. The other side of a relation and worked-out values refuse, as before |
+| *+ New* in a group | starts with the group's value: a range's start, nothing for a first letter |
+| Where | a board, a table, a list, a gallery, a timeline, a feed; a chart keeps its own settings |
+
+**Groups within groups:** a view's groups may be grouped again by a second property, with the same settings.
+
+| What | The contract |
+|---|---|
+| Stored | the second property and its settings under keys of their own beside the first's; the first's property is refused for it; the first level taken away, or changed to the second's property, takes the second with it in the same step |
+| Where | a table, a list, a gallery: a second head under the first, folded on its own, with its own count, *+ New* starting with both values. A board: lanes across the columns, the columns' heads once at the top and kept in sight as the board scrolls, a lane's head folding it. A timeline, a feed, a chart, a calendar, a form: not offered; what is stored stays |
+| The groups | in a table, a list and a gallery each group is grouped by its own rows, an option none of them holds standing empty unless *Hide empty*; a board's columns hold the same lanes in one order, and with *Hide empty* lose only the lanes no card holds |
+| A row dragged or moved by the keys | takes the value of each level whose group changes, as one step of undo; a move either level refuses is refused whole and says why, as for one level. Dropped on a first-level head, it keeps its second-level group |
+| Sub-items | nested within a group within as within a group |
+| Large | windowed as one level: ten thousand rows in two levels draw only the lines near the window |
+| CSV export | the rows in the order they show, each once |
+
+**Why:**
+- A setting a key: two members changing the unit and the order at once keep both; a group hidden is a key, so two
+  members hiding two groups keep both, and a hidden group never stands in a list another member rewrites.
+- One reading of a row's groups, shared by every layout and the chart, so a card lands in the group it was dropped
+  into and a new row shows where it was made.
+- A move never guesses: a range or a first letter names many values, and refusing in words loses nothing.
+- The cost: a view carries a key a hidden group, which a change of what the groups are by deletes in its step; a
+  relation's groups wait for its database to be read; a text grouped by value makes a group of every distinct text.
+- The same lanes in every column keep a board straight; a table grouped so would repeat under each group every week or
+  text that stands only in another.
+- A board in lanes scrolls inside itself both ways, so its columns' heads stay in sight; the cost is a board no taller
+  than the screen.
+
+**Rejected:**
+- The settings as one value, as offidia keeps them: two members' changes would take each other's away.
+- A third level of grouping: two already show a quarter by its weeks or a team by its owners; a third would draw
+  heads deeper than the rows they hold.
 
 ## D-073. A version of a row reads its values with the database as it stands; a database shown in a page exports its view (2026-12-27)
 
@@ -1002,7 +1076,7 @@ A database shown in a page, in an export:
 | Kinds of view | each as a table; a form: the link alone; a place with no view standing: its table of every property, as the block shows it |
 | Where | Markdown, HTML, the archive, the PDF; a database the export holds already is read once |
 | Read | with the member's rights, four reads at a time as the export's other reads; one that cannot be read is named among what the export could not read, and nothing downloads (D-037); one deleted for good leaves its link alone |
-| Worked-out values | as the database's own table in an export writes them |
+| Worked-out values | as the database's own table in an export writes them (D-037), and its filter, sorts and groups read them |
 | Its CSV | beside it only when the database itself is in the export, as before |
 | Read back by the import | the link as a link to the page, the table as a plain table: never a second database |
 | The history, the trash, a template's preview | keep the link: today's rows under an old text would mislead |

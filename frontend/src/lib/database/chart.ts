@@ -7,14 +7,14 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { firstWeekday, utcOf } from './calendar';
+import { firstWeekday } from './calendar';
 import { opKind } from './filter';
-import { keysOf, monthLabel } from './group';
+import { STATUS_COLORS, STATUS_WORDS, dayLabel, keysOf } from './group';
 import type { DateUnit } from './group';
 import { collator } from './sort';
 import { formatNumber, rowNumberLabel, rowValue } from './values';
 import { OPTION_TYPES, STATUS_GROUPS, validId } from './types';
-import type { Database, Field, Row, StatusGroup, Words } from './types';
+import type { Database, Field, NumberFormat, Row, Words } from './types';
 
 export type ChartKind = 'bar' | 'hbar' | 'line' | 'donut';
 export const CHART_KINDS: readonly ChartKind[] = ['bar', 'hbar', 'line', 'donut'];
@@ -207,9 +207,6 @@ const AGG_WORDS: Readonly<Record<ChartAgg, () => string>> = {
 	min: m.db_chart_agg_min,
 	max: m.db_chart_agg_max
 };
-const GROUP_WORDS: Readonly<Record<StatusGroup, () => string>> = { todo: m.db_status_todo, doing: m.db_status_doing, done: m.db_status_done };
-/** offidia's colours of a status's groups. */
-const GROUP_COLORS: Readonly<Record<StatusGroup, string | undefined>> = { todo: undefined, doing: 'blue', done: 'green' };
 
 /** The words of `agg`. */
 export function aggLabel(agg: ChartAgg): string {
@@ -226,14 +223,6 @@ interface Counted {
 	other?: true;
 	ord?: number | string;
 	seq: number;
-}
-
-/** A day key's words by `unit`: the day, *Week of* its first day, the month, the year. */
-function dayLabel(key: string, unit: DateUnit, locale: string): string {
-	if (unit === 'year') return key;
-	if (unit === 'month') return monthLabel(key, locale);
-	const day = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(utcOf(key));
-	return unit === 'week' ? m.db_chart_week({ date: day }) : day;
 }
 
 /** The slot `key` of `field` names; null when it names nothing that stands (an option deleted, a related row in the
@@ -322,7 +311,7 @@ export function chartFigures(rows: readonly Row[], chart: Chart, words: Words, n
 			const option = v !== undefined && 'options' in v ? field.options.find((o) => o.id === v.options[0]) : undefined;
 			if (option === undefined) return [];
 			const group = option.group ?? 'todo';
-			return [{ key: `g:${group}`, label: GROUP_WORDS[group](), color: GROUP_COLORS[group], ord: STATUS_GROUPS.indexOf(group) }];
+			return [{ key: `g:${group}`, label: STATUS_WORDS[group](), color: STATUS_COLORS[group], ord: STATUS_GROUPS.indexOf(group) }];
 		}
 		let byKey = known.get(field.id);
 		if (byKey === undefined) {
@@ -568,11 +557,13 @@ export function niceTicks(min: number, max: number, n = 5): number[] {
 	return out;
 }
 
-/** A tick's words: grouped, two decimals at most, from ten thousand compact (`12K`). */
-export function tickLabel(v: number, locale: string): string {
+/** A tick's words: grouped, two decimals at most, from ten thousand compact (`12K`); an amount of money with its
+ * currency's sign, as `format` names it. */
+export function tickLabel(v: number, locale: string, format?: NumberFormat): string {
+	const money = format === undefined || format === 'comma' || format === 'percent' ? {} : { style: 'currency', currency: format.toUpperCase(), currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 } as const;
 	return Math.abs(v) >= 10_000
-		? v.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })
-		: v.toLocaleString(locale, { maximumFractionDigits: 2 });
+		? v.toLocaleString(locale, { ...money, notation: 'compact', maximumFractionDigits: 1 })
+		: v.toLocaleString(locale, { ...money, maximumFractionDigits: 2 });
 }
 
 /** A figure's words: a count grouped, any other number in its property's format, two decimals at most. Empty for

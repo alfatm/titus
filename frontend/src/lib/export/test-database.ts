@@ -2,7 +2,7 @@
 // option without a colour, a deleted option still in a row, a value its property cannot read, and names holding
 // commas, quotes and a line break.
 
-import type { Database, Row, Value, Words } from '#lib/database/types';
+import type { Column, Database, Property, ReadWords, Row, Value, Words } from '#lib/database/types';
 
 /** Its properties in their own order: Note, Status, Tags, Amount, Site, Mail, Made by. Its first view shows Status,
  * Tags, Amount, Site, Mail and Made by after the title, in that order, and hides Note. */
@@ -86,3 +86,45 @@ export const WORDS: Words = {
 	locale: 'en',
 	untitled: 'Untitled'
 };
+
+/** `WORDS` as reading typed text asks them, nothing read back. */
+export const READ_WORDS: ReadWords = { ...WORDS, memberNamed: () => undefined, rowNamed: () => undefined };
+
+const property = (id: string, name: string, type: Property['type'], more: Partial<Property> = {}): Property => ({ id, name, type, options: [], ...more });
+const shownColumns = (...props: string[]): Column[] => props.map((prop) => ({ prop, hidden: false, wrap: false }));
+
+/** Projects (`PR`) names its tasks in Work (`WK`) through Tasks, sums their hours in Total and doubles that in Double; a
+ * rollup with no relation chosen, Broken, faults. Its first view shows every column and passes a Double above 7. */
+export const PROJECTS: Database = {
+	titleName: 'Project',
+	properties: [
+		property('rel', 'Tasks', 'relation', { target: 'WK' }),
+		property('total', 'Total', 'rollup', { relation: 'rel', of: 'h', rollup: 'sum' }),
+		property('double', 'Double', 'formula', { expr: 'prop("#total") * 2' }),
+		property('broken', 'Broken', 'rollup', { rollup: 'sum' })
+	],
+	views: [
+		{
+			id: 'pv',
+			name: '',
+			kind: 'table',
+			columns: shownColumns('title', 'rel', 'total', 'double', 'broken'),
+			hideEmpty: false,
+			filter: { op: 'and', items: [{ prop: 'double', is: 'gt', value: 7 }] },
+			sorts: []
+		}
+	]
+};
+
+/** Work (`WK`): each task's hours in Hours, and the other side of Projects' Tasks as Projects. */
+export const WORK: Database = {
+	titleName: 'Task',
+	properties: [property('h', 'Hours', 'number'), property('back', 'Projects', 'relation', { target: 'PR', mirror: 'rel' })],
+	views: [{ id: 'wv', name: '', kind: 'table', columns: shownColumns('title', 'h', 'back'), hideEmpty: false, filter: null, sorts: [] }]
+};
+
+/** Alpha names Draw and Build (5 hours), Beta names Build (3 hours). */
+export const PROJECT_ROWS: Row[] = [row('p1', 'Alpha', new Map([['rel', { rows: ['w1', 'w2'] }]])), row('p2', 'Beta', new Map([['rel', { rows: ['w2'] }]]))];
+
+/** Draw takes 2 hours, Build 3. */
+export const WORK_ROWS: Row[] = [row('w1', 'Draw', new Map([['h', { number: 2 }]])), row('w2', 'Build', new Map([['h', { number: 3 }]]))];

@@ -6,6 +6,7 @@
 import type { Button } from './buttons';
 import type { ChartStored } from './chart';
 import type { DepShift } from './dependencies';
+import type { GroupSettings } from './group';
 import type { StoredForm } from './form';
 import type { Role, SubMode } from './sub-items';
 
@@ -73,6 +74,12 @@ export function isComputed(field: Pick<Field, 'type' | 'computed'>): boolean {
 	return field.computed === true || field.type === 'formula' || field.type === 'rollup' || OWN_FACTS.has(field.type) || holdsNothing(field);
 }
 
+/** Whether `field` is a relation of its database, its other side too, and not a rollup showing a relation's rows, which
+ * its readers see under that type (D-061): what a rollup may read through, a button's step name, a role be given to. */
+export function isRelation(field: Pick<Field, 'type' | 'computed'>): boolean {
+	return field.type === 'relation' && field.computed !== true;
+}
+
 // A button (D-071) holds no value in a row: nothing is written into it, nor read from it by a filter, a sort, a group,
 // a calculation, a CSV, a paste, a formula or a rollup.
 /** Whether `field` holds no value at all: a button. */
@@ -114,9 +121,13 @@ export const CARD_SIZES: readonly CardSize[] = ['small', 'large'];
 /** A gallery's cards shown without a preview (D-062). */
 export const NO_COVER = 'none';
 
+/** The currencies a number may be shown in, each stored as its ISO code in lower case, in the menu's order (D-053). */
+export const CURRENCIES = ['rub', 'usd', 'eur', 'gbp', 'jpy', 'cny', 'krw', 'kzt', 'try', 'inr', 'chf'] as const;
+export type Currency = (typeof CURRENCIES)[number];
+
 /** A number's format; absent: plain. */
-export type NumberFormat = 'comma' | 'percent';
-export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent'];
+export type NumberFormat = 'comma' | 'percent' | Currency;
+export const NUMBER_FORMATS: readonly NumberFormat[] = ['comma', 'percent', ...CURRENCIES];
 
 /** The group of a status option; anything else stored reads `todo`. */
 export type StatusGroup = 'todo' | 'doing' | 'done';
@@ -299,6 +310,13 @@ export interface View {
 	columns: Column[];
 	/** The property grouped by, live and of a type grouped by; a board falls back to the first status, then select. */
 	group?: string;
+	/** How the groups are made (D-072), each setting kept under a key of its own beside `group`; absent: the defaults. */
+	grouping?: GroupSettings;
+	/** The property grouped by within each group (D-072): live, of a type grouped by, not `group`'s; read only beside a
+	 * `group`. Kept on every kind, drawn by a table, a list, a gallery and a board. */
+	subgroup?: string;
+	/** How the groups within groups are made, under keys of their own as `grouping`. */
+	subgrouping?: GroupSettings;
 	hideEmpty: boolean;
 	filter: Filter | null;
 	sorts: Sort[];

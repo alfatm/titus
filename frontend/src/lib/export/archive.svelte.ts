@@ -6,8 +6,9 @@ import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import type { Page, PagesUnder } from '#lib/api/generated';
 import { rowOf } from '#lib/database/rows-api';
-import type { Database, FileRef, Row } from '#lib/database/types';
+import type { Database, FileRef, ReadWords, Row } from '#lib/database/types';
 import { wordsOf } from '#lib/database/ui/labels';
+import type { Worked } from '#lib/database/worked';
 import { crumbsOf, trailOf } from '#lib/editor/breadcrumb';
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { anchoredLinks, anchorIds, workspaceLinks } from '#lib/editor/model/export-links';
@@ -25,7 +26,8 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 import type { TreePage } from '#lib/shell/page-tree';
 import { subtreeIds, treeRows } from '#lib/shell/page-tree';
 import { iconText } from '#lib/ui/page-icon';
-import { NO_DATABASE, databaseCsv, databaseHtml, databaseMarkdown, rowHtml, rowMarkdown, shownHtml, shownMarkdown, shownTable } from './database';
+import { ExportWorld, NO_DATABASE, databaseCsv, databaseHtml, databaseMarkdown, relatedReads, rowHtml, rowMarkdown, shownHtml, shownMarkdown, shownTable } from './database';
+import type { RelatedRead } from './database';
 import { download } from './download';
 import type { ExportFormat } from './export-dialog.svelte';
 import { PrintFailed, endPrint, printDocument, printHtml } from './print';
@@ -521,17 +523,19 @@ function rowOfPage(read: ReadPage, page: Page | undefined, number: number | null
 /** The whole run (D-037): the page and the pages under it read fresh (`under`, a database's rows and the pages under
  * them included); a page that does not stand → `gone`; with sub-pages, more than 200 pages → `too-many` with their
  * number, before any read; every page read (`readPage`, four at a time); each database's rows read (`rows`), and the
- * document of a row's database that the export does not hold (`readPage`), each counted as a page, a failure naming
- * the database; with files, every wanted file fetched
+ * document of a row's database that the export does not hold (`readPage`), then each database those read through a
+ * relation or a rollup (`relatedReads`), document and rows, a round a step further, each counted as a page, a failure
+ * naming the database, one of these deleted for good reading as nothing related; with files, every wanted file fetched
  * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
  * 1 GiB in all, counted as the bytes arrive (a `Content-Length` before them) → `too-large` at once, the reads under
  * way stopped; any page or file not read → `failed` naming all of them, nothing downloaded:
  * a file this tab failed to upload is one not read, files asked for or not, and one it still uploads is named apart,
  * to be waited for: its block holds nothing yet, as a cover still uploading; else one file (one page, nothing fetched,
  * no database) or `zipStored` of every page, CSV and file, downloaded. A database's page is its icon, its title and
- * its table, its CSV beside it; a row's page carries its properties under its title. A database shown in a page is its
- * link and its first view's table (D-073): its document and rows read once, from the export's own reads when the
- * database is in it, else apart, each counted on the progress line, a failure naming it. A PDF fetches no file:
+ * its table, its CSV beside it; a row's page carries its properties under its title; each worked out (`ExportWorld`).
+ * A database shown in a page is its link and its first view's table (D-073): its document and rows read once, from
+ * the export's own reads when the database is in it, else apart, each counted on the progress line, a failure naming
+ * it. A PDF fetches no file:
  * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and an uploaded
  * picture that did not load is a file not read, named with its page. In HTML a block some link leads to carries its id
  * (`linkedBlocks`), and the link lands at it. `progress` hears each page and file read, then each diagram drawn;
@@ -572,8 +576,10 @@ export async function runExport(
 	const placed = placePages(held, found.page.id, opts.subpages, format === 'md' ? 'md' : 'html', untitled, databases);
 	const titles = new Map(pages.map((one) => [one.id, one.title]));
 	const titleOf = (id: string): string | null => titles.get(id) ?? null;
+	/** The titles of the databases read apart, outside the tree, to name one whose rows could not be read. */
+	const apartTitles = new Map<string, string>();
 	const shownTitle = (id: string): string => {
-		const title = titles.get(id) ?? '';
+		const title = titles.get(id) ?? apartTitles.get(id) ?? '';
 		return title === '' ? untitled : title;
 	};
 
@@ -613,6 +619,27 @@ export async function runExport(
 	for (const page of readPages) if (databases.has(page.id)) schemaOf.set(page.id, page.database ?? NO_DATABASE);
 	const rowsOf = new Map<string, Row[]>();
 	const unread = new Set<string>();
+	/** The databases deleted for good that a page shows or a database reads: nothing to write, nothing related. */
+	const deleted = new Set<string>();
+	/** Reads `ask`'s rows or document, counted on the progress line; a failure names it among what could not be read,
+	 * but a database deleted for good, when `goneOk`, is `deleted`. */
+	const readAsk = async (ask: { id: string; rows: boolean }, goneOk: boolean): Promise<void> => {
+		try {
+			if (ask.rows) {
+				rowsOf.set(ask.id, await run.rows(ask.id, signal));
+			} else {
+				const page = await run.readPage(ask.id, signal);
+				schemaOf.set(ask.id, page.database ?? NO_DATABASE);
+				apartTitles.set(ask.id, page.title);
+			}
+		} catch (error) {
+			if (!signal.aborted) console.warn('could not read a database to export', ask.id, error);
+			const gone = error instanceof RpcError && error.is('not_found') && goneOk;
+			(gone ? deleted : unread).add(ask.id);
+		}
+		done += 1;
+		opts.progress(done, total, 'read');
+	};
 	const asks = [
 		...[...tables, ...shownRows].map((id) => ({ id, rows: true })),
 		...[...apart, ...shownSchemas].map((id) => ({ id, rows: false }))
@@ -621,20 +648,33 @@ export async function runExport(
 		total += asks.length;
 		opts.progress(done, total, 'read');
 	}
-	await eachLimited(asks, async (ask) => {
-		try {
-			if (ask.rows) rowsOf.set(ask.id, await run.rows(ask.id, signal));
-			else schemaOf.set(ask.id, (await run.readPage(ask.id, signal)).database ?? NO_DATABASE);
-		} catch (error) {
-			if (!signal.aborted) console.warn('could not read a database to export', ask.id, error);
-			// a database deleted for good and only shown in a page leaves its link, which leads nowhere in the page too
-			const gone = error instanceof RpcError && error.is('not_found') && !tables.includes(ask.id) && !apart.includes(ask.id);
-			if (!gone) unread.add(ask.id);
-		}
-		done += 1;
-		opts.progress(done, total, 'read');
-	});
+	// a database deleted for good and only shown in a page leaves its link, which leads nowhere in the page too
+	await eachLimited(asks, (ask) => readAsk(ask, !tables.includes(ask.id) && !apart.includes(ask.id)));
 	signal.throwIfAborted();
+	// The databases those read through their relations and the rollups over them (D-061), each read once, document and
+	// rows, as far as a rollup reads: a round for each step further, since a database read names the ones past it.
+	const written = [...new Set([...tables, ...apart, ...shown])];
+	const asked = new Set([...unread, ...deleted]);
+	const relatedAsks = (): { id: string; rows: boolean }[] => {
+		const wanted = new Set(written.flatMap((id) => {
+			const database = schemaOf.get(id);
+			return database === undefined ? [] : [...relatedReads(id, database, (target) => schemaOf.get(target))];
+		}));
+		const out = [...wanted].filter((id) => !asked.has(id)).flatMap((id) => [
+			...(schemaOf.has(id) ? [] : [{ id, rows: false }]),
+			...(rowsOf.has(id) ? [] : [{ id, rows: true }])
+		]);
+		for (const ask of out) asked.add(ask.id);
+		return out;
+	};
+	let round = relatedAsks();
+	while (round.length > 0) {
+		total += round.length;
+		opts.progress(done, total, 'read');
+		await eachLimited(round, (ask) => readAsk(ask, true));
+		signal.throwIfAborted();
+		round = relatedAsks();
+	}
 
 	const fetched: Fetched[] = [];
 	const failedFiles: { name: string; page: string }[] = [];
@@ -705,32 +745,49 @@ export async function runExport(
 	if (root === undefined || rootPage === undefined) return { kind: 'gone' };
 	const members = tables.length > 0 || rowIds.length > 0 || shown.length > 0 ? await run.members(signal) : [];
 	const words = wordsOf(members, new Date(), getLocale());
+	/** Each database the export writes worked out (D-057, D-061) over the related databases read above, at the export's
+	 * moment; a related database deleted for good reads as nothing related. */
+	const world = new ExportWorld((target): RelatedRead | undefined => {
+		if (deleted.has(target)) return 'gone';
+		const database = schemaOf.get(target);
+		const rows = rowsOf.get(target);
+		return database === undefined || rows === undefined ? undefined : { database, rows };
+	}, words);
+	const tablesWorked = new Map<string, Worked<ReadWords>>();
+	/** The database `id` and all its rows as the export writes them, worked out once. */
+	const tableOf = (id: string): Worked<ReadWords> => {
+		const kept = tablesWorked.get(id);
+		if (kept !== undefined) return kept;
+		const worked = world.work(id, schemaOf.get(id) ?? NO_DATABASE, rowsOf.get(id) ?? []);
+		tablesWorked.set(id, worked);
+		return worked;
+	};
 	/** `links` writing a database shown in a page as its first view's table under its link (D-073). */
 	const withTables = (links: ExportLinks): ExportLinks => ({
 		...links,
 		table: (id, set, form, within) => {
-			const database = schemaOf.get(id);
-			const rows = rowsOf.get(id);
-			if (database === undefined || rows === undefined) return undefined;
-			const table = shownTable(database, rows, set, words);
+			if (!schemaOf.has(id) || !rowsOf.has(id)) return undefined;
+			const worked = tableOf(id);
+			const table = shownTable(worked.database, worked.rows, set, worked.words);
 			if (table === null) return undefined;
-			return form === 'md' ? shownMarkdown(table, id, words, within) : shownHtml(table, id, words, within);
+			return form === 'md' ? shownMarkdown(table, id, worked.words, within) : shownHtml(table, id, worked.words, within);
 		}
 	});
 	/** What a page of the export holds beside its blocks, in Markdown or HTML: a database's table, a row's properties
 	 * read from its own document and from its database's; nothing for any other page. */
 	const leadOf = (page: ReadPage, links: ExportLinks, md: boolean): string => {
 		if (databases.has(page.id)) {
-			const database = schemaOf.get(page.id) ?? NO_DATABASE;
-			const rows = rowsOf.get(page.id) ?? [];
-			return md ? databaseMarkdown(database, rows, words, links) : databaseHtml(database, rows, words, links);
+			const { database, rows, words: seen } = tableOf(page.id);
+			return md ? databaseMarkdown(database, rows, seen, links) : databaseHtml(database, rows, seen, links);
 		}
 		const parent = databaseOf(page.id);
 		const database = parent === null ? undefined : schemaOf.get(parent);
-		if (database === undefined) return '';
-		const number = rowsOf.get(parent ?? '')?.find((one) => one.id === page.id)?.number ?? null;
-		const row = rowOfPage(page, byId.get(page.id), number);
-		return md ? rowMarkdown(database, row, words, links) : rowHtml(database, row, words, links);
+		if (parent === null || database === undefined) return '';
+		const number = rowsOf.get(parent)?.find((one) => one.id === page.id)?.number ?? null;
+		const worked = world.work(parent, database, [rowOfPage(page, byId.get(page.id), number)]);
+		const [row] = worked.rows;
+		if (row === undefined) return '';
+		return md ? rowMarkdown(worked.database, row, worked.words, links) : rowHtml(worked.database, row, worked.words, links);
 	};
 	/** A page's HTML beside its blocks: a database's icon above its title, then its lead. */
 	const extraOf = (page: ReadPage, links: ExportLinks): PageExtra => {
@@ -782,7 +839,8 @@ export async function runExport(
 		if (page === null) throw new Error(`export: the page ${one.id} was not read`);
 		entries.push({ path: one.path, data: write(page, withTables(archiveLinks(origin, one, placed, fetched, picture, anchors))) });
 		if (one.csv === undefined) return;
-		const csv = databaseCsv(schemaOf.get(one.id) ?? NO_DATABASE, rowsOf.get(one.id) ?? [], words);
+		const worked = tableOf(one.id);
+		const csv = databaseCsv(worked.database, worked.rows, worked.words);
 		entries.push({ path: one.csv, data: csv });
 	});
 	for (const one of fetched) entries.push({ path: one.path, data: one.data });

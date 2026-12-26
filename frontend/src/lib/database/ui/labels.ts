@@ -37,10 +37,12 @@ import {
 } from '@lucide/svelte';
 
 import type { Page } from '#lib/api/generated';
+import type { PageTarget } from '#lib/editor/page-ops';
 import * as m from '#lib/paraglide/messages.js';
 import { pathOf } from '#lib/search/search';
 import { opKind } from '../filter';
-import type { Calc, Field, PropertyType, ReadWords, StatusGroup, ViewKind } from '../types';
+import type { Calc, Currency, Field, NumberFormat, PropertyType, ReadWords, StatusGroup, ViewKind } from '../types';
+import { currencySign } from '../values';
 import type { RelatedTarget } from './cell-ask';
 
 const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
@@ -230,6 +232,29 @@ const GROUP_WORDS: Readonly<Record<StatusGroup, () => string>> = {
 };
 
 /** The name of a status's group. */
+const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
+	plain: m.db_format_plain,
+	comma: m.db_format_comma,
+	percent: m.db_format_percent,
+	rub: m.db_currency_rub,
+	usd: m.db_currency_usd,
+	eur: m.db_currency_eur,
+	gbp: m.db_currency_gbp,
+	jpy: m.db_currency_jpy,
+	cny: m.db_currency_cny,
+	krw: m.db_currency_krw,
+	kzt: m.db_currency_kzt,
+	try: m.db_currency_try,
+	inr: m.db_currency_inr,
+	chf: m.db_currency_chf
+};
+
+/** A number's format in words; a currency by its name and the sign `locale` writes it with (`Dollar ($)`). */
+export function formatLabel(format: NumberFormat | 'plain', locale: string): string {
+	const name = FORMAT_WORDS[format]();
+	return format === 'plain' || format === 'comma' || format === 'percent' ? name : `${name} (${currencySign(format as Currency, locale)})`;
+}
+
 export function statusGroupLabel(group: StatusGroup): string {
 	return GROUP_WORDS[group]();
 }
@@ -266,6 +291,12 @@ export function wordsOf(members: readonly { id: string; name: string }[], now: D
 
 /** The databases of `tree` a relation may name (D-055): the database `self` first (one the tree leaves out, under the
  * words *This database*), then the others in the tree's order, each with the titles above it. */
+/** Every page of the tree as the app's page picker lists one: its title, its icon, its parent's title. */
+export function pageTargets(tree: readonly Page[]): PageTarget[] {
+	const titles = new Map(tree.map((page) => [page.id, page.title]));
+	return tree.map((page) => ({ id: page.id, title: page.title, icon: page.icon ?? null, parentTitle: page.parent_id == null ? '' : (titles.get(page.parent_id) ?? '') }));
+}
+
 export function relatedTargets(tree: readonly Page[], self: string, untitled: string): RelatedTarget[] {
 	const out: RelatedTarget[] = [];
 	for (const page of tree) {

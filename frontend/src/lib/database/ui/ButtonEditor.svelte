@@ -1,30 +1,41 @@
 <!--
 	A button's editor (D-071, offidia's button settings), in its property menu's place: its label, its colour, then its
-	steps in order, each with its settings and, when it would do nothing, why in words. A step moves by its arrows or
-	Alt+↑/↓, is added last from the kinds, and deleted with *Undo* (said by the owner). An edit or an added row sets
+	steps in order, each with its settings and, when it would do nothing, why in words. A step moves by dragging its grip,
+	by ↑/↓ on the grip, by its arrows or Alt+↑/↓, is added last from the kinds, and deleted with *Undo* (said by the
+	owner). The rows of a database a step names pass a filter edited by the view's own filter editor, over that database's
+	properties, with how many pass now; a page to open is chosen by the app's page picker. An edit or an added row sets
 	properties, each with how: emptied, *Today*, *Now*, whoever pressed, a value chosen in its cell's editor or typed
 	(`{{Name}}` in a text replaced by the pressed row's), a number added, a checkbox flipped, the pressed row or a made one
 	in a relation, a list added to or taken from, a copy of another property, a formula's result. Each change is one edit
 	of the database's document, at once; a text when Enter is pressed or the focus leaves it.
 -->
 <script lang="ts">
-	import { ArrowDown, ArrowUp, Plus, Trash2, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2, X } from '@lucide/svelte';
+	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 	import { tick } from 'svelte';
+
+	import { pageLinkEntries } from '#lib/editor/page-block';
+	import IconMark from '#lib/ui/IconMark.svelte';
+	import { openFilterMenu } from '#lib/ui/menu-filter';
 
 	import { COLOR_NAMES } from '#lib/editor/model/schema';
 	import * as m from '#lib/paraglide/messages.js';
 	import { ICON_MAX, MODES, STEP_KINDS, STEPS_MAX, STEP_SETS_MAX, buttonSettable, stepFault, templateToStored, templateToTyped } from '../buttons';
 	import type { ButtonSet, Mode, OpenTarget, Step, StepKind, StepSet, Target } from '../buttons';
 	import type { DatabaseEdit } from '../edit';
+	import { applyFilter, cleanFilter } from '../filter';
 	import { fieldsOf } from '../formula/columns';
 	import { toStored, toTyped } from '../formula/names';
-	import { TITLE, fieldOf } from '../types';
-	import type { Database, Field, ReadWords } from '../types';
+	import { TITLE, fieldMap, fieldOf, isRelation } from '../types';
+	import type { Database, Field, Filter, ReadWords } from '../types';
 	import { kindOf } from '../values';
 	import { buttonSetWords, faultWords, kindWords, setsDatabase } from './button-words';
 	import type { ButtonWords } from './button-words';
 	import type { CellAsk, Relations } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
+	import { dragRow } from './drag-order';
+	import { countConditions } from './filter-edit';
+	import FilterPopover from './FilterPopover.svelte';
 	import { fieldName } from './labels';
 
 	let {
@@ -64,7 +75,7 @@
 	const world = $derived({ id: selfId, database, other: (db: string) => relations?.database(db) ?? relations?.state(db) ?? 'reading' });
 	/** The other databases a step may name. */
 	const others = $derived((relations?.databases() ?? []).filter((one) => one.id !== selfId));
-	const relationsHere = $derived(database.properties.filter((p) => p.type === 'relation' && p.target !== undefined));
+	const relationsHere = $derived(database.properties.filter((p) => isRelation(p) && p.target !== undefined));
 	const COLOR_WORDS: Readonly<Record<string, () => string>> = {
 		gray: m.db_color_gray,
 		brown: m.db_color_brown,
@@ -127,6 +138,28 @@
 		void moveStep(i, event.key === 'ArrowUp' ? -1 : 1);
 	}
 
+	/** The steps' elements, in order: what a drag of a grip measures. */
+	let list = $state<HTMLOListElement | undefined>(undefined);
+	const stepRows = (): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>(':scope > [data-btn-step]') ?? [])];
+
+	/** A step dragged from place `from` dropped at `to` among the others, the focus on its grip. */
+	async function dropStep(from: number, to: number): Promise<void> {
+		const step = steps[from];
+		if (step === undefined) return;
+		const others = steps.filter((one) => one.id !== step.id);
+		buttons.moveStep(prop, step.id, to === 0 ? null : (others[to - 1]?.id ?? null));
+		await tick();
+		document.getElementById(`${uid}-${step.id}`)?.querySelector<HTMLElement>('.grip')?.focus();
+	}
+
+	function onGripKey(event: KeyboardEvent, i: number): void {
+		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+		event.preventDefault();
+		event.stopPropagation();
+		const to = i + (event.key === 'ArrowUp' ? -1 : 1);
+		if (to >= 0 && to < steps.length) void dropStep(i, to);
+	}
+
 	function deleteStep(i: number): void {
 		const step = steps[i];
 		if (step !== undefined && buttons.deleteStep(prop, step.id)) ondeleted?.(m.db_btn_step_n({ n: i + 1, kind: kindWords(step.kind) }));
@@ -180,16 +213,84 @@
 		return target.of;
 	}
 
-	function reopen(step: Step, key: string): void {
+	function reopen(step: Step, key: string, at: HTMLSelectElement): void {
 		if (step.kind !== 'open') return;
-		const target: OpenTarget = key.startsWith('made:')
-			? { of: 'made', step: key.slice(5) }
-			: key === 'url'
-				? { of: 'url', url: step.target.of === 'url' ? step.target.url : '' }
-				: key === 'page' && step.target.of === 'page'
-					? step.target
-					: { of: 'this' };
+		// a page is stored only once picked: the picker closed with none leaves the step as it was
+		if (key === 'page') {
+			if (step.target.of !== 'page') pickPage(step, at, () => (at.value = openKey(step.target)));
+			return;
+		}
+		const target: OpenTarget = key.startsWith('made:') ? { of: 'made', step: key.slice(5) } : key === 'url' ? { of: 'url', url: step.target.of === 'url' ? step.target.url : '' } : { of: 'this' };
 		buttons.setStep(prop, step.id, { kind: 'open', target });
+	}
+
+	// ---- The filter of a database's rows ----
+
+	/** The database whose rows target `target` names, as read; undefined while it cannot be read. */
+	function filteredDatabase(target: Target): { id: string; database: Database } | undefined {
+		if (target.of !== 'db') return undefined;
+		const id = target.db ?? selfId;
+		const read = target.db === null || target.db === selfId ? database : relations?.database(target.db);
+		return read === undefined ? undefined : { id, database: read };
+	}
+
+	// the rows of each database a step filters are read, so how many pass is said
+	$effect(() => {
+		const dbs = steps.flatMap((step) => ((step.kind === 'edit' || step.kind === 'icon') && step.target.of === 'db' ? [step.target.db ?? selfId] : []));
+		if (dbs.length > 0 && selfId !== '') relations?.hold?.(dbs);
+	});
+
+	/** How many rows of `db` pass `filter` now; undefined while its rows are not read. */
+	function passing(db: { id: string; database: Database }, filter: Filter | null): number | undefined {
+		const rows = relations?.rows(db.id);
+		if (rows === undefined) return undefined;
+		return applyFilter(rows, cleanFilter(filter, fieldMap(db.database)), db.database, words).length;
+	}
+
+	/** The step whose filter stands open, and what it opened from. */
+	let filterAt = $state<{ step: string; anchor: HTMLElement } | null>(null);
+	const filterStep = $derived(filterAt === null ? undefined : steps.find((one) => one.id === filterAt?.step));
+	const filterTarget = $derived(filterStep !== undefined && (filterStep.kind === 'edit' || filterStep.kind === 'icon') ? filterStep.target : undefined);
+	const filterDb = $derived(filterTarget === undefined ? undefined : filteredDatabase(filterTarget));
+
+	function setFilter(filter: Filter | null): void {
+		const step = filterStep;
+		if (step === undefined || (step.kind !== 'edit' && step.kind !== 'icon') || step.target.of !== 'db') return;
+		buttons.setStep(prop, step.id, { kind: step.kind, target: { of: 'db', db: step.target.db, filter } });
+	}
+
+	// ---- A page to open ----
+
+	/** Whether the page picker stands open: the menu holding this editor stays while it does. */
+	let pickingPage = false;
+	export function picking(): boolean {
+		return pickingPage;
+	}
+
+	/** Open the app's page picker under `at`; the page picked is what step `step` opens. `unpicked`: run when it closes
+	 * with none picked. */
+	function pickPage(step: Step, at: HTMLElement, unpicked?: () => void): void {
+		pickingPage = true;
+		let picked = false;
+		openFilterMenu({
+			under: at.getBoundingClientRect(),
+			placeholder: m.page_link_placeholder(),
+			label: m.db_btn_pick_page(),
+			onClose: () => {
+				pickingPage = false;
+				if (!picked) unpicked?.();
+			},
+			entries: (query) =>
+				pageLinkEntries(relations?.pages?.() ?? [], query, (page) => {
+					picked = true;
+					buttons.setStep(prop, step.id, { kind: 'open', target: { of: 'page', page: page.id } });
+				})
+		});
+	}
+
+	/** The page a step opens as the tree names it; undefined when the tree does not hold it. */
+	function pageNamed(page: string): { title: string; icon: string | null } | undefined {
+		return relations?.pages?.()?.find((one) => one.id === page);
 	}
 
 	/** A typed text with `{{Name}}`s, stored with ids; a name no property has is said and nothing is stored. */
@@ -472,13 +573,23 @@
 	{#if steps.length === 0}
 		<p class="hint">{m.db_btn_empty()}</p>
 	{/if}
-	<ol class="steps" aria-labelledby={`${uid}-steps`}>
+	<ol class="steps" aria-labelledby={`${uid}-steps`} bind:this={list}>
 		{#each steps as step, i (step.id)}
 			{@const fault = stepFault(steps, i, world, words)}
 			{@const into = setsDatabase(step, steps, bw)}
 			<li class="step" data-btn-step={step.id}>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions: the step is focused to be moved by Alt+arrows -->
 				<div class="sh" id={`${uid}-${step.id}`} tabindex="0" role="group" aria-label={m.db_btn_step_n({ n: i + 1, kind: kindWords(step.kind) })} onkeydown={(event) => onStepKey(event, i)}>
+					<button
+						type="button"
+						class="ib grip"
+						title={m.db_order_drag()}
+						aria-label={m.db_btn_move_step({ n: i + 1 })}
+						aria-keyshortcuts="ArrowUp ArrowDown"
+						onpointerdown={(event) => dragRow(event, i, stepRows, (from, to) => void dropStep(from, to))}
+						onkeydown={(event) => onGripKey(event, i)}
+						data-btn-grip><GripVertical size={14} aria-hidden="true" /></button
+					>
 					<span class="no">{i + 1}.</span>
 					<span class="lb">{kindWords(step.kind)}</span>
 					<button type="button" class="ib" disabled={i === 0} title={m.db_btn_move_up()} aria-label={m.db_btn_move_up()} onclick={() => void moveStep(i, -1)} data-btn-up><ArrowUp size={14} aria-hidden="true" /></button>
@@ -506,6 +617,23 @@
 							{/each}
 						</select>
 					</label>
+					{@const filtered = filteredDatabase(step.target)}
+					{#if step.target.of === 'db' && filtered !== undefined}
+						{@const filter = step.target.filter}
+						{@const n = passing(filtered, filter)}
+						<div class="row">
+							<span class="lb">{m.db_btn_filter()}</span>
+							<button
+								type="button"
+								class="val narrow"
+								aria-haspopup="dialog"
+								aria-expanded={filterAt?.step === step.id}
+								onclick={(event) => (filterAt = { step: step.id, anchor: event.currentTarget })}
+								data-btn-filter>{filter === null || countConditions(filter) === 0 ? m.db_btn_filter_none() : m.db_btn_filter_some({ n: countConditions(filter) })}</button
+							>
+							{#if n !== undefined}<span class="count" data-btn-filter-count>{m.db_btn_rows_now({ n })}</span>{/if}
+						</div>
+					{/if}
 				{/if}
 				{#if step.kind === 'icon'}
 					<label class="row">
@@ -539,17 +667,27 @@
 					{@const target = step.target}
 					<label class="row">
 						<span class="lb">{m.db_btn_step_open()}</span>
-						<select class="sel" value={openKey(target)} onchange={(event) => reopen(step, event.currentTarget.value)} data-btn-open>
+						<select class="sel" value={openKey(target)} onchange={(event) => reopen(step, event.currentTarget.value, event.currentTarget)} data-btn-open>
 							<option value="this">{m.db_btn_t_this()}</option>
 							{#each madeBefore(i) as made (made.id)}
 								<option value={`made:${made.id}`}>{m.db_btn_t_made({ n: String(stepNumber(made.id)) })}</option>
 							{/each}
-							{#if target.of === 'page'}
+							{#if relations?.pages !== undefined || target.of === 'page'}
 								<option value="page">{m.db_btn_t_page()}</option>
 							{/if}
 							<option value="url">{m.db_btn_url()}</option>
 						</select>
 					</label>
+					{#if target.of === 'page'}
+						{@const named = pageNamed(target.page)}
+						<div class="row">
+							<button type="button" class="val page" aria-label={m.db_btn_pick_page()} onclick={(event) => pickPage(step, event.currentTarget)} data-btn-page
+								>{#if named === undefined}{m.db_btn_t_page()}{:else}<IconMark value={named.icon} size={14} /><span
+										>{named.title === '' ? words.untitled : named.title}</span
+									>{/if}</button
+							>
+						</div>
+					{/if}
 					{#if target.of === 'url'}
 						{@const at = `${step.id} url`}
 						<input
@@ -734,6 +872,20 @@
 		</label>
 	{/if}
 </div>
+<Popover
+	bind:open={() => filterAt !== null, () => {}}
+	onOpenChange={(next) => {
+		if (!next) filterAt = null;
+	}}
+>
+	{#if filterAt !== null && filterTarget?.of === 'db' && filterDb !== undefined}
+		<PopoverContent class="db-pop" anchor={filterAt.anchor} side="bottom" align="start" sideOffset={4} aria-label={m.db_filter_label()}>
+			<div class="fbox" data-btn-filter-popover>
+				<FilterPopover filter={filterTarget.filter} database={filterDb.database} {words} {members} related={relations} onchange={setFilter} />
+			</div>
+		</PopoverContent>
+	{/if}
+</Popover>
 {#if valueAt !== null && valueAsk !== null}
 	{#key valueAt.seq}
 		<CellEditor ask={valueAsk} anchor={valueAt.anchor} />
@@ -891,6 +1043,50 @@
 		font-size: 13px;
 		text-align: left;
 		cursor: pointer;
+	}
+
+	.val.narrow {
+		width: auto;
+		flex: 1;
+	}
+
+	.val.page {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.count {
+		font-size: 12px;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+
+	.fbox {
+		max-height: min(70vh, 520px);
+		overflow: auto;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		padding: 8px;
+	}
+
+	.step:global(.dragging) {
+		opacity: 0.5;
+	}
+
+	.step:global(.drop-before) {
+		box-shadow: 0 -2px 0 var(--accent);
+	}
+
+	.step:global(.drop-after) {
+		box-shadow: 0 2px 0 var(--accent);
+	}
+
+	.grip {
+		cursor: grab;
+		touch-action: none;
 	}
 
 	.add {

@@ -195,6 +195,46 @@ describe('RelatedDatabases', () => {
 		expect(h.calls.filter((c) => c.kind === 'read')).toHaveLength(1);
 	});
 
+	// Mutation: a database further away joined though no rollup reads it, not joined once the related database's
+	// properties say a rollup there reads it, or joined past three databases away (D-061).
+	it('joins a database further away only when a rollup reads it', async () => {
+		const THIRD = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+		const h = harness();
+		const tasksDoc = new Y.Doc();
+		const tasksEdit = new DatabaseEdit(tasksDoc);
+		const toThird = tasksEdit.addRelation({ target: THIRD, name: 'Third' }) as string;
+		const counted = tasksEdit.addProperty({ type: 'rollup', name: 'Counted' }) as string;
+		tasksEdit.setRollup(counted, { relation: toThird, of: 'title', rollup: 'count_all' });
+		const projectsDoc = new Y.Doc();
+		const projectsEdit = new DatabaseEdit(projectsDoc);
+		const toTasks = projectsEdit.addRelation({ target: TASKS, name: 'Tasks' }) as string;
+		h.related.follow(readDatabase(projectsDoc));
+		Y.applyUpdate((h.pages.get(TASKS) as FakePage).doc, Y.encodeStateAsUpdate(tasksDoc));
+		await settle();
+		expect(h.joined).toEqual([TASKS]);
+		const total = projectsEdit.addProperty({ type: 'rollup', name: 'Total' }) as string;
+		projectsEdit.setRollup(total, { relation: toTasks, of: counted, rollup: 'sum' });
+		h.related.follow(readDatabase(projectsDoc));
+		expect(h.joined).toEqual([TASKS, THIRD]);
+		// a rollup there named later is followed as the related databases' properties change: three away is read, four not
+		const [FOURTH, FIFTH] = ['d', 'e'].map((k) => `${k.repeat(8)}-${k.repeat(4)}-4${k.repeat(3)}-8${k.repeat(3)}-${k.repeat(12)}`);
+		const third = new DatabaseEdit((h.pages.get(THIRD) as FakePage).doc);
+		const toFourth = third.addRelation({ target: FOURTH, name: 'Fourth' }) as string;
+		const far = third.addProperty({ type: 'rollup', name: 'Far' }) as string;
+		third.setRollup(far, { relation: toFourth, of: 'title', rollup: 'count_all' });
+		tasksEdit.setRollup(counted, { of: far, rollup: 'sum' });
+		Y.applyUpdate((h.pages.get(TASKS) as FakePage).doc, Y.encodeStateAsUpdate(tasksDoc));
+		await settle();
+		expect(h.joined).toEqual([TASKS, THIRD, FOURTH]);
+		const fourth = new DatabaseEdit((h.pages.get(FOURTH) as FakePage).doc);
+		const toFifth = fourth.addRelation({ target: FIFTH, name: 'Fifth' }) as string;
+		const past = fourth.addProperty({ type: 'rollup', name: 'Past' }) as string;
+		fourth.setRollup(past, { relation: toFifth, of: 'title', rollup: 'count_all' });
+		third.setRollup(far, { of: past, rollup: 'sum' });
+		await settle();
+		expect(h.joined).toEqual([TASKS, THIRD, FOURTH]);
+	});
+
 	// Mutation: a related row answered before its database is read (it would be dropped as in the trash); a row the
 	// rows do not hold answered as standing; a database in the trash, refused, or deleted read as still being read.
 	it('reads a related database late, refused, deleted or in the trash', async () => {

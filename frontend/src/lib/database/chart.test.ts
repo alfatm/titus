@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { CHART_MAX_SERIES, chartFigures, chartOf, chartWaits, markOf, niceTicks, readChart, valueRange } from './chart';
+import { CHART_MAX_SERIES, chartFigures, chartOf, chartWaits, markOf, niceTicks, readChart, tickLabel, valueRange } from './chart';
 import type { ChartStored, Figures } from './chart';
 import { DatabaseEdit } from './edit';
 import { readDatabase } from './read';
@@ -397,5 +397,15 @@ describe('the scale', () => {
 		expect(valueRange(figures(rows, db, { y: 'hours' }), 'bar')).toEqual([0, 2]);
 		expect(valueRange(figures(rows, db, { y: 'hours', series: 'tags' }), 'bar')).toEqual([-4, 6]);
 		expect(valueRange(figures(rows, db, { y: 'hours', x: 'tags' }), 'bar')).toEqual([-4, 6]);
+	});
+});
+
+describe('an axis of money', () => {
+	// Mutation: the currency's sign left off a tick, or a large tick not made compact.
+	it("writes its ticks with the currency's sign", () => {
+		expect(tickLabel(250, 'en', 'usd')).toBe('$250');
+		expect(tickLabel(12_500, 'en', 'eur')).toBe('€12.5K');
+		expect(tickLabel(250, 'en', 'comma')).toBe('250');
+		expect(tickLabel(250, 'en')).toBe('250');
 	});
 });

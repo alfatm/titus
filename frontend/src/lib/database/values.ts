@@ -9,6 +9,7 @@
 import { dateLabel, parseDate } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
 import {
+	CURRENCIES,
 	FILES_MAX,
 	FILE_LINK_MAX,
 	FILE_NAME_MAX,
@@ -22,7 +23,7 @@ import {
 	isComputed,
 	validId
 } from './types';
-import type { Field, FileRef, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
+import type { Currency, Field, FileRef, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
 
 /** A member's or a page's id as the server writes one; it reads no other spelling (`model::values`). */
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -370,10 +371,80 @@ export function momentDay(moment: string): string | undefined {
 	return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`;
 }
 
+// ---- Money -----------------------------------------------------------------------------------------------------------
+
+/** What each currency is written with besides its code: the signs `Intl` writes for it (narrow and plain, English and
+ * Russian). `¥` alone is the yen's: a yuan is written `CN¥`. */
+const CURRENCY_SIGNS: Readonly<Record<Currency, readonly string[]>> = {
+	rub: ['₽'],
+	usd: ['US$', '$'],
+	eur: ['€'],
+	gbp: ['£'],
+	jpy: ['¥'],
+	cny: ['CN¥'],
+	krw: ['₩'],
+	kzt: ['₸'],
+	try: ['₺'],
+	inr: ['₹'],
+	chf: []
+};
+
+/** The currencies whose amounts carry no decimals. */
+const WHOLE_CURRENCIES: ReadonlySet<Currency> = new Set(['jpy', 'krw']);
+
+const escaped = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Every sign and code, longest first, so that `US$` is taken before `$`, each with what finds it before a number
+ * (after its minus, if any) or after it; codes in any case. */
+const MONEY_MARKS: ReadonlyArray<{ mark: string; currency: Currency; at: RegExp }> = CURRENCIES.flatMap((currency) =>
+	[...CURRENCY_SIGNS[currency], currency.toUpperCase()].map((mark) => ({
+		mark,
+		currency,
+		at: new RegExp(`^[-+]?\\s*${escaped(mark)}\\s*[-+]?[\\d.,]|[\\d.,]\\s*${escaped(mark)}$`, 'i')
+	}))
+).sort((a, b) => b.mark.length - a.mark.length);
+const MARKS = MONEY_MARKS.map((m) => escaped(m.mark)).join('|');
+/** A mark before the number (after its minus, if any) or after it. */
+const MONEY_RE = new RegExp(`^([-+]?)\\s*(?:${MARKS})\\s*(?=[-+]?[\\d.,])|(?<=[\\d.,%])\\s*(?:${MARKS})$`, 'i');
+
+/** The currency a typed amount names by its sign or its code, before the number or after it; undefined for none. */
+export function currencyIn(text: string): Currency | undefined {
+	const s = text.trim();
+	return MONEY_MARKS.find((m) => m.at.test(s))?.currency;
+}
+
+const moneyFormats = new Map<string, Intl.NumberFormat>();
+
+/** An amount as `locale` writes `currency`, with its narrow sign: two decimals where it has any, none where it is
+ * whole, none ever for a currency without them. */
+function formatMoney(n: number, currency: Currency, locale: string): string {
+	const digits = WHOLE_CURRENCIES.has(currency) || Number.isInteger(n) ? 0 : 2;
+	const key = `${locale}|${currency}|${digits}`;
+	let made = moneyFormats.get(key);
+	if (made === undefined) {
+		made = new Intl.NumberFormat(locale, {
+			style: 'currency',
+			currency: currency.toUpperCase(),
+			currencyDisplay: 'narrowSymbol',
+			minimumFractionDigits: digits,
+			maximumFractionDigits: digits
+		});
+		moneyFormats.set(key, made);
+	}
+	return made.format(n);
+}
+
+/** The sign `locale` writes `currency` with, its narrow one (`$`, `₽`, `CHF`). */
+export function currencySign(currency: Currency, locale: string): string {
+	const parts = new Intl.NumberFormat(locale, { style: 'currency', currency: currency.toUpperCase(), currencyDisplay: 'narrowSymbol' }).formatToParts(0);
+	return parts.find((p) => p.type === 'currency')?.value ?? currency.toUpperCase();
+}
+
 /** A number as its format writes it in `locale`: plain as it is, `comma` with the language's grouping, `percent`
- * with a `%` after; every digit it holds is shown, never rounded to the language's three. */
+ * with a `%` after, a currency as the language writes an amount of it; every digit a plain, grouped or percent
+ * number holds is shown, never rounded to the language's three. */
 export function formatNumber(n: number, format: NumberFormat | undefined, locale: string): string {
 	if (format === undefined) return String(n);
+	if (format !== 'comma' && format !== 'percent') return formatMoney(n, format, locale);
 	const grouped = n.toLocaleString(locale, { maximumFractionDigits: 20 });
 	return format === 'percent' ? `${grouped}%` : grouped;
 }
@@ -461,10 +532,10 @@ export interface Parsed {
 	newOptions: string[];
 }
 
-/** A number as people type it: spaces, a currency sign and a trailing `%` left out; `1,234.5` with its thousands
- * marks, `1,5` with a decimal comma. */
+/** A number as people type it: spaces, a currency's sign or code before it or after, and a trailing `%` left out;
+ * `1,234.5` with its thousands marks, `1,5` with a decimal comma. */
 export function typedNumber(text: string): number | undefined {
-	let s = text.replace(/\s/g, '').replace(/^[$€£₽₩]|[$€£₽₩]$/g, '');
+	let s = text.trim().replace(MONEY_RE, '$1').replace(/\s/g, '');
 	if (s.endsWith('%')) s = s.slice(0, -1);
 	if (/^[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
 	else if (/^[-+]?\d+,\d+$/.test(s)) s = s.replace(',', '.');

@@ -439,7 +439,7 @@ export interface Member {
 }
 
 /** How a number is shown. */
-export type NumberFormat = 'comma' | 'percent'
+export type NumberFormat = 'comma' | 'percent' | 'rub' | 'usd' | 'eur' | 'gbp' | 'jpy' | 'cny' | 'krw' | 'kzt' | 'try' | 'inr' | 'chf'
 
 /** A page: one node of the workspace tree. */
 export interface Page {

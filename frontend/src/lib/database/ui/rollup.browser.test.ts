@@ -177,7 +177,7 @@ describe('a rollup in a view', () => {
 
 		await userEvent.selectOptions(select('relation') as HTMLSelectElement, t.parts);
 		await expect.poll(() => readDatabase(t.doc).properties[2]).toMatchObject({ relation: t.parts, of: 'title' });
-		await expect.poll(() => choices('of')).toEqual(['Title', 'Hours']);
+		await expect.poll(() => choices('of')).toEqual(['Title', 'Hours', 'Parts']);
 		expect(choices('calc')).not.toContain('Sum');
 		await userEvent.selectOptions(select('of') as HTMLSelectElement, t.hours);
 		await expect.poll(() => choices('calc')).toContain('Sum');
@@ -185,6 +185,53 @@ describe('a rollup in a view', () => {
 		await expect.poll(() => readDatabase(t.doc).properties[2]).toMatchObject({ relation: t.parts, of: t.hours, rollup: 'sum' });
 		await expect.poll(() => text(cellOf(v.container, r1, made.id))).toBe('5');
 		expect(text(cellOf(v.container, r2, made.id))).toBe('');
+	});
+
+	it('is made over another rollup from the menu, and shows what that one comes to (D-061)', async () => {
+		// Mutation: a rollup of the related database not offered as what to read, offered under its own type so that
+		// no sum fits it, or the column worked out over what the related rows hold under its id (nothing).
+		const t = withTotal();
+		const rows = [t.rows[0], stored(r2, 'Two', { [t.hours]: { number: 2 }, [t.parts]: { rows: [r3] } }), t.rows[2]];
+		const grand = t.edit.addProperty({ type: 'rollup', name: 'Grand' }) as string;
+		const v = mountView(t.doc, rows);
+		await expect.poll(() => headOf(v.container, grand)).toBeTruthy();
+		await userEvent.click(headOf(v.container, grand) as HTMLElement);
+		await expect.poll(() => select('relation')).toBeTruthy();
+		await userEvent.selectOptions(select('relation') as HTMLSelectElement, t.parts);
+		await expect.poll(() => choices('of')).toEqual(['Title', 'Hours', 'Parts', 'Total']);
+		await userEvent.selectOptions(select('of') as HTMLSelectElement, t.total);
+		await expect.poll(() => choices('calc')).toContain('Sum');
+		await userEvent.selectOptions(select('calc') as HTMLSelectElement, 'sum');
+		await expect.poll(() => readDatabase(t.doc).properties.find((p) => p.id === grand)).toMatchObject({ relation: t.parts, of: t.total, rollup: 'sum' });
+		// One's parts are Two (its own total: Three's 3 hours) and Three (no parts)
+		await expect.poll(() => text(cellOf(v.container, r1, grand))).toBe('3');
+		expect(text(cellOf(v.container, r1, t.total))).toBe('5');
+	});
+
+	it('shows a relation’s rows without passing for a relation in its own menu or another rollup’s', async () => {
+		// Mutation: a rollup seen under the type relation given a relation's settings (*Show on the other database* would
+		// make an other side of a rollup), or offered as the relation another rollup reads through.
+		const t = withTotal();
+		t.edit.setRollup(t.total, { of: t.parts, rollup: 'show' });
+		const rows = [t.rows[0], stored(r2, 'Two', { [t.parts]: { rows: [r3] } }), t.rows[2]];
+		const v = mountView(t.doc, rows);
+		await expect.poll(() => text(cellOf(v.container, r1, t.total))).toBe('Three');
+		await userEvent.click(headOf(v.container, t.total) as HTMLElement);
+		await expect.poll(() => select('relation')).toBeTruthy();
+		expect(choices('relation')).toEqual(['Parts']);
+		expect(document.querySelector('[data-relation-of]')).toBeNull();
+		expect(document.querySelector('[data-relation-show-other]')).toBeNull();
+	});
+
+	it('marks a rollup that comes back to itself, never hangs', async () => {
+		// Mutation: a rollup over itself through a relation of its database to itself worked out without end, or shown
+		// with no mark.
+		const t = withTotal();
+		t.edit.setRollup(t.total, { of: t.total });
+		const v = mountView(t.doc, t.rows);
+		await expect.poll(() => headOf(v.container, t.total)?.querySelector('[data-formula-fault]')?.getAttribute('aria-label')).toBe(
+			'The rollup has a fault: It comes back to itself through the rollups it reads'
+		);
 	});
 
 	it('says what to make first in a database with no relation', async () => {

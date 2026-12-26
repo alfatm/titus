@@ -118,6 +118,16 @@ describe("a row's plan", () => {
 		expect(names(full.sections[0].fields)).toEqual(['D']);
 		expect(names(full.hidden)).toEqual(['C']);
 	});
+
+	// Mutation: a button, which holds no value, read as empty and hidden by *Hide when empty*.
+	it('never hides a button when empty', () => {
+		const { doc, edit } = fresh();
+		const button = edit.addProperty({ type: 'button', name: 'Close' }) as string;
+		edit.setRowHide(button, 'empty');
+		const plan = planRow(readRowLayout(doc), readDatabase(doc).properties, row('r1'));
+		expect(plan.first.map((f) => f.name)).toContain('Close');
+		expect(plan.hidden.map((f) => f.name)).not.toContain('Close');
+	});
 });
 
 describe('moving a property', () => {

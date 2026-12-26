@@ -6,7 +6,7 @@
 
 import { TITLE_MAX_CHARS } from '#lib/import/fit';
 import { DATABASE_ROWS_MAX } from '#lib/import/read';
-import { TITLE_NAMES, cellValue, csvPlain, cutText, guessType } from './csv';
+import { TITLE_NAMES, cellValue, csvPlain, cutText, guessFormat, guessType } from './csv';
 import type { LeftWhy } from './csv';
 import { NAME_MAX, PROPERTIES_MAX, TITLE, isComputed, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value } from './types';
@@ -304,7 +304,8 @@ export function planCsv(
 		if (name.length > NAME_MAX) leftOf('name_cut', col);
 		const cells = body.map((r) => (r[col] ?? '').trim()).filter((text) => text !== '');
 		const made: Property = { id: newId(), name: name.slice(0, NAME_MAX), type: guessType(cells), options: [] };
-		if (made.type === 'number' && cells.every((text) => text.endsWith('%'))) made.format = 'percent';
+		const format = made.type === 'number' ? guessFormat(cells) : undefined;
+		if (format !== undefined) made.format = format;
 		plan.properties.push(made);
 		targets.set(col, { property: made, fresh: true });
 	});

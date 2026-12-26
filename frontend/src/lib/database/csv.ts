@@ -8,9 +8,9 @@
 import { dateText } from '#lib/editor/model/date';
 import { exportName } from '#lib/editor/model/markdown';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { NO, YES, filesText, momentOf, numberIn, parseValue, relatedTitles, rowNumberLabel, rowValue, typedDate, typedNumber } from './values';
+import { NO, YES, currencyIn, filesText, momentOf, numberIn, parseValue, relatedTitles, rowNumberLabel, rowValue, typedDate, typedNumber } from './values';
 import { NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, isComputed, newId } from './types';
-import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
+import type { Database, Field, NumberFormat, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
  * range's end after an arrow, options and people by name, a moment as the server sent it; a relation's rows by their
@@ -144,6 +144,15 @@ function isAmount(text: string): boolean {
 	return grouped && text.replace(/\D/g, '').length <= 15;
 }
 
+/** The format a new number column of `cells` (its filled ones) is shown in: the currency every cell names by one sign
+ * or code, a percent where every cell ends in `%`; plain otherwise, mixed signs among them. */
+export function guessFormat(cells: readonly string[]): NumberFormat | undefined {
+	const currency = cells.length === 0 ? undefined : currencyIn(cells[0] ?? '');
+	if (currency !== undefined && cells.every((text) => currencyIn(text) === currency)) return currency;
+	if (cells.length > 0 && cells.every((text) => text.endsWith('%'))) return 'percent';
+	return undefined;
+}
+
 /** offidia's `inferType`, the first wave's types: numbers, ticks, dates, links, addresses, short comma lists, few
  * repeated words; else text. A type is guessed only when every cell reads as its value. */
 export function guessType(cells: readonly string[]): PropertyType {
@@ -221,7 +230,8 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 		}
 		const cells = body.map((r) => (r[col] ?? '').trim()).filter((text) => text !== '');
 		const property: Property = { id: newId(), name: cut, type: guessType(cells), options: [] };
-		if (property.type === 'number' && cells.every((text) => text.endsWith('%'))) property.format = 'percent';
+		const format = property.type === 'number' ? guessFormat(cells) : undefined;
+		if (format !== undefined) property.format = format;
 		out.properties.push(property);
 		targets.set(col, { property, fresh: true });
 	});

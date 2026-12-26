@@ -19,13 +19,16 @@ import { api } from '#lib/api';
 import type { DatabaseRow, Page, PagePlace } from '#lib/api/generated';
 import { goto } from '$app/navigation';
 import { panelShown } from '#lib/shell/row-panel.svelte';
+import { ButtonEdit } from '#lib/database/buttons';
 import { DatabaseEdit } from '#lib/database/edit';
+import { TITLE } from '#lib/database/types';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
 import { clientFrame, editFrame, FakeSocket, STORED, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
+import type { TrashedDeps } from './trashed-page.svelte';
 
 /** The navigation guards the views registered, newest last: SvelteKit's router is not here to call them. */
 const guards = vi.hoisted(() => [] as ((navigation: unknown) => void)[]);
@@ -98,7 +101,8 @@ const open: View[] = [];
 
 /** The open page of a fresh row. `parent`: what `places` says stands above it — the database (a row), or an ordinary
  * page (no row); or `template`: the page is a row template of the database (D-060), with nothing above it. */
-function mountRow(parent: 'database' | 'page' | 'template' = 'database'): View {
+function mountRow(parent: 'database' | 'page' | 'template' = 'database', trashed?: Partial<TrashedDeps>): View {
+	// `trashed`: the row is opened in the trash, its newest version read through these
 	rowCount += 1;
 	// a page id as the server draws it: a relation's value names nothing else
 	const id = `00000000-0000-4000-8000-${String(rowCount).padStart(12, '0')}`;
@@ -116,7 +120,7 @@ function mountRow(parent: 'database' | 'page' | 'template' = 'database'): View {
 			(one): PagePlace =>
 				parent === 'template'
 					? { page: { ...pageOf(one, 'Row', false, null), template: true, template_of: DB }, standing: true, above: [] }
-					: { page: pageOf(one, 'Row', false, above.id), standing: true, above: [above] }
+					: { page: pageOf(one, 'Row', false, above.id), standing: trashed === undefined, above: [above] }
 		)
 	);
 	vi.spyOn(api.databasesservice.rows, 'call').mockImplementation(async () => []);
@@ -132,13 +136,15 @@ function mountRow(parent: 'database' | 'page' | 'template' = 'database'): View {
 			viewProps: {
 				id,
 				hash: '',
+				trashed,
 				deps: {
 					open: (url: string) => {
 						const socket = new FakeSocket();
 						sockets.push({ url, socket });
 						return socket;
 					},
-					check: async (): Promise<CheckAnswer> => 'retry',
+					// a page opened in the trash: the room never opens, and the check says it is gone
+					check: async (): Promise<CheckAnswer> => (trashed === undefined ? 'retry' : 'gone'),
 					loc: { protocol: 'https:', host: 'test.example' }
 				}
 			}
@@ -799,3 +805,169 @@ function sentPlace(v: View, db: Y.Doc, prop: string): unknown {
 function sentHide(v: View, db: Y.Doc, prop: string): unknown {
 	return sentDb(v, db).getMap<Y.Map<unknown>>('props').get(prop)?.get('hide');
 }
+
+describe("a button on a row's page (D-071)", () => {
+	const LOG = '0d1e2f3a-4b5c-4d6e-8f70-0000000000d2';
+	const OTHER_ROW = '0d1e2f3a-4b5c-4d6e-8f70-0000000000a1';
+
+	const buttonEl = (v: View, prop: string): HTMLButtonElement | null => v.container.querySelector<HTMLButtonElement>(`[data-db-button="${CSS.escape(prop)}"]`);
+
+	/** A row as the server answers it. */
+	function wireRow(id: string, title: string, values: DatabaseRow['values'] = []): DatabaseRow {
+		return { id, title, position: `a-${id}`, number: 1, created_by: MEMBER, created_at: '2026-12-18T00:00:00.000Z', edited_by: MEMBER, edited_at: '2026-12-18T00:00:00.000Z', values };
+	}
+
+	it("writes the row's values, its title and what an automation sets as one step of the page's Ctrl+Z", async () => {
+		// Mutation caught: a press on a row's page drawn off or written through the rows' store (`setValues`), the title
+		// left out, the automations not run, or the cells written as several steps of the page's undo.
+		const { room: db, notes, edit } = databaseRoom();
+		const done = edit.addProperty({ type: 'checkbox', name: 'Done' }) as string;
+		const auto = edit.addAutomation('Noted', done, { value: { check: true } }) as string;
+		edit.setTrigger(auto, { prop: notes });
+		const prop = edit.addProperty({ type: 'button', name: 'Close' }) as string;
+		const buttons = new ButtonEdit(db);
+		const step = buttons.addStep(prop, { kind: 'edit' }) as string;
+		buttons.setStepSet(prop, step, notes, { value: { text: 'Pressed' } });
+		buttons.setStepSet(prop, step, TITLE, { value: { text: 'Closed' } });
+		const row = rowRoom();
+		const v = mountRow();
+		await joinBoth(v, row, db);
+		const rowSocket = socketOf(v, v.id) as FakeSocket;
+		const setValues = vi.spyOn(api.databasesservice.setValues, 'call');
+
+		await userEvent.click(buttonEl(v, prop) as HTMLElement);
+		await expect.poll(() => storeAll(rowSocket, row)).toEqual({ [notes]: { text: 'Pressed' }, [done]: { check: true } });
+		expect(text(titleEl(v))).toBe('Closed');
+		expect(setValues).not.toHaveBeenCalled();
+		// the press reads no database's rows: the row's page opened no room beside the database's
+		expect(v.sockets.map((one) => one.url.split('/').at(-1))).toEqual([v.id, DB]);
+
+		await userEvent.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => storeAll(rowSocket, row)).toEqual({});
+		expect(text(titleEl(v))).toBe('Row');
+	});
+
+	it('changes a related row from here, said with Undo, which takes it back', async () => {
+		// Mutation caught: the other rows a press changes written into this row's document or not at all, said with no
+		// Undo, or its Undo taking back nothing.
+		const { room: db, notes, edit } = databaseRoom();
+		const self = edit.addRelation({ target: DB, name: 'Linked' }) as string;
+		const prop = edit.addProperty({ type: 'button', name: 'Touch' }) as string;
+		const buttons = new ButtonEdit(db);
+		buttons.addStep(prop, { kind: 'edit', target: { of: 'rel', prop: self } });
+		const step = buttons.addStep(prop, { kind: 'edit', target: { of: 'rel', prop: self } }) as string;
+		buttons.setStepSet(prop, step, notes, { value: { text: 'Touched' } });
+		const row = rowRoom({ [self]: { rows: [OTHER_ROW] } });
+		const v = mountRow();
+		vi.spyOn(api.databasesservice.rows, 'call').mockImplementation(async () => [wireRow(OTHER_ROW, 'Other'), wireRow(v.id, 'Row')]);
+		// the server stores what is sent: the row answers with it
+		const setValues = vi.spyOn(api.databasesservice.setValues, 'call').mockImplementation(async ({ id, values }) => wireRow(id, 'Other', values as DatabaseRow['values']));
+		await joinBoth(v, row, db);
+		await expect.poll(() => buttonEl(v, prop)?.getAttribute('aria-disabled')).toBe('false');
+
+		await userEvent.click(buttonEl(v, prop) as HTMLElement);
+		await expect.poll(() => setValues.mock.calls.length).toBe(1);
+		expect(setValues.mock.calls[0][0]).toEqual({ id: OTHER_ROW, values: [{ property_id: notes, text: 'Touched' }] });
+		expect(sentValues(socketOf(v, v.id) as FakeSocket, row)).toEqual({ [self]: { rows: [OTHER_ROW] } });
+		await expect.poll(() => toastStub.mock.calls.find((call) => call[0] === m.db_btn_changed({ n: 1 }))).toBeDefined();
+		const said = toastStub.mock.calls.find((call) => call[0] === m.db_btn_changed({ n: 1 }));
+		(said?.[1] as { action: { run: () => void } }).action.run();
+		await expect.poll(() => setValues.mock.calls.length).toBe(2);
+		expect(setValues.mock.calls[1][0].values).toEqual([{ property_id: notes }]);
+	});
+
+	it('reads a database only a button names when pressed, off while it is read, and its row added is trashed by Undo', async () => {
+		// Mutation caught: a database a button names read as the row's page opens, the button not off while it is read, the
+		// row not made there, or the *Undo* of the toast trashing nothing.
+		const { room: db, edit } = databaseRoom();
+		const prop = edit.addProperty({ type: 'button', name: 'Log it' }) as string;
+		new ButtonEdit(db).addStep(prop, { kind: 'add', db: LOG });
+		const row = rowRoom();
+		const v = mountRow();
+		const create = vi.spyOn(api.databasesservice.createRows, 'call').mockImplementation(async ({ rows }) => rows.map((one) => wireRow(one.id, one.title ?? '')));
+		const trash = vi.spyOn(api.pagesservice.delete, 'call').mockImplementation(async () => ({}) as never);
+		await joinBoth(v, row, db);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(socketOf(v, LOG)).toBeUndefined();
+
+		await userEvent.click(buttonEl(v, prop) as HTMLElement);
+		await expect.poll(() => socketOf(v, LOG)).toBeDefined();
+		expect(buttonEl(v, prop)?.title).toBe(m.db_btn_off_reading());
+		expect(buttonEl(v, prop)?.getAttribute('aria-disabled')).toBe('true');
+		expect(create).not.toHaveBeenCalled();
+		const log = new Y.Doc();
+		log.getText('title').insert(0, 'Log');
+		await join(socketOf(v, LOG) as FakeSocket, log);
+		await expect.poll(() => create.mock.calls.length).toBe(1);
+		expect(create.mock.calls[0][0].database_id).toBe(LOG);
+		await expect.poll(() => toastStub.mock.calls.find((call) => call[0] === m.db_btn_made({ n: 1 }))).toBeDefined();
+		const said = toastStub.mock.calls.find((call) => call[0] === m.db_btn_made({ n: 1 }));
+		(said?.[1] as { action: { run: () => void } }).action.run();
+		await expect.poll(() => trash.mock.calls.map((call) => call[0].id)).toEqual([create.mock.calls[0][0].rows[0].id]);
+	});
+
+	it('asks first: answered no, nothing after the question is written', async () => {
+		// Mutation caught: the steps after a question written though it was refused, or the question never asked on a page.
+		const { room: db, notes, edit } = databaseRoom();
+		const done = edit.addProperty({ type: 'checkbox', name: 'Done' }) as string;
+		const prop = edit.addProperty({ type: 'button', name: 'Archive' }) as string;
+		const buttons = new ButtonEdit(db);
+		const first = buttons.addStep(prop, { kind: 'edit' }) as string;
+		buttons.setStepSet(prop, first, notes, { value: { text: 'Asked' } });
+		buttons.addStep(prop, { kind: 'ask', text: 'Sure?', cancel: 'No' });
+		const last = buttons.addStep(prop, { kind: 'edit' }) as string;
+		buttons.setStepSet(prop, last, done, { value: { check: true } });
+		const row = rowRoom();
+		const v = mountRow();
+		await joinBoth(v, row, db);
+		const rowSocket = socketOf(v, v.id) as FakeSocket;
+
+		await userEvent.click(buttonEl(v, prop) as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-db-button-ask]')).not.toBeNull();
+		expect(document.querySelector('[data-db-button-ask]')?.textContent).toContain('Sure?');
+		expect(storeAll(rowSocket, row)).toEqual({ [notes]: { text: 'Asked' } });
+		await userEvent.click(browserPage.getByRole('button', { name: 'No' }));
+		await expect.poll(() => document.querySelector('[data-db-button-ask]')).toBeNull();
+		await expect.poll(() => buttonEl(v, prop)?.getAttribute('aria-disabled')).toBe('false');
+		expect(storeAll(rowSocket, row)).toEqual({ [notes]: { text: 'Asked' } });
+	});
+
+	it('is off on a locked row and in the trash, saying why', async () => {
+		// Mutation caught: a button pressed on a locked row or on the trash's version, or off with no reason given.
+		const { room: db, notes, edit } = databaseRoom();
+		const prop = edit.addProperty({ type: 'button', name: 'Close' }) as string;
+		const buttons = new ButtonEdit(db);
+		const step = buttons.addStep(prop, { kind: 'edit' }) as string;
+		buttons.setStepSet(prop, step, notes, { value: { text: 'Pressed' } });
+		const row = rowRoom();
+		row.getMap('page').set('locked', true);
+		const v = mountRow();
+		await joinBoth(v, row, db);
+		expect(buttonEl(v, prop)?.title).toBe(m.db_btn_off_locked());
+		// a button holds no value: no *Empty* beside it
+		expect(text(valueEl(v, prop))).toBe('Close');
+		buttonEl(v, prop)?.click();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(sentValues(socketOf(v, v.id) as FakeSocket, row)).toEqual({});
+
+		// the trash's version of a row
+		const version = rowRoom();
+		const bytes = Y.encodeStateAsUpdate(version);
+		let raw = '';
+		for (const byte of bytes) raw += String.fromCharCode(byte);
+		const gone = mountRow('database', {
+			get: async () => pageOf('x', 'Row', false, DB),
+			history: {
+				list: async () => ({ versions: [{ seq: 7, first_seq: 7, started_at: '2026-12-18T00:00:00.000Z', ended_at: '2026-12-18T00:00:00.000Z', authors: [{ id: MEMBER, name: 'U' }] }], next: null }),
+				get: async () => ({ seq: 7, update: btoa(raw) })
+			}
+		});
+		await expect.poll(() => socketOf(gone, gone.id)).toBeDefined();
+		(socketOf(gone, gone.id) as FakeSocket).serverClose(1006);
+		await expect.poll(() => socketOf(gone, DB), { timeout: 5000 }).toBeDefined();
+		await join(socketOf(gone, DB) as FakeSocket, db);
+		await expect.poll(() => buttonEl(gone, prop)).not.toBeNull();
+		expect(buttonEl(gone, prop)?.title).toBe(m.db_btn_off_trash());
+		expect(buttonEl(gone, prop)?.getAttribute('aria-disabled')).toBe('true');
+	});
+});

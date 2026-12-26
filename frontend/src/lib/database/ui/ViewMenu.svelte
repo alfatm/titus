@@ -1,5 +1,6 @@
 <!--
-	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
+	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by (for a table, a list,
+	a gallery and a board a second within it, D-072) and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
 	gallery, beside them, what its cards preview and their size; for a timeline, its date, its end, its scale and its table at the
 	left, each property there or not beside it; for a feed, whether its cards show their pages' text; a form, which draws no rows,
@@ -21,13 +22,15 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
-	import { GROUPED_TYPES } from '../group';
+	import { GROUPED_TYPES, TWO_LEVELS } from '../group';
+	import type { Group } from '../group';
 	import { CARD_SIZES, NO_COVER, TIMELINE_SCALES, TITLE, VIEW_KINDS, fieldMap } from '../types';
 	import type { CardSize, Database, TimelineScale, View } from '../types';
 	import { childrenProperty, doneField, parentCandidates, parentProperty, progressOf } from '../sub-items';
 	import { DEP_SHIFTS, blockedByCandidates, blockedByProperty, blockingProperty, depDates, depSettings } from '../dependencies';
 	import type { DepShift } from '../dependencies';
 	import ChartSettings from './chart/ChartSettings.svelte';
+	import GroupSettings from './GroupSettings.svelte';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -44,7 +47,9 @@
 		self,
 		onopenall,
 		ownViews,
-		onlayout
+		onlayout,
+		groups = [],
+		subgroups = []
 	}: {
 		database: Database;
 		view: View;
@@ -69,6 +74,10 @@
 		ownViews?: readonly View[];
 		/** *Layout of rows' pages* (D-070): the owner opens its dialog; absent, not offered. */
 		onlayout?: () => void;
+		/** Every group of the rows the member sees, hidden and empty ones too, with their counts (D-072). */
+		groups?: readonly Group[];
+		/** The same of the groups within groups. */
+		subgroups?: readonly Group[];
 	} = $props();
 
 	const id = $props.id();
@@ -357,8 +366,34 @@
 							</select>
 						</label>
 						{#if view.group !== undefined}
+							{@const groupField = fields.get(view.group)}
+							{#if groupField !== undefined && edit !== null}
+								<!-- how the groups are made (D-072) -->
+								<GroupSettings viewId={given.id} field={groupField} settings={view.grouping} {edit} {groups} />
+							{/if}
+							{#if TWO_LEVELS.has(view.kind)}
+								<!-- groups within groups (D-072): any property grouped by but the first's -->
+								<label class="row">
+									<span class="lb">{m.db_view_subgroup()}</span>
+									<select
+										class="sel"
+										value={view.subgroup ?? ''}
+										onchange={(event) => edit?.setSubgroup(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)}
+										data-subgroup
+									>
+										<option value="">{m.db_view_group_none()}</option>
+										{#each grouped.filter((p) => p.id !== view.group) as p (p.id)}
+											<option value={p.id}>{fieldName(p)}</option>
+										{/each}
+									</select>
+								</label>
+								{@const subField = view.subgroup === undefined ? undefined : fields.get(view.subgroup)}
+								{#if subField !== undefined && edit !== null}
+									<GroupSettings viewId={given.id} field={subField} settings={view.subgrouping} {edit} groups={subgroups} level="subgroup" />
+								{/if}
+							{/if}
 							<label class="row">
-								<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} />
+								<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} data-hide-empty />
 								<span class="lb">{m.db_view_hide_empty()}</span>
 							</label>
 						{/if}

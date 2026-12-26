@@ -7,16 +7,22 @@
 // A database shown in another page (D-056) goes out as the table of the block's first view (D-073): its shown columns
 // in its order, its saved filter and sorts, its groups as its CSV orders them, each row once, cells written as the
 // database's own table writes them.
+// Every one of these reads each other side, rollup and formula worked out as the app works them out (`ExportWorld`), over
+// the related databases the export read; a fault is an empty cell.
 
 import { groupedOnce, toCsv } from '#lib/database/csv';
 import { applyFilter } from '#lib/database/filter';
-import { groupRows } from '#lib/database/group';
+import { groupRows, leavesOf } from '#lib/database/group';
 import { viewsOf } from '#lib/database/read';
+import type { MirrorFault } from '#lib/database/related';
+import { reachedBy } from '#lib/database/rollup';
 import { applySorts } from '#lib/database/sort';
 import { fieldName } from '#lib/database/ui/labels';
 import { TITLE, fieldOf, holdsNothing } from '#lib/database/types';
-import type { Database, Field, Row, View, Words } from '#lib/database/types';
+import type { Database, Field, ReadWords, RelatedShow, Row, View, Words } from '#lib/database/types';
 import { shown, valueFor } from '#lib/database/values';
+import { DatabaseWork } from '#lib/database/worked';
+import type { Worked } from '#lib/database/worked';
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { escHtml } from '#lib/editor/model/html';
 import { mdEsc } from '#lib/editor/model/markdown';
@@ -25,6 +31,71 @@ import { iconText } from '#lib/ui/page-icon';
 
 /** A database with no document to read: the title alone. */
 export const NO_DATABASE: Database = { titleName: '', properties: [], views: [] };
+
+/** A database another one reads through a relation or a rollup, as the export read it: its document and its rows, or
+ * `gone`, deleted for good, which reads as nothing related. */
+export type RelatedRead = { database: Database; rows: readonly Row[] } | 'gone';
+
+/** The databases the database `id` reads through its relations and the rollups over them (D-061), as far as
+ * `databaseOf` knows the databases a rollup passes through: read these, and ask again. */
+export function relatedReads(id: string, database: Database, databaseOf: (target: string) => Database | undefined): Set<string> {
+	const out = new Set(reachedBy(id, database, databaseOf));
+	for (const p of database.properties) if (p.type === 'relation' && p.target !== undefined) out.add(p.target);
+	return out;
+}
+
+/** The world an export's databases are worked out in (`worked.ts`): the related databases `related` gives as read once
+ * for the whole export, the words of the export's moment. */
+export class ExportWorld {
+	readonly #related: (target: string) => RelatedRead | undefined;
+	readonly #words: ReadWords;
+	readonly #rowsOf = new Map<string, ReadonlyMap<string, Row>>();
+	readonly #works = new Map<string, DatabaseWork<ReadWords>>();
+
+	constructor(related: (target: string) => RelatedRead | undefined, words: ReadWords) {
+		this.#related = related;
+		this.#words = words;
+	}
+
+	/** The database `id` and `rows` as its readers see them: each other side, rollup and formula among the values,
+	 * each under its result's type. One that faults holds nothing, so it writes an empty cell. */
+	work(id: string, database: Database, rows: readonly Row[]): Worked<ReadWords> {
+		let work = this.#works.get(id);
+		if (work === undefined) {
+			work = new DatabaseWork<ReadWords>();
+			this.#works.set(id, work);
+		}
+		return work.work({ id, database, rows, source: this.#source, row: this.#row, words: this.#wordsIn });
+	}
+
+	readonly #source = (target: string): { database: Database; rows: readonly Row[] } | undefined => {
+		const read = this.#related(target);
+		return read === undefined || read === 'gone' ? undefined : read;
+	};
+
+	readonly #row = (target: string, id: string): { title: string; icon: string | null } | null | undefined => {
+		const read = this.#related(target);
+		if (read === undefined) return undefined;
+		if (read === 'gone') return null;
+		let byId = this.#rowsOf.get(target);
+		if (byId === undefined) {
+			byId = new Map(read.rows.map((one) => [one.id, one]));
+			this.#rowsOf.set(target, byId);
+		}
+		const one = byId.get(id);
+		return one === undefined ? null : { title: one.title, icon: one.icon };
+	};
+
+	readonly #wordsIn = (faults: ReadonlyMap<string, MirrorFault>): ReadWords => ({
+		...this.#words,
+		row: this.#row,
+		related: (field: Field): RelatedShow => {
+			if (field.mirror !== undefined && faults.get(field.id) === 'gone') return 'unlinked';
+			const read = this.#related(field.target ?? '');
+			return read === undefined ? 'reading' : read === 'gone' ? 'gone' : 'ready';
+		}
+	});
+}
 
 /** The property `id` as an export's column: none for one that is gone, or a button, which holds nothing (D-071). */
 function writtenField(database: Database, id: string): Field[] {
@@ -158,7 +229,7 @@ export function shownTable(database: Database, rows: readonly Row[], set: string
 	const sorted = applySorts(passed, view.sorts, database, words);
 	// as the view groups them: a calendar and a chart lay rows by their own settings, and group nothing here
 	const grouped = view.kind !== 'calendar' && view.kind !== 'chart' && (view.kind === 'board' || view.group !== undefined);
-	const list = grouped ? groupedOnce(groupRows(sorted, view, database, words)) : sorted;
+	const list = grouped ? groupedOnce(leavesOf(groupRows(sorted, view, database, words))) : sorted;
 	return { fields, rows: list.slice(0, SHOWN_ROWS_MAX), more: Math.max(0, list.length - SHOWN_ROWS_MAX) };
 }
 

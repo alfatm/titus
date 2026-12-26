@@ -12,7 +12,7 @@ import { unzip } from '#lib/import/zip';
 import { runExport } from './archive.svelte';
 import type { RunDeps } from './archive.svelte';
 import type { ReadPage } from './read-page.svelte';
-import { DATABASE, FIRST_VALUES, MEMBERS, row } from './test-database';
+import { DATABASE, FIRST_VALUES, MEMBERS, PROJECTS, PROJECT_ROWS, WORK, WORK_ROWS, row } from './test-database';
 
 /** A page as the server answers it. */
 function wire(id: string, title: string, parent: string | null, database = false): Page {
@@ -82,6 +82,47 @@ describe('a database exported and read back', () => {
 		const value = database?.rows[0]?.values.get(status?.id ?? '');
 		expect(value !== undefined && ('options' in value || 'text' in value)).toBe(true);
 		expect(plan.skipped).toEqual([]);
+	});
+
+	it('writes a formula, a rollup and a relation worked out, which read back as plain values of new properties', async () => {
+		// Catches: the worked-out cells written empty, in the table or the CSV; the import taking a worked-out column for
+		// anything but a column of plain values (D-051).
+		const answer: PagesUnder = { page: wire('PR', 'Projects', null, true), above: [], pages: [wire('p1', 'Alpha', 'PR'), wire('p2', 'Beta', 'PR')], total: 2 };
+		const pages: Record<string, ReadPage> = {
+			PR: { id: 'PR', title: 'Projects', blocks: [], database: PROJECTS },
+			p1: { id: 'p1', title: 'Alpha', blocks: [], values: PROJECT_ROWS[0]!.values },
+			p2: { id: 'p2', title: 'Beta', blocks: [], values: PROJECT_ROWS[1]!.values },
+			WK: { id: 'WK', title: 'Work', blocks: [], database: WORK }
+		};
+		const downloads: Blob[] = [];
+		const deps: Partial<RunDeps> = {
+			under: async () => answer,
+			readPage: async (id) => pages[id] ?? { id, title: '', blocks: [] },
+			rows: async (id) => (id === 'WK' ? WORK_ROWS : PROJECT_ROWS),
+			members: async () => MEMBERS,
+			uploading: () => undefined,
+			download: (blob) => downloads.push(blob)
+		};
+		const outcome = await runExport(
+			{ pageId: 'PR', format: 'md', subpages: true, files: false, signal: new AbortController().signal, progress: () => {} },
+			deps
+		);
+		expect(outcome).toEqual({ kind: 'done', name: 'Projects.zip' });
+		const files = await unzip(downloads[0]!);
+		const csv = files.find((one) => one.path === 'Projects.csv');
+		expect(new TextDecoder().decode(await csv?.bytes())).toBe('Project,Tasks,Total,Double,Broken\r\nAlpha,"Draw, Build",5,10,\r\nBeta,Build,3,6,');
+		const plan = await readImport(files);
+		const database = plan.pages[0]?.database;
+		const said = database?.properties.map((one) => [one.name, one.type]);
+		// a relation's titles an options column, as an import reads any list of names; the figures numbers; nothing computed
+		expect(said).toEqual([
+			['Tasks', 'multi_select'],
+			['Total', 'number'],
+			['Double', 'number'],
+			['Broken', 'text']
+		]);
+		const double = database?.properties.find((one) => one.name === 'Double')?.id ?? '';
+		expect(database?.rows.map((one) => one.values.get(double))).toEqual([{ number: 10 }, { number: 6 }]);
 	});
 
 	it('a page showing a database comes back with its link and a plain table, never a second database (D-073)', async () => {

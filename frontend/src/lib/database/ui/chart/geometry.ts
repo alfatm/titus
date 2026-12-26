@@ -94,7 +94,7 @@ export function layCartesian(figures: Figures, chart: Chart, width: number, heig
 	const ticks = niceTicks(rlo, rhi, height < 280 ? 4 : 5);
 	const lo = ticks[0];
 	const hi = ticks[ticks.length - 1];
-	const tickWords = ticks.map((t) => tickLabel(t, locale));
+	const tickWords = ticks.map((t) => tickLabel(t, locale, chart.y?.format));
 	const mL = Math.ceil(Math.max(...tickWords.map((t) => textWidth(t, 11)))) + 12;
 	const mR = 14;
 	const mT = 22;
@@ -240,7 +240,7 @@ export function layHBars(figures: Figures, chart: Chart, width: number, say: Say
 	const out: Laid = { width: Math.max(width, mL + pW + mR), height: H, grid: [], ticks: [], labels: [], lines: [], marks: [], values: [] };
 	for (const t of ticks) {
 		if (chart.grid && t !== 0) out.grid.push({ x1: x(t), x2: x(t), y1: mT, y2: H - mB });
-		out.ticks.push({ x: x(t), y: H - mB + 16, text: tickLabel(t, locale), anchor: 'middle' });
+		out.ticks.push({ x: x(t), y: H - mB + 16, text: tickLabel(t, locale, chart.y?.format), anchor: 'middle' });
 	}
 	out.base = { x1: x0, x2: x0, y1: mT, y2: H - mB };
 	cats.forEach((cat, i) => {

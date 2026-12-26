@@ -81,7 +81,8 @@ fn workspace() -> erris::Result<Demo> {
         "props": [
             { "id": "title", "name": "이름", "type": "title" },
             { "id": "does", "name": "does", "type": "relation", "db": "tasks", "pair": "who" },
-            { "id": "count", "name": "count", "type": "rollup", "rel": "does", "target": "title", "calc": "count" }
+            { "id": "count", "name": "count", "type": "rollup", "rel": "does", "target": "title", "calc": "count" },
+            { "id": "fee", "name": "fee", "type": "number", "format": "dollar" }
         ],
         "views": []
     });
@@ -158,12 +159,13 @@ fn wanted(fields: &[(&'static str, Json)]) -> BTreeMap<&'static str, Any> {
     fields.iter().map(|(key, value)| (*key, any_of(value))).collect()
 }
 
-/// Every property under Titus's type and names: the title's column a name alone, a currency its grouping, a formula
+/// Every property under Titus's type and names: the title's column a name alone, a currency its code, a formula
 /// naming properties by id, the pair's first side the relation and the second read backwards, in one database as across
 /// two, a rollup's `count` the related rows counted; a type Titus has none for not written.
 ///
-/// Mutations this catches: the title's entry given a type; `won` kept; a formula left naming `Budget`, which a rename
-/// breaks; both sides of a pair written as relations, or the first as the mirror; `count` kept, which reads as *show*.
+/// Mutations this catches: the title's entry given a type; `won` kept or written as a grouping, `dollar` likewise; a
+/// formula left naming `Budget`, which a rename breaks; both sides of a pair written as relations, or the first as the
+/// mirror; `count` kept, which reads as *show*.
 #[test]
 fn every_property_is_written_under_titus_names() -> erris::Result<()> {
     let demo = workspace()?;
@@ -173,7 +175,7 @@ fn every_property_is_written_under_titus_names() -> erris::Result<()> {
     for (id, want) in [
         ("title", vec![("name", json!("Task"))]),
         ("st", vec![("name", json!("Status")), ("type", json!("status"))]),
-        ("cost", vec![("name", json!("Budget")), ("type", json!("number")), ("format", json!("comma"))]),
+        ("cost", vec![("name", json!("Budget")), ("type", json!("number")), ("format", json!("krw"))]),
         ("fx", vec![("name", json!("fx")), ("type", json!("formula")), ("expr", json!("prop(\"#cost\") * 2"))]),
         ("who", vec![("name", json!("who")), ("type", json!("relation")), ("target", json!(id_of("people")))]),
         ("up", vec![("name", json!("up")), ("type", json!("relation")), ("target", json!(id_of("tasks")))]),
@@ -213,6 +215,8 @@ fn every_property_is_written_under_titus_names() -> erris::Result<()> {
         ("calc", json!("count_all")),
     ];
     be::eq!(fields(&people.props, "count")?, wanted(&count), "the rollup")?;
+    let fee = [("name", json!("fee")), ("type", json!("number")), ("format", json!("usd"))];
+    be::eq!(fields(&people.props, "fee")?, wanted(&fee), "dollars by their code")?;
     Ok(())
 }
 

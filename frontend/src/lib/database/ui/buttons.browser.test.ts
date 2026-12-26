@@ -1,12 +1,13 @@
 /**
  * Buttons in real Chromium (D-071), over the real rows' store with its calls stood in for: one made in its editor and
  * pressed in a table, its writes one step of Ctrl+Z; a row added in another database and taken back by *Undo*; a
- * question refused; the keyboard; a fault in words; a creation refused and tried again; a card's button. Each test names
- * the mutation it catches.
+ * question refused; the keyboard; a fault in words; a creation refused and tried again; a card's button. In its editor: a
+ * step's filter edited with how many rows pass, a page picked, a step dragged by its grip. Each test names the mutation it
+ * catches.
  */
 
 import { userEvent } from 'vitest/browser';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setQueryClientContext } from '@tanstack/svelte-query';
 import type { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, mount, unmount } from 'svelte';
@@ -18,6 +19,8 @@ import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
 import * as m from '#lib/paraglide/messages.js';
 import { provideMember } from '#lib/session/session.svelte';
+import { closeMenu } from '#lib/ui/menu-state.svelte';
+import MenuHost from '#lib/ui/MenuHost.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { DatabaseEdit } from '../edit';
 import { readDatabase } from '../read';
@@ -39,6 +42,7 @@ vi.mock('#lib/shell/row-panel.svelte', async (original) => ({ ...(await original
 const ID = 'db-1';
 const OTHER = '00000000-0000-4000-8000-0000000000d2';
 const MEMBER = '00000000-0000-4000-8000-0000000000aa';
+const PLAN = '00000000-0000-4000-8000-0000000000e1';
 
 function stored(id: string, title: string, values: Record<string, Value> = {}): Row {
 	return {
@@ -123,7 +127,8 @@ function mountView(doc: Y.Doc, calls: RowsCalls, other?: { doc: Y.Doc; calls: Ro
 		queryFn: async () =>
 			[
 				{ id: ID, title: 'Tasks', icon: null, parent_id: null, database: true },
-				{ id: OTHER, title: 'Log', icon: null, parent_id: null, database: true }
+				{ id: OTHER, title: 'Log', icon: null, parent_id: null, database: true },
+				{ id: PLAN, title: 'Plan', icon: '📝', parent_id: null, database: false }
 			] as unknown as Page[]
 	}));
 	const rows = new PageRows(ID, calls);
@@ -322,6 +327,22 @@ describe('a button', () => {
 		expect(document.querySelector('[data-cell-input]')).toBeNull();
 	});
 
+	it('offers no sort and no filter in its menu', async () => {
+		// Mutation caught: *Sort* and *Filter* offered for a property that holds nothing, a press of them doing nothing.
+		const t = tasks();
+		// a button with no step opens on its editor, not on its menu
+		t.buttons.addStep(t.act, { kind: 'ask' });
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		const head = (prop: string): HTMLElement | null => v.container.querySelector<HTMLElement>(`[role="columnheader"][data-prop="${prop}"]`);
+		const said = (): string => document.body.textContent ?? '';
+		await expect.poll(() => buttonOf(v, 'r1', t.act)?.getAttribute('aria-disabled')).toBe('false');
+		await userEvent.click(head(t.act) as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-button-open]')).not.toBeNull();
+		expect(said()).toContain(m.db_prop_hide());
+		expect(said()).not.toContain(m.db_prop_sort_asc());
+		expect(said()).not.toContain(m.db_prop_filter());
+	});
+
 	it('says in words why it does nothing, in its editor and when pressed', async () => {
 		// Mutation: a step naming a deleted option shown as sound, its fault not said in the editor, or a press writing
 		// the steps that are sound (half done) instead of nothing, with no word of why.
@@ -373,5 +394,130 @@ describe('a button', () => {
 		await userEvent.click(button() as HTMLButtonElement);
 		await expect.poll(() => valueOf(v, 'r1', t.done)).toEqual({ check: true });
 		expect(opened).not.toHaveBeenCalled();
+	});
+});
+
+describe('a button’s editor', () => {
+	let host: ReturnType<typeof mount> | null = null;
+	beforeEach(() => {
+		host = mount(MenuHost, { target: document.body });
+	});
+	afterEach(async () => {
+		closeMenu();
+		if (host !== null) await unmount(host);
+		host = null;
+	});
+
+	/** The editor of `t.act`, opened from its column's menu. */
+	async function openEditor(v: Mounted, t: ReturnType<typeof tasks>): Promise<HTMLElement> {
+		await expect.poll(() => shownRows(v).length).toBeGreaterThan(0);
+		await userEvent.click(v.container.querySelector(`[role="columnheader"][data-prop="${t.act}"]`) as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-button-open]')).not.toBeNull();
+		await userEvent.click(document.querySelector('[data-button-open]') as HTMLElement);
+		await expect.poll(editor).not.toBeNull();
+		return editor() as HTMLElement;
+	}
+
+	const stepsOf = (t: ReturnType<typeof tasks>) => readDatabase(t.doc).properties.find((p) => p.id === t.act)?.button?.steps ?? [];
+
+	it('edits the filter of a database’s rows with the view’s filter editor, saying how many rows pass now', async () => {
+		// Mutation: the filter not offered for a step on a database's rows, the count left out or counting every row
+		// whatever the filter, or a condition made in the popover not written into the step.
+		const t = tasks();
+		const step = t.buttons.addStep(t.act, { kind: 'edit', target: { of: 'db', db: null, filter: null } }) as string;
+		t.buttons.setStepSet(t.act, step, t.done, { value: { check: true } });
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One', { [t.kind]: { options: [t.bug] } }), stored('r2', 'Two', { [t.kind]: { options: [t.feature] } }), stored('r3', 'Three')]).calls);
+		const box = await openEditor(v, t);
+		const count = (): string | undefined => box.querySelector('[data-btn-filter-count]')?.textContent?.trim();
+		await expect.poll(count).toBe(m.db_btn_rows_now({ n: 3 }));
+		expect(box.querySelector('[data-btn-filter]')?.textContent?.trim()).toBe(m.db_btn_filter_none());
+		await userEvent.click(box.querySelector('[data-btn-filter]') as HTMLElement);
+		await expect.poll(() => document.querySelector('[data-btn-filter-popover]')).not.toBeNull();
+		const pop = document.querySelector('[data-btn-filter-popover]') as HTMLElement;
+		const add = [...pop.querySelectorAll('button')].find((b) => b.textContent?.trim() === m.db_filter_add()) as HTMLButtonElement;
+		await userEvent.click(add);
+		await expect.poll(() => pop.querySelector(`select[aria-label="${m.db_filter_property()}"]`)).not.toBeNull();
+		choose(pop.querySelector<HTMLSelectElement>(`select[aria-label="${m.db_filter_property()}"]`), t.kind);
+		const value = (): HTMLButtonElement | null => pop.querySelector<HTMLButtonElement>(`button[aria-label^="${m.db_filter_value()}"]`);
+		await expect.poll(value).not.toBeNull();
+		await userEvent.click(value() as HTMLButtonElement);
+		const bug = (): HTMLButtonElement | undefined => [...pop.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === 'Bug');
+		await expect.poll(bug).toBeDefined();
+		await userEvent.click(bug() as HTMLButtonElement);
+		await expect.poll(() => stepsOf(t)[0]).toMatchObject({ target: { of: 'db', db: null, filter: { op: 'and', items: [{ prop: t.kind, is: 'is', value: t.bug }] } } });
+		await expect.poll(count).toBe(m.db_btn_rows_now({ n: 1 }));
+		expect(box.querySelector('[data-btn-filter]')?.textContent?.trim()).toBe(m.db_btn_filter_some({ n: 1 }));
+	});
+
+	it('opens a page chosen by the app’s page picker, shown by its title and icon', async () => {
+		// Mutation: *A page* not offered, the picker not opened when it is chosen, the page picked not written into the
+		// step, or the step shown by the page's id instead of its title and icon.
+		const t = tasks();
+		t.buttons.addStep(t.act, { kind: 'open', target: { of: 'this' } });
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		const box = await openEditor(v, t);
+		const select = (): HTMLSelectElement => box.querySelector<HTMLSelectElement>('[data-btn-open]') as HTMLSelectElement;
+		const picker = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('input.menu-filter');
+		const menuText = (): string => document.querySelector('.menu[data-slot="menu-content"]')?.textContent ?? '';
+		// closed with none picked: the step stays as it was
+		choose(select(), 'page');
+		await expect.poll(menuText).toContain('Plan');
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(picker).toBeNull();
+		expect(stepsOf(t)[0]).toMatchObject({ kind: 'open', target: { of: 'this' } });
+		expect(select().value).toBe('this');
+		expect(editor()).not.toBeNull();
+
+		choose(select(), 'page');
+		await expect.poll(menuText).toContain('Plan');
+		await userEvent.keyboard('Plan');
+		await expect.poll(menuText).not.toContain('Log');
+		expect(picker()).not.toBeNull();
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => stepsOf(t)[0]).toMatchObject({ kind: 'open', target: { of: 'page', page: PLAN } });
+		await expect.poll(() => box.querySelector('[data-btn-page]')?.textContent).toContain('Plan');
+		expect(box.querySelector('[data-btn-page]')?.textContent).toContain('📝');
+		expect(box.querySelector('[data-btn-page]')?.textContent).not.toContain(PLAN);
+		expect(editor()).toBe(box);
+	});
+
+	it('leaves the page where it is scrolled when a step is written', async () => {
+		// Mutation: the view's tabs scrolled into sight again at each write of the database, which closes the picker open.
+		const t = tasks();
+		const step = t.buttons.addStep(t.act, { kind: 'open', target: { of: 'this' } }) as string;
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		await openEditor(v, t);
+		const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+		t.buttons.setStep(t.act, step, { kind: 'open', target: { of: 'page', page: PLAN } });
+		await expect.poll(() => editor()?.querySelector('[data-btn-page]')?.textContent).toContain('Plan');
+		const tabs = scrolled.mock.instances.filter((el) => (el as unknown as Element).getAttribute('role') === 'tab');
+		expect(tabs).toHaveLength(0);
+	});
+
+	it('moves a step dragged by its grip, and by ↑/↓ on the grip', async () => {
+		// Mutation: a drop not written (the order unchanged), written one place off, or the grip's arrows moving nothing.
+		const t = tasks();
+		const a = t.buttons.addStep(t.act, { kind: 'edit', target: { of: 'this' } }) as string;
+		const b = t.buttons.addStep(t.act, { kind: 'ask', text: 'Sure?', ok: '', cancel: '' }) as string;
+		const c = t.buttons.addStep(t.act, { kind: 'edit', target: { of: 'this' } }) as string;
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		const box = await openEditor(v, t);
+		await expect.poll(() => box.querySelectorAll('[data-btn-grip]').length).toBe(3);
+		const pointer = (type: string, x: number, y: number, at: EventTarget = window): boolean =>
+			at.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y }));
+		const grip = box.querySelector<HTMLElement>(`[data-btn-step="${a}"] [data-btn-grip]`) as HTMLElement;
+		const from = grip.getBoundingClientRect();
+		const last = (box.querySelector(`[data-btn-step="${c}"]`) as HTMLElement).getBoundingClientRect();
+		pointer('pointerdown', from.left + 4, from.top + 4, grip);
+		pointer('pointermove', from.left + 4, from.top + 10);
+		pointer('pointermove', last.left + 10, last.bottom - 2);
+		pointer('pointerup', last.left + 10, last.bottom - 2);
+		await expect.poll(() => stepsOf(t).map((one) => one.id)).toEqual([b, c, a]);
+		await expect.poll(() => [...box.querySelectorAll<HTMLElement>('[data-btn-step]')].map((el) => el.dataset.btnStep)).toEqual([b, c, a]);
+
+		key(box.querySelector(`[data-btn-step="${a}"] [data-btn-grip]`) as HTMLElement, 'ArrowUp');
+		await expect.poll(() => stepsOf(t).map((one) => one.id)).toEqual([b, a, c]);
+		key(box.querySelector(`[data-btn-step="${b}"] [data-btn-grip]`) as HTMLElement, 'ArrowDown');
+		await expect.poll(() => stepsOf(t).map((one) => one.id)).toEqual([a, b, c]);
 	});
 });
