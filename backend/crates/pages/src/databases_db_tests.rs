@@ -356,3 +356,224 @@ async fn rows_are_placed_once_in_order_and_read_back_in_theirs() -> erris::Resul
     be::sure!(refused_as(refused, |error| matches!(error, Error::NotADatabase(_))), "a page that is no database")?;
     Ok(())
 }
+
+/// The number of every row of `database` outside the trash, in the rows' own order.
+async fn numbers(pool: &PgPool, database: PageId) -> erris::Result<Vec<(PageId, i64)>> {
+    let rows = crate::databases::rows(pool, database, None).await?;
+    Ok(rows.iter().map(|row| (row.id, row.number)).collect())
+}
+
+/// The number `row` has in `database`, wherever it stands now; none when it was never numbered there.
+async fn number_in(pool: &PgPool, database: PageId, row: PageId) -> erris::Result<Option<i64>> {
+    let number: Option<i64> =
+        sqlx::query_scalar("SELECT number FROM row_numbers WHERE database_id = $1 AND page_id = $2")
+            .bind(database.0)
+            .bind(row.0)
+            .fetch_optional(pool)
+            .await?;
+    Ok(number)
+}
+
+/// The rows of any database, outside the trash, that have no number in the database they stand in: the guard that no
+/// way in is missed (D-058).
+async fn unnumbered(pool: &PgPool) -> erris::Result<i64> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pages p JOIN pages d ON d.id = p.parent_id AND d.database
+         WHERE p.trashed_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM row_numbers n WHERE n.database_id = d.id AND n.page_id = p.id)",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(count)
+}
+
+/// Every way a row comes to stand in a database numbers it, the next number in the order the rows came: made, made as
+/// rows (in the order given), made with its content, moved in, copied beside a row, made from a template; after each,
+/// no row of any database is left without a number.
+///
+/// Mutations: `number_rows` left out of any one way in (the guard counts the row), the numbers drawn from 0 or all from
+/// one, the order of the rows made at once lost, a move within the database numbering the row again.
+#[tokio::test]
+#[ignore = "database"]
+async fn every_way_in_numbers_a_row_in_the_order_rows_came() -> erris::Result<()> {
+    use crate::copy::{TopAt, place_copies, place_template};
+    use crate::databases::{ROWS_MAX, place_rows};
+    use crate::filled::{Drawn, place_drawn};
+
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+
+    let made = pages::create(pool, ann, Some(base), None).await?.id;
+    be::eq!(unnumbered(pool).await?, 0, "made: numbered")?;
+    let fresh: Vec<PageId> = (0..3).map(|_| PageId::generate()).collect();
+    let mut tx = pool.begin().await?;
+    place_rows(&mut tx, ann, base, Some(made), &fresh, ROWS_MAX).await?;
+    tx.commit().await?;
+    be::eq!(unnumbered(pool).await?, 0, "made as rows: numbered")?;
+    let drawn = PageId::generate();
+    let mut tx = pool.begin().await?;
+    place_drawn(&mut tx, ann, drawn, Some(base), None, Drawn::PAGE).await?;
+    tx.commit().await?;
+    be::eq!(unnumbered(pool).await?, 0, "made with its content: numbered")?;
+    let outside = pages::create(pool, ann, None, None).await?.id;
+    pages::move_to(pool, outside, Some(base), None).await?;
+    be::eq!(unnumbered(pool).await?, 0, "moved in: numbered")?;
+    pages::move_to(pool, made, Some(base), None).await?;
+    let copy = PageId::generate();
+    let mut tx = pool.begin().await?;
+    place_copies(&mut tx, ann, made, copy, TopAt::Beside, &[], ROWS_MAX).await?;
+    tx.commit().await?;
+    be::eq!(unnumbered(pool).await?, 0, "copied beside a row: numbered")?;
+    let template = PageId::generate();
+    let mut tx = pool.begin().await?;
+    place_template(&mut tx, ann, template).await?;
+    tx.commit().await?;
+    let from_template = PageId::generate();
+    let mut tx = pool.begin().await?;
+    let at = TopAt::FromTemplate { parent: Some(base), after: None };
+    place_copies(&mut tx, ann, template, from_template, at, &[], ROWS_MAX).await?;
+    tx.commit().await?;
+    be::eq!(unnumbered(pool).await?, 0, "made from a template: numbered")?;
+
+    let mut want = vec![made];
+    want.extend(fresh.iter().copied());
+    want.extend([drawn, outside, copy, from_template]);
+    let mut given = Vec::with_capacity(want.len());
+    for row in &want {
+        given.push(be::some!(number_in(pool, base, *row).await?, "a number")?);
+    }
+    be::eq!(given, vec![1, 2, 3, 4, 5, 6, 7, 8], "the next number each, in the order the rows came")?;
+    Ok(())
+}
+
+/// Rows made at the same moment by two members never draw one number: the numbers given are 1 to the count, each once.
+///
+/// Mutations: the last number read outside the tree lock, or before the insert that raises it.
+#[tokio::test]
+#[ignore = "database"]
+async fn rows_made_at_once_never_share_a_number() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let bob = member(pool, "Bob").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+    let mut tasks = Vec::new();
+    for at in 0..20 {
+        let pool = pool.clone();
+        let by = if at % 2 == 0 { ann } else { bob };
+        tasks.push(tokio::spawn(async move { pages::create(&pool, by, Some(base), None).await }));
+    }
+    for task in tasks {
+        task.await.wrap_report("a creation finishes")??;
+    }
+    let mut given: Vec<i64> = numbers(pool, base).await?.into_iter().map(|(_, number)| number).collect();
+    given.sort_unstable();
+    be::eq!(given, (1..=20).collect::<Vec<i64>>(), "1 to 20, each once")?;
+    Ok(())
+}
+
+/// A row keeps its number in the trash and when it leaves its database and comes back; another database gives it a
+/// number of its own; a purged row's number is never given again; a row moved within its database keeps its number.
+///
+/// Mutations: the number taken off at a trash or a move out, a row coming back numbered anew, the other database's
+/// number drawn from the first's, the last number read from the rows standing (a purged number given again).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_number_stays_through_the_trash_and_out_and_back_and_never_comes_again() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+    let other = pages::create(pool, ann, None, Some(base)).await?.id;
+    make_database(pool, other).await?;
+    let first = pages::create(pool, ann, Some(base), None).await?.id;
+    let second = pages::create(pool, ann, Some(base), Some(first)).await?.id;
+    let third = pages::create(pool, ann, Some(base), Some(second)).await?.id;
+
+    pages::trash(pool, second, ann).await?;
+    pages::restore(pool, second).await?;
+    pages::move_to(pool, first, Some(base), Some(third)).await?;
+    be::eq!(
+        numbers(pool, base).await?,
+        vec![(second, 2), (third, 3), (first, 1)],
+        "restored and moved within, each keeps its number"
+    )?;
+
+    pages::move_to(pool, second, None, None).await?;
+    pages::move_to(pool, second, Some(other), None).await?;
+    be::eq!(numbers(pool, other).await?, vec![(second, 1)], "another database gives its own")?;
+    pages::move_to(pool, second, Some(base), None).await?;
+    be::eq!(number_in(pool, base, second).await?, Some(2), "back, it has the number it had there")?;
+
+    sqlx::query("DELETE FROM pages WHERE id = $1").bind(third.0).execute(pool).await?;
+    let fourth = pages::create(pool, ann, Some(base), None).await?.id;
+    be::eq!(number_in(pool, base, fourth).await?, Some(4), "a purged row's number is not given again")?;
+    be::eq!(unnumbered(pool).await?, 0, "and every row has one")?;
+    Ok(())
+}
+
+/// A database copied numbers its copies anew from 1 in its rows' own order, whatever numbers the originals had, and
+/// the rows copied with a template's database likewise; the original keeps its own.
+///
+/// Mutations: the copies' rows left unnumbered, numbered in the originals' numbers or in the order of the ids, the
+/// top copy of a database numbered as a row of its parent.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_copied_numbers_its_copies_from_one_in_their_order() -> erris::Result<()> {
+    use crate::copy::{CopyBelow, TopAt, place_below, place_copies, standing_subtree};
+    use crate::databases::ROWS_MAX;
+
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+    let late = pages::create(pool, ann, Some(base), None).await?.id;
+    let early = pages::create(pool, ann, Some(base), None).await?.id;
+    let under = pages::create(pool, ann, Some(early), None).await?.id;
+    be::eq!(numbers(pool, base).await?, vec![(early, 2), (late, 1)], "the originals, in their order")?;
+
+    let originals = standing_subtree(pool, base).await?;
+    let copies: std::collections::HashMap<PageId, PageId> =
+        originals.iter().map(|original| (original.id, PageId::generate())).collect();
+    let copy_of = |id: PageId| copies.get(&id).copied().ok_or_report("each original has a copy");
+    let root = copy_of(base)?;
+    let mut below = Vec::new();
+    for original in originals.iter().skip(1) {
+        let parent = be::some!(original.parent_id, "a page below has a parent")?;
+        below.push(CopyBelow {
+            id: copy_of(original.id)?,
+            parent: copy_of(parent)?,
+            position: original.position.clone(),
+            database: original.database,
+        });
+    }
+    let mut tx = pool.begin().await?;
+    place_copies(&mut tx, ann, base, root, TopAt::Beside, &below, ROWS_MAX).await?;
+    tx.commit().await?;
+    be::eq!(
+        numbers(pool, root).await?,
+        vec![(copy_of(early)?, 1), (copy_of(late)?, 2)],
+        "the copies numbered from 1 in their order"
+    )?;
+    be::eq!(number_in(pool, root, copy_of(under)?).await?, None, "a page under a row is no row")?;
+    be::eq!(numbers(pool, base).await?, vec![(early, 2), (late, 1)], "the originals keep theirs")?;
+
+    let page = pages::create(pool, ann, None, None).await?.id;
+    let (inner, row) = (PageId::generate(), PageId::generate());
+    let written = [
+        CopyBelow { id: inner, parent: page, position: "a0".to_owned(), database: true },
+        CopyBelow { id: row, parent: inner, position: "a0".to_owned(), database: false },
+    ];
+    let mut tx = pool.begin().await?;
+    place_below(&mut tx, ann, page, &written).await?;
+    tx.commit().await?;
+    be::eq!(numbers(pool, inner).await?, vec![(row, 1)], "a database written into a page numbers its rows")?;
+    be::eq!(unnumbered(pool).await?, 0, "and no row is left without one")?;
+    Ok(())
+}

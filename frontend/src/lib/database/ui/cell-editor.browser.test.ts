@@ -361,6 +361,7 @@ describe('a cell as read', () => {
 			createdAt: '2026-12-01T10:00:00Z',
 			editedBy: BOB,
 			editedAt: '2026-12-01T10:00:00Z',
+			number: null,
 			values: new Map(Object.entries(values)),
 			...over
 		};

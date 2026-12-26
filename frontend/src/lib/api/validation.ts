@@ -46,13 +46,13 @@ export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 't
  * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
  * which the browser that makes it has open, and is made there, in the database's document.
  */
-export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by'])
+export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by', 'row_number'])
 
 /** The group of a status's option. */
 export const StatusGroupSchema = z.enum(['todo', 'doing', 'done'])
 
 /** How a view shows the rows. */
-export const ViewKindSchema = z.enum(['table', 'board', 'list'])
+export const ViewKindSchema = z.enum(['table', 'board', 'list', 'calendar'])
 
 /** An upload. */
 export const AssetCreateInputSchema = z.object({
@@ -168,6 +168,8 @@ export const DatabasePropertyInputSchema = z.object({
   type: PropertyTypeSchema,
   /** A number's format; absent: plain. */
   format: NumberFormatSchema.nullish(),
+  /** A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone. */
+  prefix: z.string().nullish(),
   /** Its options, in order: a select's, a multi-select's or a status's. */
   options: z.array(z.lazy(() => PropertyOptionInputSchema)).nullish(),
 })

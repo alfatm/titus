@@ -93,6 +93,7 @@ function R(id: string, position: string, values: Record<string, Value> = {}, ove
 		createdAt: '2026-12-01T10:00:00.000Z',
 		editedBy: 'm',
 		editedAt: '2026-12-01T10:00:00.000Z',
+		number: null,
 		values: new Map(Object.entries(values)),
 		...over
 	};

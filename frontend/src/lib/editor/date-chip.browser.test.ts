@@ -351,6 +351,7 @@ async function pageOfMembers(html: string, me: string | null = U): Promise<{ mod
 		targets: async () => [],
 		append: async () => ({ ok: true, count: 0 }),
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: () => [],
 		watchPages: () => () => {},
 		people: () => PEOPLE,

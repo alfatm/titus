@@ -47,6 +47,7 @@ function row(id: string, due?: Value, title = id.toUpperCase()): Row {
 		createdAt: '2026-12-01T10:00:00Z',
 		editedBy: '',
 		editedAt: '2026-12-01T10:00:00Z',
+		number: null,
 		values: new Map(due === undefined ? [] : [['due', due]])
 	};
 }

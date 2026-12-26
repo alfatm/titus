@@ -20,6 +20,7 @@ export type PropertyType =
 	| 'created_by'
 	| 'edited_at'
 	| 'edited_by'
+	| 'row_number'
 	| 'relation';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
@@ -38,6 +39,7 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'created_by',
 	'edited_at',
 	'edited_by',
+	'row_number',
 	'relation'
 ];
 
@@ -45,8 +47,9 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
  * points at and is made by `DatabaseEdit.addRelation` (D-055). */
 export const MENU_TYPES: readonly PropertyType[] = PROPERTY_TYPES.filter((type) => type !== 'relation');
 
-/** The types whose values are the row page's own facts, never written by a member. */
-export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by']);
+/** The types whose values are the row page's own facts, never written by a member: when and by whom it was made and
+ * last edited, and its number in the database, which the server gives it (D-058). */
+export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by', 'row_number']);
 
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
@@ -148,12 +151,13 @@ export interface Option {
 
 /** A live property, its live options in order. A relation names the database it points at (`target`, its page id);
  * with `mirror` it is the other side of that database's relation `mirror`, read backwards from its rows, and holds no
- * value of its own (D-055). */
+ * value of its own (D-055). A row number may have a `prefix` it is shown after (D-058). */
 export interface Property {
 	id: string;
 	name: string;
 	type: PropertyType;
 	format?: NumberFormat;
+	prefix?: string;
 	options: Option[];
 	target?: string;
 	mirror?: string;
@@ -168,6 +172,7 @@ export interface Field {
 	name: string;
 	type: PropertyType | 'title';
 	format?: NumberFormat;
+	prefix?: string;
 	options: Option[];
 	target?: string;
 	mirror?: string;
@@ -210,6 +215,8 @@ export interface Row {
 	createdAt: string;
 	editedBy: string;
 	editedAt: string;
+	/** Its number in the database (D-058); null for a row made here that the server has not answered yet. */
+	number: number | null;
 	values: ReadonlyMap<string, Value>;
 }
 
@@ -265,6 +272,8 @@ export const VIEWS_MAX = 50;
 export const VIEWS_ALL_MAX = 500;
 export const OPTIONS_MAX = 500;
 export const NAME_MAX = 200;
+/** The longest prefix of a row number, in characters (D-058). */
+export const PREFIX_MAX = 20;
 export const FILTER_DEPTH = 3;
 export const FILTER_CONDITIONS_MAX = 50;
 export const SORTS_MAX = 10;

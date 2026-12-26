@@ -44,6 +44,7 @@ function stored(id: string, title: string, values: Record<string, Value> = {}): 
 		createdAt: '2026-12-18T00:00:00.000Z',
 		editedBy: MEMBER,
 		editedAt: '2026-12-18T00:00:00.000Z',
+		number: null,
 		values: new Map(Object.entries(values))
 	};
 }

@@ -6,7 +6,7 @@
 
 import { localDay } from '#lib/editor/date-words';
 import { validDate } from '#lib/editor/model/date';
-import { momentDay, momentOf, rowValue, shown, validPageId } from './values';
+import { momentDay, momentOf, rowValue, shown, typedRowNumber, validPageId } from './values';
 import {
 	FILTER_CONDITIONS_MAX,
 	FILTER_DEPTH,
@@ -27,6 +27,7 @@ export type OpKind = 'text' | 'number' | 'option' | 'multi' | 'date' | 'checkbox
 export function opKind(type: PropertyType | 'title'): OpKind {
 	switch (type) {
 		case 'number':
+		case 'row_number':
 			return 'number';
 		case 'select':
 		case 'status':
@@ -222,7 +223,8 @@ function conditionTest(c: Condition, fields: ReadonlyMap<string, Field>, words: 
 			return (row) => !emptyFor(field, row) === want;
 		}
 		case 'number': {
-			const b = Number(c.value);
+			// a row's number is typed as it shows, `TASK-12` as well as `12` (D-058)
+			const b = field.type === 'row_number' ? (typedRowNumber(String(c.value)) ?? NaN) : Number(c.value);
 			if (!Number.isFinite(b)) return null;
 			return (row) => {
 				const v = rowValue(field, row);

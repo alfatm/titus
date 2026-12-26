@@ -83,6 +83,7 @@ function operations(ok: boolean): PageOps {
 			ok ? { ok: true, count: blocks.length } : { ok: false, reason: 'failed' }
 		),
 		createChild: vi.fn().mockResolvedValue(null),
+		createDatabase: async () => null,
 		pages: vi.fn().mockReturnValue(undefined),
 		watchPages: vi.fn().mockReturnValue(() => {})
 	};

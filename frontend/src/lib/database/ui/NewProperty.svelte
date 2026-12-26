@@ -20,7 +20,8 @@
 	import { MENU_TYPES } from '../types';
 	import type { PropertyType, View } from '../types';
 	import type { RelatedTarget, Relations } from './cell-ask';
-	import { statusNames, typeIcon, typeLabel } from './labels';
+	import { typeIcon, typeLabel } from './labels';
+	import { statusNames } from './status-names';
 	import Picker from './Picker.svelte';
 
 	let {

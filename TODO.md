@@ -280,3 +280,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/NewProperty.svelte (`databases`): a relation may name only the databases the tree holds and this one; a database under a row or a template is not offered.
 - frontend/src/lib/database/related.svelte.ts (`whenRead`): the other side of a relation just made waits 15 seconds for that database's document, then says it could not be changed; nothing tries it again.
 - frontend/src/lib/database/csv.ts (`cellValue`): a CSV's relation cell naming a title no row bears is left among what does not fit by its column and count, not by the titles it misses, as a paste names them.
+- frontend/src/lib/export/archive.svelte.ts:494 `rowOfPage`: a row exported without its database shows no *ID*: the number comes from the database's rows, read only when the database is in the export.
+- frontend/src/lib/database/ui/filter-edit.ts:143 `retarget`: a condition moved from a text to an *ID* reads its value with `typedNumber`, so `TASK-12` typed there is dropped instead of read as 12.
+- frontend/src/lib/database/ui/PrefixField.svelte:36 `maxlength` counts UTF-16 units, so a prefix of 20 characters outside the basic plane cannot be typed whole; `cleanPrefix` and the server count characters.

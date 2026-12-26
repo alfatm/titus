@@ -97,6 +97,7 @@ function turnOps(
 			calls.appends.push({ id, blocks, title, from });
 			return result;
 		},
+		createDatabase: async () => null,
 		createChild: async () => {
 			calls.creates += 1;
 			return child;
@@ -128,6 +129,7 @@ function heldTurnOps(p: { ctx: ActionCtx }): {
 			calls.appends.push({ id, blocks, title });
 			return answer;
 		},
+		createDatabase: async () => null,
 		createChild: async () => {
 			calls.creates += 1;
 			return 'N';
@@ -161,6 +163,7 @@ function heldCreate(p: { ctx: ActionCtx }): {
 			calls.appends.push({ id, blocks, title });
 			return { ok: true, count: 2 };
 		},
+		createDatabase: async () => null,
 		createChild: async () => {
 			calls.creates += 1;
 			return answer;

@@ -6,7 +6,8 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055, D-056, D-057).
+database. The second wave is being built (D-053, D-055 to D-058): a database also shows inside another page, as a
+block made or linked from the slash menu.
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -98,7 +99,8 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; no `/table` in the text | a database shown inside another page is the second wave |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List* and *Calendar* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| A new database's first shape | the same from the sidebar and the slash menu: a table or a list with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
 | The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
@@ -143,6 +145,10 @@ Where the database's page differs from offidia, as a member meets it:
 | A change of an other side refused | marked at its cell, in a view and on a row's page alike, naming the row that refused, with *Try again* and *Give up* | it was written into another database's row; nothing else would say it did not land |
 | A paste or a CSV into a relation | titles: the whole cell first, then its parts at commas, case aside; a title two rows bear finds none; a title no row bears is named and nothing is made | a row is a page: a typo must not make one |
 | A filter on a relation | *has* or *has not* a row picked from the picker's list; a row made in a view filtered by *has* starts naming that row, unless the property is an other side | as a multi-select's; an other side holds nothing to start with |
+| *ID*, a row's number | every row has one from the moment it comes to stand in the database, given by the server; the property only shows it, at once when added; a row just made shows none until the server answers (D-058) | offidia numbers the rows when the property is added and keeps the next number in it: a write into every row, and two browsers drawing one number |
+| An *ID*'s prefix | up to 20 characters of any kind, no blank at its ends; offidia keeps 12 letters, digits and `_` | a team's own words, `ЗАДАЧА` or `Q4.OPS`, are kept as typed |
+| An *ID*'s calculations | the counts, the smallest and the largest; offidia offers every number's | a sum or an average of names means nothing |
+| An *ID* in a filter | typed as shown (`TASK-12`) or as a number (`12`), the prefix aside | a member types what they see; a filter outlives a prefix renamed |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -224,6 +230,9 @@ stay in the database's document.
 | A view of a block changed | one edit of the database, in its history, under its lock; a locked database changes no view of any block |
 | A filter or a sort of one's own (D-054) | as on the database's page, kept by view |
 | The database restored to a version | brings back every place's views as they stood |
+| A linked view made from the slash menu | a block with a fresh `set` over the database picked; nothing is written into the database until one of its views is first changed, and until then the place shows a table of its own | a look at a database leaves no trace in its history |
+| Undo after a database is made or linked from the slash menu | takes the block away, one step with the typed `/…` given back; a database made stays in the tree (D-022), and Redo brings the block back over it | a page made on the server is no step of the text's undo |
+| The block's ⋯ | *Open as page* and *Copy link to database* beside every block's rows; *Duplicate* gives the same database and the same place; *Turn into* offers nothing, and no text turns into a database block | a view turned into text would be lost from the page, and a text has nothing a database is made of |
 
 **Why:** one document, one undo and one lock hold everything of a view, wherever it is shown; a view's settings have no
 second home in the block's page to fall out of step with the database's properties, and a property deleted or renamed
@@ -294,3 +303,44 @@ and a CSV read it as any value. No result is stored.
   it breaks when the first row with a value changes.
 - Names kept in the text and rewritten on a rename, as offidia does: a rename writes into every formula, a rename while
   another member edits a formula is lost, and two properties of one name are mixed.
+
+## D-058. A row's number is given once by the server, whether a property shows it or not (2026-12-26)
+
+**Problem:** a team names its tasks `TASK-12` and its tickets `BUG-7`: a number for each row that stays put, which a
+sort, a filter or a link can use. offidia writes a number into each row's values when the *ID* property is added and
+keeps the next one in the property. In Titus each row is a document of its own (D-052): adding the property would
+write into up to 10 000 documents, and two members making rows at the same moment in two browsers would draw one
+number twice.
+
+**Decision:** every row has a number from the moment it comes to stand in its database, given by the server, whether a
+property shows it or not. It is the row's own fact, as who made it is (D-052); the *ID* property only shows it.
+
+| What | The contract |
+|---|---|
+| A row comes to stand in a database, any way there is (made, imported, moved in, copied, from a template) | takes the next number: 1, 2, 3… in the order the rows came, in the transaction that places it |
+| Trashed, restored | keeps it |
+| Moved out and back | has the number it had there; another database gives its own |
+| Purged | its number is never given again |
+| The database copied | the copies are numbered anew from 1, in the rows' own order |
+| The property | type *ID* (`row_number`), with a prefix of at most 20 characters and no blank at its ends: shows `TASK-12`, or `12` with none; any number of such properties, all showing the one number |
+| Written | never: computed, as *Created* is |
+| Sorts, filters | by the number, with a number's operators; a value typed as `TASK-12` or `12` is read as 12 |
+| Calculations | the counts, the smallest and the largest; never grouped by |
+| Search in the view, a CSV | read what is shown: `TASK-12` |
+| A formula | reads a number |
+| A row just made and not yet answered by the server | shows no number, never a guess |
+
+**Why:**
+- The server places every row under the tree's one lock (D-052), so a number drawn there is drawn once, whoever makes
+  rows at the same moment; nothing in a row's document has to be written, merged or kept in step.
+- Adding, deleting or retyping the property writes nothing: the numbers are already there, as the rows' makers are.
+- A number kept by the row through the trash and a move out and back is a name a team can say aloud and find again.
+- The cost: every row of every database gets a number, though most databases never show one; the numbers have gaps
+  where rows were purged, and a row moved to another database and back shows its old number, not the next; a database
+  copied numbers its copies anew, so `TASK-12` of the copy is not the original's `TASK-12`.
+
+**Rejected:**
+- A value in each row's document, as offidia keeps it: a write into every row when the property is added, two browsers
+  drawing one number, and a number that a restored version or a paste could change.
+- The row's place in the order as its number: free, but it moves whenever a row is dragged, trashed or sorted, which a
+  name must never do.

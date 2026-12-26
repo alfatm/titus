@@ -3,20 +3,23 @@
 // unticked one. Every figure is written in the reader's language; a day count is said by `Intl`, so no message key.
 
 import { emptyFor, opKind } from './filter';
-import { formatDate, formatNumber, momentDay, momentOf, rowValue, shown } from './values';
+import { formatDate, formatNumber, momentDay, momentOf, rowNumberLabel, rowValue, shown } from './values';
 import { CALCS, fieldOf } from './types';
 import type { Calc, Database, Field, Row, Words } from './types';
 
 const NUMBER_CALCS: ReadonlySet<Calc> = new Set(['sum', 'average', 'median', 'min', 'max', 'range']);
 const DATE_CALCS: ReadonlySet<Calc> = new Set(['earliest', 'latest', 'date_range']);
 const CHECK_CALCS: ReadonlySet<Calc> = new Set(['checked', 'unchecked', 'percent_checked', 'percent_unchecked']);
+/** What a row's number takes of the number ones: a sum or an average of names means nothing (D-058). */
+const ROW_NUMBER_CALCS: ReadonlySet<Calc> = new Set(['min', 'max']);
 
 /** The calculations `field` takes: the counts for every type but a checkbox, which takes its own and the count of
- * rows; the number ones for a number, the date ones for a date or a moment. */
+ * rows; the number ones for a number, the smallest and largest of them for a row's number, the date ones for a date
+ * or a moment. */
 export function calcsFor(field: Field): Calc[] {
 	const kind = opKind(field.type);
 	return CALCS.filter((c) => {
-		if (NUMBER_CALCS.has(c)) return kind === 'number';
+		if (NUMBER_CALCS.has(c)) return kind === 'number' && (field.type !== 'row_number' || ROW_NUMBER_CALCS.has(c));
 		if (DATE_CALCS.has(c)) return kind === 'date';
 		if (CHECK_CALCS.has(c)) return kind === 'checkbox';
 		return kind !== 'checkbox' || c === 'count_all';
@@ -105,7 +108,8 @@ export function calculate(calc: Calc, prop: string, rows: readonly Row[], databa
 				.flatMap((v) => (v !== undefined && 'number' in v ? [v.number] : []))
 				.sort((a, b) => a - b);
 			if (xs.length === 0) return '';
-			const num = (x: number): string => formatNumber(Number(x.toPrecision(12)), field.format, words.locale);
+			const num = (x: number): string =>
+				field.type === 'row_number' ? rowNumberLabel(field, x) : formatNumber(Number(x.toPrecision(12)), field.format, words.locale);
 			const sum = xs.reduce((a, b) => a + b, 0);
 			const mid = xs.length >> 1;
 			switch (calc) {

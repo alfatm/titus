@@ -57,6 +57,7 @@ function mentionOps(list: () => MentionPage[] | undefined): PageOps {
 		targets: async () => [],
 		append: async () => ({ ok: true, count: 0 }),
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: list,
 		watchPages: () => () => {},
 		block: (pageId, blockId) => landings.get(`${pageId}/${blockId}`),

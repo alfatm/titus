@@ -32,32 +32,9 @@
 	import { rowsCalls } from '../rows-api';
 	import type { Fault, RowsCalls } from '../rows-api';
 	import type { HolderFault, RelatedDatabases } from '../related.svelte';
+	import { faultText } from './fault-text';
 	import { toast } from '#lib/ui/toast.svelte';
 	import * as msg from '#lib/paraglide/messages.js';
-
-	/** A fault in words, for a cell and a row alike. */
-	export function faultText(fault: Fault): string {
-		switch (fault) {
-			case 'unsent':
-				return msg.db_fault_unsent();
-			case 'signed-out':
-				return msg.db_fault_signed_out();
-			case 'locked':
-				return msg.db_fault_locked();
-			case 'trashed':
-				return msg.db_fault_trashed();
-			case 'gone':
-				return msg.db_fault_gone();
-			case 'full':
-				return msg.db_fault_full();
-			case 'invalid':
-				return msg.db_fault_invalid();
-			case 'too-long':
-				return msg.db_fault_too_long();
-			case 'refused':
-				return msg.db_fault_refused();
-		}
-	}
 
 	/** What a cell of the other side says of the holder's change behind it, the holder named by its title; null while
 	 * the change is on its way. A view's cell and a row's page say it alike. */

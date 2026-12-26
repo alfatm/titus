@@ -39,8 +39,10 @@
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { fieldName, statusGroupLabel, statusNames, typeIcon, typeLabel } from './labels';
+	import { fieldName, statusGroupLabel, typeIcon, typeLabel } from './labels';
+	import { statusNames } from './status-names';
 	import OptionEdit from './OptionEdit.svelte';
+	import PrefixField from './PrefixField.svelte';
 	import OptionPill from './OptionPill.svelte';
 
 	let {
@@ -327,6 +329,7 @@
 								</select>
 							</label>
 						{/if}
+						{#if field.type === 'row_number'}<PrefixField prefix={field.prefix} onset={(prefix) => edit?.setPrefix(given.id, prefix)} />{/if}
 						{#if OPTION_TYPES.has(field.type as PropertyType) && !COMPUTED_TYPES.has(field.type as PropertyType)}
 							<div class="sec" id={`${id}-options`}>{m.db_prop_options()}</div>
 							<div class="opts" role="group" aria-labelledby={`${id}-options`}>

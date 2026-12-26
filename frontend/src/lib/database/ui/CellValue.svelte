@@ -2,7 +2,7 @@
 	A cell as read (offidia's `renderValue`, db-render.js): options as pills, a status's with its dot; a checkbox's box,
 	ticked or not, said in words; people by name; a link for a URL (http, https and mailto as they stand, anything else
 	under https, as offidia does, so never a `javascript:`), an e-mail and a phone; a number in its format; a date in
-	words; the row's created and edited moments faint; the title after the row's icon, the untitled word faint when it has
+	words; the row's created and edited moments and its number faint; the title after the row's icon, the untitled word faint when it has
 	none; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
 	owner's to open as it opens a row, Ctrl or a middle press a new tab), a quiet mark while its database is read and a
 	fault in words when it cannot be (D-055). It reads only through the model (`rowValue`, `momentOf`, `shown`) and holds
@@ -126,6 +126,8 @@
 		<a href={`tel:${text.replace(/[^\d+]/g, '')}`}>{text}</a>
 	{:else if field.type === 'number'}
 		<span class="num">{text}</span>
+	{:else if field.type === 'row_number'}
+		<span class="num faint">{text}</span>
 	{:else if momentOf(field, row) !== undefined}
 		<span class="faint">{text}</span>
 	{:else}

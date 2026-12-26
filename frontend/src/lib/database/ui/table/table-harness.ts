@@ -29,6 +29,7 @@ export function makeRow(id: string, title = '', values: Record<string, Value> = 
 		createdAt: '2026-12-01T10:00:00Z',
 		editedBy: ALICE,
 		editedAt: '2026-12-01T10:00:00Z',
+		number: 1,
 		values: new Map(Object.entries(values))
 	};
 }

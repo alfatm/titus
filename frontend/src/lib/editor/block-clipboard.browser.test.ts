@@ -115,6 +115,7 @@ describe('the block clipboard', () => {
 			targets: async () => [],
 			append: async () => ({ ok: true, count: 0 }),
 			createChild: async () => null,
+			createDatabase: async () => null,
 			pages: () => [{ id: KNOWN, title: 'Plans', icon: null, path: '' }],
 			watchPages: () => () => {}
 		};
@@ -159,6 +160,7 @@ describe('the block clipboard', () => {
 			targets: async () => [],
 			append: async () => ({ ok: true, count: 0 }),
 			createChild: async () => null,
+			createDatabase: async () => null,
 			pages: () => [],
 			trail: () => [
 				{ id: 'r', title: 'Rootward', icon: null, path: '' },

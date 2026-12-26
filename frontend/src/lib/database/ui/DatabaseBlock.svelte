@@ -3,7 +3,7 @@
 	its name typed in place; then its view, the views of the block's place (`set`, the database's own without one). The
 	database is joined through the page's `PageDatabases` only once the block comes near the window, and left as the
 	block goes or the page closes; until its rows are read its place keeps a height, so the page does not jump. What it
-	holds and is not stored holds the page.
+	holds and is not stored holds the page. A database just made from the slash menu takes the focus into its name.
 
 	The view is a world of its own in the page (`data-inner-view`): its keys, typing, clipboard, selection and drags are
 	its alone, and its Ctrl+Z its own undo, while the page's editor sees the block as one. A database gone to the trash
@@ -22,6 +22,7 @@
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import DatabaseView from './DatabaseView.svelte';
+	import { takeNaming } from './name-on-show';
 
 	let { page, set }: { page: string | undefined; set: string | undefined } = $props();
 
@@ -112,6 +113,17 @@
 	const icon = $derived(live !== null && live.ready ? live.icon : (known?.icon ?? null));
 	const kept = $derived(shown !== null && shown.height > 0 ? shown.height : KEPT_HEIGHT);
 
+	// A database just made here takes the focus into its name once it can be named.
+	let nameField = $state<HTMLInputElement | undefined>();
+	$effect(() => {
+		const field = nameField;
+		if (!shaping || field === undefined || id === undefined) return;
+		const asked = takeNaming(id);
+		if (!asked) return;
+		field.focus();
+		field.select();
+	});
+
 	function onName(event: Event): void {
 		const input = event.currentTarget as HTMLInputElement;
 		if (shaping && live !== null) live.model.setTitle(input.value);
@@ -149,7 +161,7 @@
 		{#if drawableIcon(icon) !== null}<IconMark value={icon} size={20} />{:else}<DatabaseIcon size={20} />{/if}
 	</span>
 	{#if shaping}
-		<input class="dbb-name" type="text" value={name} placeholder={m.editor_ph_title()} aria-label={m.db_block_name()} oninput={onName} onkeydown={onNameKey} />
+		<input class="dbb-name" type="text" bind:this={nameField} value={name} placeholder={m.editor_ph_title()} aria-label={m.db_block_name()} oninput={onName} onkeydown={onNameKey} />
 		<a class="dbb-open" href={'/p/' + id} onclick={onOpen} aria-label={name === '' ? m.editor_ph_title() : name}>↗</a>
 	{:else}
 		<a class="dbb-link" href={id === undefined ? undefined : '/p/' + id} onclick={onOpen}>{name === '' ? m.editor_ph_title() : name}</a>

@@ -14,6 +14,7 @@ import type { LinePlace } from './gutter';
 import { placesOf } from './model/columns';
 import type { PageModel, Place } from './model/page';
 import { TEXT_TYPES } from './model/schema';
+import type { BlockType } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
 
@@ -254,13 +255,16 @@ export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 |
 	};
 }
 
-/** Turn each block into `kind` (offidia's `turnInto` and `turnIntoToggleHeading`): one already of that kind
- * is skipped, and when none is left no step is recorded. With one block turned the caret goes to its end, or, an
+/** Blocks no turn changes, nor any turn makes: a table (D-031) and a database block (D-056). */
+const TURNLESS: ReadonlySet<BlockType> = new Set(['table', 'database']);
+
+/** Turn each block into `kind` (offidia's `turnInto` and `turnIntoToggleHeading`): one already of that kind, a table
+ * and a database block are skipped, and when none is left no step is recorded. With one block turned the caret goes to its end, or, an
  * equation block having no caret, its editor opens (D-040). */
 export function planTurn(ctx: ActionCtx, ids: readonly string[], kind: SlashKind): Plan | null {
 	const turned = ids.filter((id) => {
 		const view = ctx.model.block(id);
-		return view !== undefined && kindOf(view) !== kind;
+		return view !== undefined && !TURNLESS.has(view.type) && kindOf(view) !== kind;
 	});
 	if (turned.length === 0) return null;
 	return {

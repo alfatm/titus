@@ -2,14 +2,16 @@
 // `⋮⋮` (G3B); its rows carry the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank them by.
 // *Comment* stands where comments can be written (D-035); the per-type rows come with their lanes.
 
-import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, MessageSquare, Palette, Sigma, Trash2 } from '@lucide/svelte';
+import { ArrowDown, ArrowUp, ArrowUpRight, Copy, CornerUpRight, FileText, Link, MessageSquare, Palette, Sigma, Trash2 } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
+import { copyText } from '#lib/ui/clipboard';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { copyBlockLink, oneRun, planDelete, planDuplicate, planMove, planMoveRange, planPaint, planTurn, runPlan } from './block-actions';
 import type { ActionCtx, Plan } from './block-actions';
 import { codeRows } from './code-tools';
 import { colorEntries } from './color';
 import { kindOf, TURN_ITEMS } from './kinds';
+import { openHref } from './link';
 import { openTexBlock } from './math-chip';
 import type { SlashKind } from './kinds';
 import { mediaRows, mediaTitle } from './media/menu-rows';
@@ -137,15 +139,21 @@ export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind
  * way (their section stands where the media one does — a block is one type, so the two never meet), over a single
  * equation block *Edit equation* (offidia's registered extra), opening its editor as a click on it does, then *Turn
  * into* and its rows. Over a single table the *Turn into* section and its rows give way to *Table options*
- * (`optionEntries`): a table is turned into nothing (D-031). */
+ * (`optionEntries`): a table is turned into nothing (D-031). Over a single database block (D-056) they give way to its
+ * database's rows, *Open as page* and *Copy link to database*, and *Turn into page* stands out: a database block is
+ * turned into nothing either. */
 export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId: string, before: Restore): MenuEntry[] {
 	const rows = actionRows(ctx, ids, pageId, before);
 	const ops = ctx.nav.ops;
-	const table = ids.length === 1 && ctx.model.block(ids[0])?.type === 'table';
+	const one = ids.length === 1 ? ctx.model.block(ids[0]) : undefined;
+	const table = one?.type === 'table';
+	const database = one?.type === 'database' ? (one.page ?? null) : undefined;
 	const turn = turnRows(currentKind(ctx, ids), (kind) => run(ctx, before, planTurn(ctx, ids, kind)));
 	const tail: MenuEntry[] = table
 		? optionEntries(ctx, ids[0], before)
-		: [{ section: m.block_turn_into() }, ...turn.map((row) => row.item)];
+		: database !== undefined
+			? databaseEntries(database)
+			: [{ section: m.block_turn_into() }, ...turn.map((row) => row.item)];
 	const media = ids.length === 1 ? mediaRows(ctx, ids[0], before) : [];
 	const mediaSection = media.length === 0 ? undefined : mediaTitle(ctx, ids[0]);
 	const code = ids.length === 1 ? codeRows(ctx, ids[0], before) : [];
@@ -166,10 +174,25 @@ export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId:
 		},
 		...(commentable(ctx) ? [rows.comment.item] : []),
 		rows.link.item,
-		...(ops === null ? [] : [rows.moveto.item, rows.topage.item]),
+		...(ops === null ? [] : [rows.moveto.item, ...(database === undefined ? [rows.topage.item] : [])]),
 		...(mediaSection === undefined ? [] : [{ section: mediaSection }, ...media.map((row) => row.item)]),
 		...(code.length === 0 ? [] : [{ section: m.code_section() }, ...code.map((row) => row.item)]),
 		...equation,
 		...tail
+	];
+}
+
+/** A database block's own rows, under its section: *Open as page* opens the database's page here, *Copy link to
+ * database* copies its address; none for a block that names no database. */
+function databaseEntries(page: string | null): MenuEntry[] {
+	if (page === null) return [];
+	return [
+		{ section: m.slash_section_database() },
+		{ label: m.block_db_open(), icon: ArrowUpRight, action: () => openHref('#p/' + page) },
+		{
+			label: m.block_db_copy_link(),
+			icon: Link,
+			action: () => void copyText(`${location.origin}/p/${page}`, m.toast_link_copied())
+		}
 	];
 }

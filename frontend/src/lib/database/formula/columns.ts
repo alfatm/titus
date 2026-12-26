@@ -30,6 +30,7 @@ type Shown = Extract<FormulaColumn, { type: unknown }>;
 function typeOfField(field: Field): FormulaType {
 	switch (field.type) {
 		case 'number':
+		case 'row_number':
 			return 'number';
 		case 'checkbox':
 			return 'check';

@@ -40,6 +40,7 @@ export function row(id: string, values: Record<string, Value> = {}, over: Partia
 		createdAt: '2026-12-01T10:00:00Z',
 		editedBy: ALICE,
 		editedAt: '2026-12-01T10:00:00Z',
+		number: seq,
 		values: new Map(Object.entries(values)),
 		...over
 	};

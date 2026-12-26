@@ -83,6 +83,7 @@ function wireRow(id: string, title = '', values: RowValueInput[] = []): Database
 		id,
 		title,
 		position: `p-${id}`,
+		number: 1,
 		created_by: MEMBER,
 		created_at: '2026-12-18T00:00:00.000Z',
 		edited_by: MEMBER,

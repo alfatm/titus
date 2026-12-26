@@ -46,6 +46,9 @@ type DatabaseRow {
     "Its key among the database's rows: the rows' own order, as `Page.position`."
     position: String!
 
+    "Its number in the database (D-058), from 1: given by the server when the row came to stand there, in the order rows came, never written and never given twice. It keeps it in the trash and if it leaves and comes back; a copy of the database numbers its copies anew from 1."
+    number: Int!
+
     "The member who made it, by id."
     createdBy: UUID!
 
@@ -122,6 +125,8 @@ input DatabasePropertyInput {
     type: PropertyType!
     "A number's format; absent: plain."
     format: NumberFormat
+    "A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone."
+    prefix: String
     "Its options, in order: a select's, a multi-select's or a status's."
     options: [PropertyOptionInput!]
 }
@@ -243,6 +248,8 @@ enum PropertyType {
     edited_at
     "Who edited the row last: its own fact, never written."
     edited_by
+    "The row's number in the database (D-058): its own fact, never written."
+    row_number
 }
 
 """How a number is shown."""
@@ -271,4 +278,6 @@ enum ViewKind {
     board
     "A list."
     list
+    "A month of days, each row on its date: the first date property."
+    calendar
 }

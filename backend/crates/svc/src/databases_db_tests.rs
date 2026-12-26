@@ -115,7 +115,8 @@ fn every_kind(member: UserId) -> Vec<Value> {
 /// outside `props`, the title column's name not taken from the wire or written elsewhere than the client's rename puts
 /// it (a map under `title` in `props`), a value written in a shape the copy cannot read (the row answers without it),
 /// a whole number written as another, a date's end, a member or a related row dropped, rows sent twice made twice,
-/// values answered out of their order, the copy of a row made by `createRows` not filed with its first edit.
+/// values answered out of their order, the copy of a row made by `createRows` not filed with its first edit, a row
+/// number's prefix not written, the rows' numbers not answered or answered out of the order they were made.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> erris::Result<()> {
@@ -131,6 +132,7 @@ async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> err
                 "options": [{ "id": "s1", "name": "Todo", "color": "gray" }],
             },
             { "id": "n", "name": "Cost", "type": "number", "format": "comma" },
+            { "id": "key", "name": "ID", "type": "row_number", "prefix": "TASK" },
         ],
         "views": [{ "id": "v1", "name": "", "kind": "board", "group": "st" }],
     });
@@ -159,6 +161,8 @@ async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> err
     let name = column.get(&txn, "name");
     be::eq!(name, Some(Out::Any(yrs::Any::String("Task".into()))), "the title's column keeps its name")?;
     drop(txn);
+    be::eq!(property_key(&ann, id, "key", "prefix").await?.as_deref(), Some("TASK"), "a row number's prefix")?;
+    be::eq!(property_key(&ann, id, "n", "prefix").await?, None, "and none where none is given")?;
 
     let first = PageId::generate();
     let second = PageId::generate();
@@ -176,6 +180,8 @@ async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> err
     be::eq!(one.get("icon"), Some(&json!("🌱")), "its icon")?;
     be::eq!(one.get("values"), Some(&json!(want_values)), "and every value as it was written")?;
     be::eq!(answered.get(1).and_then(|row| row.get("values")), Some(&json!([])), "a row with none holds none")?;
+    let given: Vec<Option<&Value>> = answered.iter().map(|row| row.get("number")).collect();
+    be::eq!(given, vec![Some(&json!(1)), Some(&json!(2))], "each with its number, in the order made")?;
     let read = ann.ok(ROWS, json!({ "database_id": id.0 })).await?;
     be::eq!(read, made.clone(), "`rows` answers what `createRows` wrote")?;
 
@@ -247,7 +253,8 @@ async fn ids_used_elsewhere_are_refused_and_a_refusal_leaves_nothing() -> erris:
 ///
 /// Mutations: an id's form, the title's id, an id given twice, a format beside another type than a number, options
 /// beside a type that keeps none, a group on an option that is no status's, a colour the editor lacks, a view grouped
-/// by no property given, a name past its limit, the title column's name past it, each admitted.
+/// by no property given, a name past its limit, the title column's name past it, a prefix beside another type than a
+/// row number, past 20 characters, with a blank at its end or holding a control character, each admitted.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::Result<()> {
@@ -282,6 +289,14 @@ async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::R
         ),
         (json!([text("p")]), json!([{ "id": "v", "name": "", "kind": "board", "group": "q" }]), "a group of nothing"),
         (json!([{ "id": "p", "name": long, "type": "text" }]), json!([]), "a name too long"),
+        (json!([{ "id": "p", "name": "", "type": "text", "prefix": "T" }]), json!([]), "a text's prefix"),
+        (
+            json!([{ "id": "p", "name": "", "type": "row_number", "prefix": "x".repeat(21) }]),
+            json!([]),
+            "a prefix too long",
+        ),
+        (json!([{ "id": "p", "name": "", "type": "row_number", "prefix": "T " }]), json!([]), "a prefix's blank"),
+        (json!([{ "id": "p", "name": "", "type": "row_number", "prefix": "T\u{7}" }]), json!([]), "a control"),
     ];
     for (properties, views, what) in cases {
         let id = PageId::generate();

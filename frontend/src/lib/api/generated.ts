@@ -196,6 +196,8 @@ export interface DatabasePropertyInput {
   type: PropertyType
   /** A number's format; absent: plain. */
   format?: NumberFormat | null
+  /** A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone. */
+  prefix?: string | null
   /** Its options, in order: a select's, a multi-select's or a status's. */
   options?: PropertyOptionInput[] | null
 }
@@ -210,6 +212,8 @@ export interface DatabaseRow {
   icon?: string | null
   /** Its key among the database's rows: the rows' own order, as `Page.position`. */
   position: string
+  /** Its number in the database (D-058), from 1: given by the server when the row came to stand there, in the order rows came, never written and never given twice. It keeps it in the trash and if it leaves and comes back; a copy of the database numbers its copies anew from 1. */
+  number: number
   /** The member who made it, by id. */
   created_by: string
   /** When it was made, `2026-12-17T08:00:00.123Z`. */
@@ -883,7 +887,7 @@ export interface PropertyOptionInput {
  * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
  * which the browser that makes it has open, and is made there, in the database's document.
  */
-export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by'
+export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by' | 'row_number'
 
 /** How many Recent pages to read. */
 export interface RecentListInput {
@@ -1033,7 +1037,7 @@ export interface TrashedPage {
 }
 
 /** How a view shows the rows. */
-export type ViewKind = 'table' | 'board' | 'list'
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar'
 
 /** Every code this API can return, declared or emitted by the runtime. */
 export type RpcErrorCode = ErrorCode

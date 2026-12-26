@@ -272,6 +272,9 @@ pub struct DatabasePropertyInput {
     /// A number's format; absent: plain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<NumberFormat>,
+    /// A row number's prefix, shown before it with a hyphen (`TASK` shows `TASK-12`): at most 20 characters, no blank at either end, no control character; absent or empty: the number alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
     /// Its options, in order: a select's, a multi-select's or a status's.
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +293,8 @@ pub struct DatabaseRow {
     pub icon: Option<String>,
     /// Its key among the database's rows: the rows' own order, as `Page.position`.
     pub position: String,
+    /// Its number in the database (D-058), from 1: given by the server when the row came to stand there, in the order rows came, never written and never given twice. It keeps it in the trash and if it leaves and comes back; a copy of the database numbers its copies anew from 1.
+    pub number: i32,
     /// The member who made it, by id.
     pub created_by: uuid::Uuid,
     /// When it was made, `2026-12-17T08:00:00.123Z`.
@@ -1289,6 +1294,9 @@ pub enum PropertyType {
     /// Who edited the row last: its own fact, never written.
     #[serde(rename = "edited_by")]
     EditedBy,
+    /// The row's number in the database (D-058): its own fact, never written.
+    #[serde(rename = "row_number")]
+    RowNumber,
 }
 
 /// How many Recent pages to read.
@@ -1494,6 +1502,9 @@ pub enum ViewKind {
     /// A list.
     #[serde(rename = "list")]
     List,
+    /// A month of days, each row on its date: the first date property.
+    #[serde(rename = "calendar")]
+    Calendar,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits

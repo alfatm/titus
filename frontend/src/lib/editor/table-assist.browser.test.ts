@@ -54,6 +54,7 @@ function mentionOps(
 		targets: async () => [],
 		append: async () => ({ ok: true, count: 0 }),
 		createChild: async () => null,
+		createDatabase: async () => null,
 		pages: list,
 		watchPages: (cb) => {
 			subs.add(cb);
