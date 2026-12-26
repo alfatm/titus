@@ -262,6 +262,29 @@ describe("a row's properties", () => {
 		expect(stored(page.rowDoc, page.ids.notes)).toEqual({ text: 'From Bob' });
 		expect(page.owner.sets).toEqual([]);
 	});
+	it('settles an open editor: a value is written and the editor closes, what is no value keeps it open with the focus', async () => {
+		// Mutation caught: `settle` taking the editor down whatever it holds (a number that is none lost unsaid), answering
+		// true for it, or not writing what stands; `isEditing` false while an editor stands.
+		const page = makePage();
+		expect(page.app.isEditing()).toBe(false);
+		expect(page.app.settle()).toBe(true);
+		await userEvent.click(valueEl(page.ids.cost));
+		await expect.poll(() => field()).not.toBeNull();
+		await userEvent.keyboard('abc');
+		expect(page.app.isEditing()).toBe(true);
+		expect(page.app.settle()).toBe(false);
+		expect(field()?.value).toBe('abc');
+		expect(document.activeElement).toBe(field());
+		expect(page.app.isEditing()).toBe(true);
+		expect(stored(page.rowDoc, page.ids.cost)).toBeUndefined();
+
+		await userEvent.keyboard('{Control>}a{/Control}42');
+		expect(page.app.settle()).toBe(true);
+		await tick();
+		expect(field()).toBeNull();
+		expect(page.app.isEditing()).toBe(false);
+		expect(stored(page.rowDoc, page.ids.cost)).toEqual({ number: 42 });
+	});
 });
 
 describe("a row's properties and the database", () => {

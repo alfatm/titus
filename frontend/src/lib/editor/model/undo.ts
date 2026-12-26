@@ -3,7 +3,8 @@
 // of its own. Each step carries the `Restore` the caller gave when the step began — the caret before the run's
 // first keystroke — and `undo`/`redo` hand it back so the editor can put the caret where it was. Only
 // transactions with the `LOCAL` origin are tracked, so undoing here never takes back another person's edit.
-// The page's icon is undone like the title: the `page` map shares the manager's scope (D-021).
+// The page's icon is undone like the title: the `page` map shares the manager's scope (D-021), and so are a row's values
+// (D-052): on a row's own page Ctrl+Z takes a value back as it takes back text, in the order they were made.
 
 import * as Y from 'yjs';
 
@@ -39,7 +40,7 @@ export class PageUndo {
 	constructor(model: PageModel) {
 		this.model = model;
 		this.um = new Y.UndoManager(
-			[model.doc.getMap('blocks'), model.doc.getText('title'), model.doc.getMap('page')],
+			[model.doc.getMap('blocks'), model.doc.getText('title'), model.doc.getMap('page'), model.doc.getMap('values')],
 			{
 				trackedOrigins: new Set<unknown>([LOCAL]),
 				captureTimeout: 1000

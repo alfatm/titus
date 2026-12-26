@@ -2600,3 +2600,18 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/database-page.browser.test.ts › a board's new card opens though another cell is refused, and nothing opens later: `store.made` replaced by the whole store's `unsaved`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a block link waits for the page to be known an ordinary one, and is not called missing meanwhile: the block's jump taken once `live.ready`, the kind still unknown.
 - frontend/src/lib/database/rows.test.ts › sends nothing of any row once refused for want of a session, until resend: `signedOut` left out of `pump` or of `retry`, or not cleared by `resend`.
+- frontend/src/lib/editor/model/undo.test.ts › takes back a value as it takes back text, in the order they were made: the `values` root left out of the undo's scope.
+- frontend/src/lib/editor/model/undo.test.ts › never takes back a value another member wrote, nor one the server's setValues wrote: remote transactions tracked by the page's undo.
+- frontend/src/lib/editor/model/undo.test.ts › makes no step of a value refused or already so: an empty step left by a write that changed nothing.
+- frontend/src/lib/database/ui/deleted.test.ts › says what was deleted, and its Undo brings back that property alone: *Undo* bringing back every deleted entry, or nothing.
+- frontend/src/lib/database/ui/deleted.test.ts › never brings back a peer's deletion: remote transactions counted as this member's last change.
+- frontend/src/lib/database/ui/row-props/row-props.browser.test.ts › settles an open editor: a value is written and the editor closes, what is no value keeps it open with the focus: `settle` taking the editor down whatever it holds, or answering true for what is no value.
+- frontend/src/lib/collab/row-page.browser.test.ts › shows the row's properties under its title, named by its database's document, valued by its own: the properties or the values read from the wrong document, or the head not under the title.
+- frontend/src/lib/collab/row-page.browser.test.ts › writes a value into the row's document, and Ctrl+Z takes it back, then the text typed before it: a value sent by `setValues` or into the database's document, no undo step, or the focus moved by its undo.
+- frontend/src/lib/collab/row-page.browser.test.ts › shows a value a peer writes into the row: the values read once as the page opens.
+- frontend/src/lib/collab/row-page.browser.test.ts › left with an editor of a value open, writes it before the question, and the question is asked: the row's head not settled before the leave is weighed.
+- frontend/src/lib/collab/row-page.browser.test.ts › a locked database offers no property menu, and its row still takes values: the database's lock not read from its own document, or the row's values held by it.
+- frontend/src/lib/collab/row-page.browser.test.ts › a locked row writes nothing: the row's lock not handed to its head.
+- frontend/src/lib/collab/row-page.browser.test.ts › refused, it says the properties cannot be shown, and the row's text stays writable: the text held up by the database's room, the wait's line missing, or a refused room silent.
+- frontend/src/lib/collab/row-page.browser.test.ts › a page that is no row opens no second socket: the second room joined for any page outside the tree.
+- frontend/src/lib/collab/row-page.browser.test.ts › closes with the page: the database's room left open after the page is gone.

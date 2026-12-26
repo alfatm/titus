@@ -1301,5 +1301,7 @@
 	"db_stats_rows": [{"declarations": ["input count", "input shown", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{shown} row", "countPlural=*": "{shown} rows"}}],
 	"db_row_props": "Properties of the row",
 	"db_value_empty": "Empty",
-	"db_row_value_refused": "{name} was not saved: a row holds at most {max} values, each within its limits"
+	"db_row_value_refused": "{name} was not saved: a row holds at most {max} values, each within its limits",
+	"db_row_props_reading": "Reading the properties…",
+	"db_row_props_failed": "The properties cannot be shown now"
 }

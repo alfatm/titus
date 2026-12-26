@@ -9,7 +9,9 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { PageModel } from './page';
+import { writeRowValue } from '#lib/database/row-doc';
+import type { Field } from '#lib/database/types';
+import { LOCAL, PageModel } from './page';
 import type { NewBlock } from './schema';
 import { PageUndo } from './undo';
 import type { Restore } from './undo';
@@ -244,5 +246,57 @@ describe('PageUndo steps and carets', () => {
 		expect(model.block(id)).toBeUndefined(); // gone whole, not emptied
 		expect(undo.redo()).toBeNull();
 		expect(model.block(id)?.src).toBe(src); // and back with its upload
+	});
+});
+
+describe("PageUndo on a row's page (D-052)", () => {
+	const notes: Field = { id: 'notes', name: 'Notes', type: 'text', options: [] };
+	const cost: Field = { id: 'cost', name: 'Cost', type: 'number', options: [] };
+	const values = (doc: Y.Doc): unknown => doc.getMap('values').toJSON();
+
+	it('takes back a value as it takes back text, in the order they were made', () => {
+		// the mutation: the `values` root left out of the undo's scope — Ctrl+Z skips the value and takes the title
+		const { doc, model } = freshPage();
+		const undo = new PageUndo(model);
+		undo.typingTitle('Row', caret('title', 0));
+		undo.structural(null, () => writeRowValue(doc, notes, { text: 'Hello' }, LOCAL));
+		expect(values(doc)).toEqual({ notes: { text: 'Hello' } });
+		expect(undo.undo()).toBeNull();
+		expect(values(doc)).toEqual({});
+		expect(model.title()).toBe('Row');
+		expect(undo.undo()).toEqual(caret('title', 0));
+		expect(model.title()).toBe('');
+		expect(undo.redo()).toEqual(caret('title', 0));
+		expect(undo.redo()).toBeNull();
+		expect(values(doc)).toEqual({ notes: { text: 'Hello' } });
+	});
+
+	it("never takes back a value another member wrote, nor one the server's setValues wrote", () => {
+		// the mutation: remote transactions tracked — Ctrl+Z would take back a peer's value, or the copy the server
+		// wrote into the row's document for a cell edited in a view
+		const { doc, model } = freshPage();
+		const undo = new PageUndo(model);
+		const peer = new Y.Doc();
+		writeRowValue(peer, notes, { text: 'peer' }, LOCAL);
+		syncInto(peer, doc);
+		const server = new Y.Doc();
+		Y.applyUpdate(server, Y.encodeStateAsUpdate(doc));
+		writeRowValue(server, cost, { number: 3 }, 'server');
+		syncInto(server, doc);
+		expect(values(doc)).toEqual({ notes: { text: 'peer' }, cost: { number: 3 } });
+		expect(undo.canUndo()).toBe(false);
+		undo.structural(null, () => writeRowValue(doc, notes, { text: 'mine' }, LOCAL));
+		expect(undo.undo()).toBeNull();
+		expect(values(doc)).toEqual({ notes: { text: 'peer' }, cost: { number: 3 } });
+		expect(undo.canUndo()).toBe(false);
+	});
+
+	it('makes no step of a value refused or already so', () => {
+		// the mutation: an empty step left by a write that changed nothing — the next Ctrl+Z would do nothing
+		const { doc, model } = freshPage();
+		const undo = new PageUndo(model);
+		undo.structural(null, () => writeRowValue(doc, notes, { text: 'x'.repeat(20_001) }, LOCAL));
+		undo.structural(null, () => writeRowValue(doc, notes, null, LOCAL));
+		expect(undo.canUndo()).toBe(false);
 	});
 });

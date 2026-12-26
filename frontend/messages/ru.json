@@ -1301,5 +1301,7 @@
 	"db_stats_rows": [{"declarations": ["input count", "input shown", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{shown} строка", "countPlural=few": "{shown} строки", "countPlural=many": "{shown} строк", "countPlural=*": "{shown} строки"}}],
 	"db_row_props": "Свойства строки",
 	"db_value_empty": "Пусто",
-	"db_row_value_refused": "{name} не сохранено: у строки не больше {max} значений, каждое в своих пределах"
+	"db_row_value_refused": "{name} не сохранено: у строки не больше {max} значений, каждое в своих пределах",
+	"db_row_props_reading": "Свойства читаются…",
+	"db_row_props_failed": "Свойства сейчас не показать"
 }
