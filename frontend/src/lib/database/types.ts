@@ -83,8 +83,12 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'timeline';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'timeline'];
+
+/** A timeline's scale, as its view stores it (D-063); absent: month. */
+export type TimelineScale = 'day' | 'week' | 'quarter' | 'year';
+export const TIMELINE_SCALES: readonly TimelineScale[] = ['day', 'week', 'quarter', 'year'];
 
 /** A gallery's card size (D-062); absent: medium. */
 export type CardSize = 'small' | 'large';
@@ -253,6 +257,8 @@ export interface Column {
 	width?: number;
 	wrap: boolean;
 	calc?: Calc;
+	/** A timeline's table at the left has a column for it (D-063); the title always has. */
+	side?: true;
 }
 
 export interface View {
@@ -273,6 +279,13 @@ export interface View {
 	cover?: string;
 	/** A gallery's card size; absent: medium. */
 	card?: CardSize;
+	/** A timeline's second date property, where a bar ends when its date holds no end of its own (D-063): live, a
+	 * date, and not `date`; absent: none. */
+	dateEnd?: string;
+	/** A timeline's scale for everyone (D-063); absent: month. */
+	scale?: TimelineScale;
+	/** A timeline shows no table at the left. */
+	noSide?: true;
 	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
 	 * database's own, shown on its page and by a block without a `set`. */
 	set?: string;

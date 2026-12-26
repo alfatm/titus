@@ -1,5 +1,5 @@
 // What this browser keeps of a member's look at a database (offidia's `DBUI.view`): the view they last opened in it,
-// and the groups they folded in each view. A reader's own, never the document's: another member, or the same member
+// the groups they folded in each view, and the scale they chose for a timeline. A reader's own, never the document's: another member, or the same member
 // in another browser, sees the database as they left it there. A storage that throws or is full keeps nothing, and the
 // view then opens on its first view with every group open.
 
@@ -49,4 +49,17 @@ export function foldedGroups(member: string, database: string, view: string): Se
 /** Keep `folded` as the groups `member` folded in `view` of `database`; none folded leaves nothing kept. */
 export function keepFolded(member: string, database: string, view: string, folded: ReadonlySet<string>): void {
 	write(`${FOLDS_PREFIX}${member}:${database}:${view}`, folded.size === 0 ? null : JSON.stringify([...folded]));
+}
+
+const SCALE_PREFIX = 'titus:db-scale:';
+
+/** The scale `member` chose for the timeline `view` of `database` with the buttons over it (D-063), as kept: any
+ * string; the caller reads it as a scale or none. */
+export function seenScale(member: string, database: string, view: string): string | null {
+	return read(`${SCALE_PREFIX}${member}:${database}:${view}`);
+}
+
+/** Keep `scale` as the one `member` chose for the timeline `view` of `database`. */
+export function keepScale(member: string, database: string, view: string, scale: string): void {
+	write(`${SCALE_PREFIX}${member}:${database}:${view}`, scale);
 }

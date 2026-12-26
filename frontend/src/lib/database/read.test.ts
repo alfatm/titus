@@ -78,7 +78,7 @@ describe('readDatabase', () => {
 		const cols = new Y.Map<unknown>();
 		const doc = docOf(
 			{ a: entry({ name: 'A', type: 'select', pos: 'a1', deleted: true }), b: entry({ name: 'B', type: 'number', pos: 'a2' }) },
-			{ v: entry({ name: 'V', kind: 'timeline', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
+			{ v: entry({ name: 'V', kind: 'chart', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
 		);
 		doc.transact(() => cols.set('a', entry({ width: 300 })));
 		const [view] = readDatabase(doc).views;
@@ -174,6 +174,33 @@ describe('readDatabase', () => {
 			['gallery', undefined, undefined],
 			['gallery', undefined, undefined]
 		]);
+	});
+
+	// Mutation: a timeline read as a table, an end property kept that is gone, no date or the view's date, a scale
+	// outside the four stored ones kept, `noSide` read from anything but true, or `side` read on the title's column.
+	it("reads a timeline's end, scale, its table at the left and the columns there, anything else as none", () => {
+		const doc = docOf(
+			{
+				d1: entry({ name: 'D1', type: 'date', pos: 'a1' }),
+				d2: entry({ name: 'D2', type: 'date', pos: 'a2' }),
+				n: entry({ name: 'N', type: 'number', pos: 'a3' }),
+				gone: entry({ name: 'G', type: 'date', pos: 'a4', deleted: true })
+			},
+			{
+				own: entry({ kind: 'timeline', pos: 'a0', date: 'd1', dateEnd: 'd2', scale: 'week', noSide: true, cols: options({ title: { side: true }, n: { side: true } }) }),
+				same: entry({ kind: 'timeline', pos: 'a1', date: 'd2', dateEnd: 'd2', scale: 'month', noSide: 'yes' }),
+				num: entry({ kind: 'timeline', pos: 'a2', dateEnd: 'n', scale: 'decade' }),
+				dead: entry({ kind: 'timeline', pos: 'a3', dateEnd: 'gone' })
+			}
+		);
+		const views = readDatabase(doc).views;
+		expect(views.map((v) => [v.kind, v.date, v.dateEnd, v.scale, v.noSide])).toEqual([
+			['timeline', 'd1', 'd2', 'week', true],
+			['timeline', 'd2', undefined, undefined, undefined],
+			['timeline', 'd1', undefined, undefined, undefined],
+			['timeline', 'd1', undefined, undefined, undefined]
+		]);
+		expect(views[0].columns.filter((c) => c.side === true).map((c) => c.prop)).toEqual(['n']);
 	});
 
 	// Mutation: no view shown while none stands, or the table read under an id a first change would not write.

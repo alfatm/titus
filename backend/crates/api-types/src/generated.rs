@@ -1622,6 +1622,9 @@ pub enum ViewKind {
     /// Cards in rows across, each with a picture or a few lines of its page (D-062).
     #[serde(rename = "gallery")]
     Gallery,
+    /// Each row a bar over a scale of time, from its date to its end (D-063).
+    #[serde(rename = "timeline")]
+    Timeline,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits

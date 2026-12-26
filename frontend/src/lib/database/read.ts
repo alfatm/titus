@@ -30,6 +30,7 @@ import {
 	PROPERTY_TYPES,
 	ROLLUP_CALCS,
 	STATUS_GROUPS,
+	TIMELINE_SCALES,
 	TITLE,
 	VIEWS_ALL_MAX,
 	VIEWS_MAX,
@@ -163,6 +164,7 @@ export function readColumns(cols: unknown, properties: ReadonlyArray<Property & 
 		const calc = own?.get('calc');
 		const field = f.id === TITLE ? { id: TITLE, name: '', type: 'title' as const, options: [] } : fields.get(f.id);
 		if (typeof calc === 'string' && field !== undefined && calcsFor(field).includes(calc as Calc)) column.calc = calc as Calc;
+		if (f.id !== TITLE && own?.get('side') === true) column.side = true;
 		return { column, key, id: f.id };
 	});
 	placed.sort((a, b) => {
@@ -196,6 +198,12 @@ function cardCoverOf(stored: unknown, properties: readonly Property[]): string |
 /** A gallery's card size: one of `CARD_SIZES`; anything else reads as medium. */
 function cardSizeOf(stored: unknown): CardSize | undefined {
 	return CARD_SIZES.find((size) => size === stored);
+}
+
+/** A timeline's end property: a live one that is a date and not `date`; anything else reads as none. */
+function dateEndOf(stored: unknown, date: string | undefined, properties: readonly Property[]): string | undefined {
+	if (stored === date) return undefined;
+	return properties.find((p) => p.id === stored && asSeen(p).some((f) => f.type === 'date'))?.id;
 }
 
 /** A database's document as the client shows it. */
@@ -242,6 +250,11 @@ export function readDatabase(doc: Y.Doc): Database {
 			if (cover !== undefined) view.cover = cover;
 			const card = cardSizeOf(map.get('card'));
 			if (card !== undefined) view.card = card;
+			const dateEnd = dateEndOf(map.get('dateEnd'), view.date, properties);
+			if (dateEnd !== undefined) view.dateEnd = dateEnd;
+			const scale = TIMELINE_SCALES.find((one) => one === map.get('scale'));
+			if (scale !== undefined) view.scale = scale;
+			if (map.get('noSide') === true) view.noSide = true;
 			const set = setOf(map);
 			if (typeof set === 'string') view.set = set;
 			return view;
