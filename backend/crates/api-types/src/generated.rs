@@ -1622,6 +1622,9 @@ pub enum ViewKind {
     /// Cards in rows across, each with a picture or a few lines of its page (D-062).
     #[serde(rename = "gallery")]
     Gallery,
+    /// The rows counted or added up by one property, as bars, a line or a ring (D-066); its settings live in the database's document alone.
+    #[serde(rename = "chart")]
+    Chart,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits

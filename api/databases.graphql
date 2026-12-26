@@ -400,4 +400,6 @@ enum ViewKind {
     calendar
     "Cards in rows across, each with a picture or a few lines of its page (D-062)."
     gallery
+    "The rows counted or added up by one property, as bars, a line or a ring (D-066); its settings live in the database's document alone."
+    chart
 }

@@ -2,6 +2,7 @@
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
 	gallery, beside them, what its cards preview and their size), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	or for a chart its own settings in place of the grouping and the properties, which it has no use for (D-066),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
@@ -17,6 +18,7 @@
 	import { GROUPED_TYPES } from '../group';
 	import { CARD_SIZES, NO_COVER, TITLE, VIEW_KINDS, fieldMap } from '../types';
 	import type { CardSize, Database, View } from '../types';
+	import ChartSettings from './chart/ChartSettings.svelte';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -195,7 +197,9 @@
 							</select>
 						</label>
 					{/if}
-					{#if view.kind === 'calendar'}
+					{#if view.kind === 'chart'}
+						<ChartSettings {database} {view} {edit} />
+					{:else if view.kind === 'calendar'}
 						<label class="row">
 							<span class="lb">{m.db_view_calendar_by()}</span>
 							<select class="sel" value={view.date ?? ''} disabled={dates.length === 0} onchange={(event) => edit?.setDate(given.id, event.currentTarget.value)} data-calendar-by>
@@ -224,6 +228,7 @@
 							</label>
 						{/if}
 					{/if}
+					{#if view.kind !== 'chart'}
 					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
 					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
 						{#each view.columns as column, i (column.prop)}
@@ -254,6 +259,7 @@
 							{/if}
 						{/each}
 					</div>
+					{/if}
 				{/if}
 				<div class="acts">
 					{#if edit !== null}

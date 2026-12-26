@@ -1123,7 +1123,7 @@ export interface TrashedPage {
 }
 
 /** How a view shows the rows. */
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery'
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'chart'
 
 /** Every code this API can return, declared or emitted by the runtime. */
 export type RpcErrorCode = ErrorCode

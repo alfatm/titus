@@ -8,6 +8,7 @@ import {
 	AtSign,
 	Calendar,
 	CalendarDays,
+	ChartColumn,
 	CircleChevronDown,
 	CircleDotDashed,
 	Clock,
@@ -109,7 +110,8 @@ const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	board: m.db_kind_board,
 	list: m.db_kind_list,
 	calendar: m.db_kind_calendar,
-	gallery: m.db_kind_gallery
+	gallery: m.db_kind_gallery,
+	chart: m.db_kind_chart
 };
 
 /** offidia's icons of the views (`VIEW_TYPES`). */
@@ -118,7 +120,8 @@ const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = {
 	board: SquareKanban,
 	list: List,
 	calendar: CalendarDays,
-	gallery: LayoutGrid
+	gallery: LayoutGrid,
+	chart: ChartColumn
 };
 
 /** The name of a kind of view: what a view with no name of its own shows. */

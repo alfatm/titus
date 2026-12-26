@@ -3,6 +3,8 @@
 // `values`, each value saying its own kind, so a property may change its type without a write into any row. The
 // title is the row page's title and never a value; the entry under the id `title` in `props` only renames its column.
 
+import type { ChartStored } from './chart';
+
 /** The types of a property: the first wave's, a relation to another database (D-055), files (D-059), a formula (D-057)
  * and a rollup over a relation (D-061). */
 export type PropertyType =
@@ -83,8 +85,8 @@ export function asSeen(field: Field): Field[] {
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
 
-export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery';
-export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery'];
+export type ViewKind = 'table' | 'board' | 'list' | 'calendar' | 'gallery' | 'chart';
+export const VIEW_KINDS: readonly ViewKind[] = ['table', 'board', 'list', 'calendar', 'gallery', 'chart'];
 
 /** A gallery's card size (D-062); absent: medium. */
 export type CardSize = 'small' | 'large';
@@ -273,6 +275,8 @@ export interface View {
 	cover?: string;
 	/** A gallery's card size; absent: medium. */
 	card?: CardSize;
+	/** A chart's settings as stored (D-066), each key absent for its default; read against the database by `chartOf`. */
+	chart?: ChartStored;
 	/** The place the view belongs to (D-056): the `set` of the block in another page that shows it; absent, the
 	 * database's own, shown on its page and by a block without a `set`. */
 	set?: string;
