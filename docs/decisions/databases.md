@@ -6,7 +6,7 @@ principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be propo
 The first wave is built: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
 rows made, opened beside the database or as a page, duplicated, dragged and trashed, Ctrl+Z, *New database* from the
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
-database. The second wave is being built (D-053, D-055 to D-058): a database also shows inside another page, as a
+database. The second wave is being built (D-053, D-055 to D-059): a database also shows inside another page, as a
 block made or linked from the slash menu.
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
@@ -152,6 +152,15 @@ Where the database's page differs from offidia, as a member meets it:
 | An *ID*'s prefix | up to 20 characters of any kind, no blank at its ends; offidia keeps 12 letters, digits and `_` | a team's own words, `ЗАДАЧА` or `Q4.OPS`, are kept as typed |
 | An *ID*'s calculations | the counts, the smallest and the largest; offidia offers every number's | a sum or an average of names means nothing |
 | An *ID* in a filter | typed as shown (`TASK-12`) or as a number (`12`), the prefix aside | a member types what they see; a filter outlives a prefix renamed |
+| A row's files | pictures as thumbnails of the line's height (larger on a row's page), any other file as its mark and name, cut or wrapped as pills; a thumbnail that does not load shows its name; offidia shows a picture that fails as a broken one | a link elsewhere may stop answering, and a name still says what it was |
+| A press on a file | a picture opens the app's viewer over the value's pictures, ← and → between them; another upload downloads under its name; a link opens a new tab; offidia opens every file in a new tab | a picture is looked at, a file is kept |
+| The files editor | the files in order with ×, a name changed in place, moved by its grip or by Alt+↑ and Alt+↓; *Upload files* takes many at once; *Add as link* names a link by its path or its host; each press starts from the value as it stands then; offidia replaces the whole list at each change | what another member added while the editor stood stays |
+| Files dropped or pasted | on a cell, on the row's property on its page, on the open editor, pasted into one selected cell: uploaded and added; dropped anywhere else on the view, nothing, and the tab stays; offidia takes drops on its editor alone | a file is put where it is looked at; a drop beside a cell must not open the file in place of the page |
+| An upload under way | its cell and the editor show a turning mark with *Cancel*; a refusal says why, with *Try again*; at most two run at once, the page's blocks' and the rows' in one line; leaving the page asks first until each is settled | offidia holds its files in the page's one file and has nothing to wait for |
+| An upload that ends late | added to the value as it stands then, one step of Ctrl+Z; dropped and said when its row went to the trash or its property was deleted or retyped; added though its editor closed | a file is the member's work: it lands where it was put unless that place is gone |
+| 100 files a value | a drop or an upload past it is refused and said | a row's value is read by every view in every browser (D-052) |
+| Text pasted into files | `http(s)` addresses, each a link named by its path; anything else is unreadable and said | an address is the only text that names a file |
+| Files in a filter, a sort, a calculation | *contains* and *does not contain* over the names, empty or not; sorted by the first name; the counts; never grouped by | a name is what a member reads in the cell |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -347,3 +356,41 @@ property shows it or not. It is the row's own fact, as who made it is (D-052); t
   drawing one number, and a number that a restored version or a paste could change.
 - The row's place in the order as its number: free, but it moves whenever a row is dragged, trashed or sorted, which a
   name must never do.
+
+## D-059. A row's files are named in its values (2026-12-26)
+
+**Problem:** a team keeps a contract's scan, a product's photos or a meeting's slides with the row they belong to, and
+reads them in the table at a glance. offidia stores each file's bytes inside the value, in its one HTML file. In Titus
+a row's values live in its document (D-052), read by every view in every browser, and files are uploaded once as
+assets (D-025).
+
+**Decision:** a property of type *Files* holds a list of references: uploads by their asset, and links to files
+elsewhere by their address. The bytes stay where uploads stay; the value names them.
+
+| What | The contract |
+|---|---|
+| The value | `{ "files": [ { "src", "name", "type"?, "size"? } ] }`, 1 to 100 files in order; the same `src` may stand twice; none is no value |
+| `src` | an upload's `asset:` and 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank; never `data:`, `file:` or a relative path |
+| `name` | 1 to 200 characters on one line, never blank; control characters become a space, as a title's |
+| `type`, `size` | an upload's only: the media type the server answered, at most 100 characters, and its size in whole bytes from 0 |
+| What the server checks | the shape alone; whether an upload stands or is this workspace's is not checked |
+| Search, a CSV, a copied range | the names after `, `, a link by its address |
+| Pasting text | `http(s)` addresses, each a link named by its path or its host; anything else is unreadable |
+| The index | an upload a value names is a link of the row's page, as a file block's is; it goes with the value |
+| A formula | reads the list of names |
+| *Export…* with *Include pictures and files* | the uploads in the row's folder, its properties pointing at them; without it, at the workspace's address, as a file block's |
+| Ctrl+Z | one upload, one step; the uploaded bytes stay |
+
+**Why:**
+- A reference is a few dozen bytes in a document every view reads; the bytes themselves would make each row's document
+  as heavy as its files.
+- An upload is the one D-025 already has: its size limit, its types served inline or as a download, its export, its
+  place in the index. A link is the same list's other kind, so a file kept elsewhere needs no copy.
+- The cost: a file taken off a row stays stored for good, as a block's does, since another row, a version or a copy
+  may still name it; an address elsewhere can stop answering, and the cell then shows its name alone.
+
+**Rejected:**
+- Each file a block of the row's page: the table would read every row's text to draw a cell, and a file there is
+  not a value a filter or a sort can read.
+- Files in a table of their own on the server: a second store beside the document to keep in step through undo,
+  versions, copies and offline edits (D-052 keeps all of a row in its document for this).

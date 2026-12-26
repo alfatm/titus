@@ -8,7 +8,7 @@ use crate::values::{NewDatabase, NewOption, NewProperty, NewRowPage, NewView};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::values::{VALUES_MAX, Value};
+use model::values::{FileRef, VALUES_MAX, Value};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -249,6 +249,20 @@ fn every_kind() -> erris::Result<Vec<(String, Value)>> {
         Value::Date { date: "2026-12-25".to_owned(), end: Some("2026-12-31T18:00".to_owned()) },
         Value::People(vec![member]),
         Value::Rows(vec![PageId(uuid::Uuid::parse_str("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")?), PageId::generate()]),
+        Value::Files(vec![
+            FileRef {
+                src: format!("asset:{}", "0a".repeat(32)),
+                name: "plan.pdf".to_owned(),
+                media_type: Some("application/pdf".to_owned()),
+                size: Some(3_000_000_000),
+            },
+            FileRef {
+                src: "https://example.com/a.png".to_owned(),
+                name: "a.png".to_owned(),
+                media_type: None,
+                size: None,
+            },
+        ]),
     ];
     Ok(values.into_iter().enumerate().map(|(at, value)| (format!("k{at}"), value)).collect())
 }
@@ -280,6 +294,26 @@ fn as_client_writes(value: &Value) -> Vec<(&'static str, Any)> {
         Value::Rows(rows) => {
             let ids: Vec<String> = rows.iter().map(|row| row.0.to_string()).collect();
             vec![("rows", strings(&ids))]
+        }
+        Value::Files(files) => {
+            let files: Vec<Any> = files
+                .iter()
+                .map(|file| {
+                    let mut fields: HashMap<String, Any> = HashMap::new();
+                    fields.insert("src".to_owned(), Any::from(file.src.as_str()));
+                    fields.insert("name".to_owned(), Any::from(file.name.as_str()));
+                    if let Some(media_type) = &file.media_type {
+                        fields.insert("type".to_owned(), Any::from(media_type.as_str()));
+                    }
+                    if let Some(size) = file.size {
+                        // JavaScript writes a whole number past 31 bits as a float.
+                        #[expect(clippy::cast_precision_loss, reason = "a size of the test's, held exactly")]
+                        fields.insert("size".to_owned(), Any::from(size as f64));
+                    }
+                    Any::from(fields)
+                })
+                .collect();
+            vec![("files", Any::from(files))]
         }
     }
 }

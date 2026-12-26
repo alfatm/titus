@@ -14,13 +14,14 @@ export interface UploadedAsset {
 	mediaType: string;
 }
 
-/** Uploads one file; rejects with the API client's `RpcError` on a refusal, a `TypeError` when no server answered. */
-export type Uploader = (file: File) => Promise<UploadedAsset>;
+/** Uploads one file; rejects with the API client's `RpcError` on a refusal, a `TypeError` when no server answered,
+ * an `AbortError` once `signal` is aborted. */
+export type Uploader = (file: File, signal?: AbortSignal) => Promise<UploadedAsset>;
 
 /** The generated `api.assetservice.create.call({ type, body })`, the body the file itself, `type` the browser's type of it
  * (the wire answers snake_case: `media_type` becomes `mediaType` here). */
-export const uploadAsset: Uploader = async (file: File): Promise<UploadedAsset> => {
-	const asset = await api.assetservice.create.call({ type: file.type, body: file });
+export const uploadAsset: Uploader = async (file: File, signal?: AbortSignal): Promise<UploadedAsset> => {
+	const asset = await api.assetservice.create.call({ type: file.type, body: file }, { signal });
 	return { src: assetSrc(asset.id), size: asset.size, mediaType: asset.media_type };
 };
 

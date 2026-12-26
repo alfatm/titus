@@ -1300,6 +1300,9 @@ pub enum PropertyType {
     /// The row's number in the database (D-058): its own fact, never written.
     #[serde(rename = "row_number")]
     RowNumber,
+    /// Files uploaded to the workspace and links to files elsewhere (D-059).
+    #[serde(rename = "files")]
+    Files,
 }
 
 /// How many Recent pages to read.
@@ -1317,6 +1320,38 @@ pub struct RecentPage {
     pub page: Page,
     /// When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
     pub opened_at: String,
+}
+
+/// One file of a files value (D-059).
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RowFile {
+    /// `asset:` and an uploaded file's 64 lower-case hex digits, or an `http(s)` address of a file elsewhere.
+    pub src: String,
+    /// What the file is called and is saved as.
+    pub name: String,
+    /// The media type the server answered for the upload; absent for a link.
+    #[serde(rename = "type")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The upload's size in bytes; absent for a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+}
+
+/// One file of a files value to set (D-059).
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowFileInput {
+    /// `asset:` and an uploaded file's 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank: nothing else, never `data:`, `file:` or a relative path.
+    pub src: String,
+    /// What the file is called and is saved as: 1 to 200 characters, each run of control characters becoming one space, never blank.
+    pub name: String,
+    /// The media type the server answered for the upload, at most 100 characters; never for a link.
+    #[serde(rename = "type")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The upload's size in bytes, a whole number from 0; never for a link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
 }
 
 /// How to make a row from a row template.
@@ -1388,6 +1423,9 @@ pub struct RowValue {
     /// The rows a relation names, by page id (D-055); whether each still stands is not said here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<uuid::Uuid>>,
+    /// The files, in the member's order (D-059); whether an uploaded one stands is not said here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<RowFile>>,
 }
 
 /// One value to set: the fields of one kind; none set clears it.
@@ -1419,6 +1457,10 @@ pub struct RowValueInput {
     /// The rows a relation names, by page id, at most 500, each once; none clears.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<uuid::Uuid>>,
+    /// The files, at most 100, in order; the same `src` may stand twice; none clears.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<RowFileInput>>,
 }
 
 /// What to set of a row's values.

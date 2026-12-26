@@ -41,6 +41,7 @@ function typeOfField(field: Field): FormulaType {
 		case 'multi_select':
 		case 'person':
 		case 'relation':
+		case 'files':
 		case 'created_by':
 		case 'edited_by':
 			return 'list';
@@ -64,8 +65,8 @@ function optionNames(field: Field, ids: readonly string[]): string[] {
 	});
 }
 
-/** What `field` holds for `row`, as a formula reads it: a select its option's name, people and related rows their
- * names, a created or edited moment the reader's own wall clock, a checkbox true or false. */
+/** What `field` holds for `row`, as a formula reads it: a select its option's name, people, related rows and files
+ * their names, a created or edited moment the reader's own wall clock, a checkbox true or false. */
 function fieldValue(field: Field, row: Row, words: Words): FormulaValue {
 	switch (field.type) {
 		case 'title':
@@ -98,6 +99,7 @@ function fieldValue(field: Field, row: Row, words: Words): FormulaValue {
 	}
 	if ('people' in v) return list(v.people.map((id) => words.member(id)));
 	if ('rows' in v) return list(relatedTitles(field, v.rows, words));
+	if ('files' in v) return list(v.files.map((f) => f.name));
 	return null;
 }
 

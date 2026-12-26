@@ -264,6 +264,17 @@ describe('planCsv, matched by a key', () => {
 		expect(into.left).toEqual([{ why: 'locked', column: 'Kind', count: 1 }]);
 	});
 
+	it('leaves files alone where the cell says them as they stand, a link renamed here among them, and unreadable where it names an upload', () => {
+		// Mutation: a link's own name lost to the one its address gives, an upload dropped for the link beside it.
+		const of = database([prop('f', 'files', { name: 'Files' })]);
+		const link = { src: 'https://example.com/a.png', name: 'Our photo' };
+		const upload = { src: `asset:${'0a'.repeat(32)}`, name: 'plan.pdf' };
+		const rows = [row('r1', { f: { files: [link] } }, { title: 'A' }), row('r2', { f: { files: [upload, link] } }, { title: 'B' })];
+		const into = plan([['Name', 'Files'], ['A', link.src], ['B', `plan.pdf, ${link.src}`]], of, rows, merge(TITLE));
+		expect(updates(into)).toEqual([]);
+		expect(into.left).toEqual([{ why: 'unreadable', column: 'Files', count: 1 }]);
+	});
+
 	it('plans ten thousand lines against ten thousand rows in well under a second', () => {
 		// Mutation: a nested search of the rows for each line (a hundred million comparisons).
 		const rows = Array.from({ length: 10_000 }, (_, i) => row(`r${i}`, { n: { text: 'old' }, num: { number: i } }, { title: `Row ${i}` }));

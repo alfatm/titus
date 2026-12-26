@@ -239,3 +239,44 @@ fn a_database_block_links_its_database_and_values_link_nothing() -> erris::Resul
     let want: BTreeSet<Link> = BTreeSet::from([to_page("d", Kind::PageBlock, T1, None)?]);
     be::eq!(found, want, "the database it opens, nothing else")
 }
+
+/// A row's files (D-059) link the uploaded files they name under the entry of its values, each once, as a picture's
+/// block does; a link to a file elsewhere, and a files value the server would not read, link nothing.
+///
+/// Mutation this catches: the files not read (whatever removes unused files one day would take a row's); a link's
+/// address taken for an upload; a file under another block id than the entry its names give the page, which the
+/// index's foreign key refuses.
+#[test]
+fn a_rows_files_link_their_uploads_under_its_values() -> erris::Result<()> {
+    let doc = Doc::new();
+    let values = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    let file = |src: &str, name: &str| {
+        let map: std::collections::HashMap<String, yrs::Any> = std::collections::HashMap::from([
+            ("src".to_owned(), yrs::Any::from(src)),
+            ("name".to_owned(), yrs::Any::from(name)),
+        ]);
+        yrs::Any::from(map)
+    };
+    let files = |items: Vec<yrs::Any>| {
+        let map: std::collections::HashMap<String, yrs::Any> =
+            std::collections::HashMap::from([("files".to_owned(), yrs::Any::from(items))]);
+        yrs::Any::from(map)
+    };
+    values.insert(
+        &mut txn,
+        "p1",
+        files(vec![
+            file(&asset_src('a'), "a.png"),
+            file("https://example.com/b.png", "b"),
+            file(&asset_src('a'), "again"),
+        ]),
+    );
+    values.insert(&mut txn, "p2", files(vec![file(&asset_src('c'), "c.pdf")]));
+    values.insert(&mut txn, "p3", files(vec![file(&asset_src('d'), "")]));
+    drop(txn);
+    let found: BTreeSet<Link> = links(&doc).into_iter().collect();
+    let want: BTreeSet<Link> = BTreeSet::from([to_asset(text::VALUES_ID, 'a'), to_asset(text::VALUES_ID, 'c')]);
+    be::eq!(found, want, "the uploads, each once, under the values' entry")?;
+    be::sure!(text::values(&doc).is_some(), "and that entry stands")
+}

@@ -412,3 +412,34 @@ fn values_without_text_give_no_entry_and_a_long_one_is_cut() -> erris::Result<()
     be::eq!(entry.body.chars().count(), BODY_MAX_CHARS, "cut at the block's limit, in characters")?;
     Ok(())
 }
+
+/// The names of a row's files (D-059) are found as its texts are: one value's names joined by `, `, in the order of
+/// its property's id among the texts; a files value the server would not read says nothing.
+///
+/// Mutation this catches: the files not read, so a row is not found by a file's name; the names joined without a
+/// separator, so two names read as one word; a malformed files value (a `data:` source) read.
+#[test]
+fn a_rows_file_names_read_with_its_texts() -> erris::Result<()> {
+    let file = |src: &str, name: &str| object(&[("src", yrs::Any::from(src)), ("name", yrs::Any::from(name))]);
+    let asset = format!("asset:{}", "0".repeat(64));
+    let doc = Doc::new();
+    let held = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    held.insert(&mut txn, "p1", object(&[("text", yrs::Any::from("note"))]));
+    let files = vec![file(&asset, "plan.pdf"), file("https://example.com/a.png", "photo")];
+    held.insert(&mut txn, "p2", object(&[("files", yrs::Any::from(files))]));
+    let bad = vec![file("data:image/png;base64,AAAA", "hidden")];
+    held.insert(&mut txn, "p3", object(&[("files", yrs::Any::from(bad))]));
+    drop(txn);
+    let entry = be::some!(values(&doc), "a row with files has an entry")?;
+    be::eq!(entry.body.as_str(), "note\nplan.pdf, photo", "the names after the text, by the ids' order")?;
+
+    let only = Doc::new();
+    let held = only.get_or_insert_map("values");
+    let mut txn = only.transact_mut();
+    held.insert(&mut txn, "p1", object(&[("files", yrs::Any::from(vec![file(&asset, "a.png")]))]));
+    drop(txn);
+    let entry = be::some!(values(&only), "a row with files alone has an entry: its links stand under it")?;
+    be::eq!(entry.body.as_str(), "a.png", "its names")?;
+    Ok(())
+}

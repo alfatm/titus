@@ -137,7 +137,10 @@ export function retarget(c: Condition, from: Field | undefined, to: Field): Cond
 	const v = c.value;
 	switch (kind) {
 		case 'text':
-			if (was === 'text' || was === 'number') out.value = String(v);
+			if (was === 'text' || was === 'number' || was === 'files') out.value = String(v);
+			break;
+		case 'files':
+			if (was === 'text' || was === 'files') out.value = String(v);
 			break;
 		case 'number': {
 			const n = typeof v === 'number' ? v : typedNumber(v);

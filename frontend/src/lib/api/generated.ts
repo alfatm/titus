@@ -889,7 +889,7 @@ export interface PropertyOptionInput {
  * The type of a property a new database is made with. A relation (D-055) is none of them: it names another database,
  * which the browser that makes it has open, and is made there, in the database's document.
  */
-export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by' | 'row_number'
+export type PropertyType = 'text' | 'number' | 'checkbox' | 'select' | 'multi_select' | 'status' | 'date' | 'person' | 'url' | 'email' | 'phone' | 'created_at' | 'created_by' | 'edited_at' | 'edited_by' | 'row_number' | 'files'
 
 /** How many Recent pages to read. */
 export interface RecentListInput {
@@ -903,6 +903,30 @@ export interface RecentPage {
   page: Page
   /** When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
   opened_at: string
+}
+
+/** One file of a files value (D-059). */
+export interface RowFile {
+  /** `asset:` and an uploaded file's 64 lower-case hex digits, or an `http(s)` address of a file elsewhere. */
+  src: string
+  /** What the file is called and is saved as. */
+  name: string
+  /** The media type the server answered for the upload; absent for a link. */
+  type?: string | null
+  /** The upload's size in bytes; absent for a link. */
+  size?: number | null
+}
+
+/** One file of a files value to set (D-059). */
+export interface RowFileInput {
+  /** `asset:` and an uploaded file's 64 lower-case hex digits, or an `http://` or `https://` address of at most 2 000 characters with no blank: nothing else, never `data:`, `file:` or a relative path. */
+  src: string
+  /** What the file is called and is saved as: 1 to 200 characters, each run of control characters becoming one space, never blank. */
+  name: string
+  /** The media type the server answered for the upload, at most 100 characters; never for a link. */
+  type?: string | null
+  /** The upload's size in bytes, a whole number from 0; never for a link. */
+  size?: number | null
 }
 
 /** How to make a row from a row template. */
@@ -957,6 +981,8 @@ export interface RowValue {
   people?: string[] | null
   /** The rows a relation names, by page id (D-055); whether each still stands is not said here. */
   rows?: string[] | null
+  /** The files, in the member's order (D-059); whether an uploaded one stands is not said here. */
+  files?: RowFile[] | null
 }
 
 /** One value to set: the fields of one kind; none set clears it. */
@@ -979,6 +1005,8 @@ export interface RowValueInput {
   people?: string[] | null
   /** The rows a relation names, by page id, at most 500, each once; none clears. */
   rows?: string[] | null
+  /** The files, at most 100, in order; the same `src` may stand twice; none clears. */
+  files?: RowFileInput[] | null
 }
 
 /** What to set of a row's values. */
@@ -1812,7 +1840,7 @@ export function createDatabasesServiceOperations(client: RpcClient) {
     /** The rows of the database `databaseId` outside the trash, in their own order (their order among the database's pages), with the copies of their title, icon and values, read in one step. With `ids`, at most 500, only those of them that are such rows, in the same order. The rows of a database in the trash are answered too: it opens read-only. A page that is no database is `not_found`. A value is answered as the row's document holds it, whatever its property's type now reads; a value the stored shape does not allow is left out here and kept in the document. */
     rows: (input: DatabaseRowsInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow[]> =>
       client.call<DatabaseRow[]>('/v1/api/databases/rows', input, options),
-    /** Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option, a member or a row named twice, more than 500 rows, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values in the call or, once they are set, in the row, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). Nor whether the rows a relation names stand, or are rows of the database it points at: a relation keeps a row in the trash, which shows again when it is back (D-055). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`. A row that leaves its database while its values are being set is answered `not_found`, though they may already be written in its page. */
+    /** Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option, a member or a row named twice, more than 500 rows, more than 100 files or a file as `RowFileInput` does not allow, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values in the call or, once they are set, in the row, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). Nor whether the rows a relation names stand, or are rows of the database it points at: a relation keeps a row in the trash, which shows again when it is back (D-055). Nor whether an uploaded file a files value names stands: that is seen where it is read, as for a block (D-059). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`. A row that leaves its database while its values are being set is answered `not_found`, though they may already be written in its page. */
     setValues: (input: RowValuesSetInput, options?: RpcCallOptions): globalThis.Promise<DatabaseRow> =>
       client.call<DatabaseRow>('/v1/api/databases/row/values/set', input, options),
   }

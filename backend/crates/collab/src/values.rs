@@ -4,7 +4,7 @@
 //! properties and views: the root maps `props` and `views`, written with its first edit as the web client reads them.
 
 use erris::prelude::*;
-use model::values::{VALUES_MAX, Value};
+use model::values::{FileRef, VALUES_MAX, Value};
 use serde_json::{Map, Number, Value as Json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -100,6 +100,28 @@ pub(crate) fn any_of(value: &Value) -> Any {
             let ids: Vec<Any> = rows.iter().map(|row| Any::String(Arc::from(row.0.hyphenated().to_string()))).collect();
             fields.insert("rows".to_owned(), Any::Array(Arc::from(ids)));
         }
+        Value::Files(files) => {
+            let files: Vec<Any> = files.iter().map(file_any).collect();
+            fields.insert("files".to_owned(), Any::Array(Arc::from(files)));
+        }
+    }
+    Any::Map(Arc::new(fields))
+}
+
+/// One file of a files value as the web editor writes it: its fields, `type` and `size` only when it has them, the size
+/// a number as JavaScript holds one.
+fn file_any(file: &FileRef) -> Any {
+    let mut fields: HashMap<String, Any> = HashMap::with_capacity(4);
+    fields.insert("src".to_owned(), Any::String(Arc::from(file.src.as_str())));
+    fields.insert("name".to_owned(), Any::String(Arc::from(file.name.as_str())));
+    if let Some(media_type) = &file.media_type {
+        fields.insert("type".to_owned(), Any::String(Arc::from(media_type.as_str())));
+    }
+    if let Some(size) = file.size {
+        // At most `FILE_SIZE_MAX`, which a float holds exactly.
+        #[expect(clippy::cast_precision_loss, reason = "a size of at most 2^53 - 1, held exactly")]
+        let number = size as f64;
+        fields.insert("size".to_owned(), Any::Number(yrs::any::Number::try_i64(number)));
     }
     Any::Map(Arc::new(fields))
 }

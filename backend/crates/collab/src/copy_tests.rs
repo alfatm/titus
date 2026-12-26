@@ -1017,6 +1017,41 @@ fn a_row_copied_alone_stays_related_to_the_rows_it_was() -> erris::Result<()> {
     Ok(())
 }
 
+/// A files value (D-059) goes with a row's copy as it stands: its uploads and links in their order, names, types and
+/// sizes, the same upload twice under two names; nothing is uploaded again, the copy names the same files.
+/// Mutation this catches: a value holding a list of maps dropped or flattened on the way; the files reordered or one of
+/// two equal sources taken for a repeat and dropped; a size written as another number.
+#[test]
+fn a_files_value_is_copied_as_it_stands() -> erris::Result<()> {
+    let asset = format!("asset:{}", "0a".repeat(32));
+    let file = |src: &str, name: &str, typed: Option<(&str, f64)>| {
+        let mut pairs = vec![("src", Any::from(src)), ("name", Any::from(name))];
+        if let Some((media_type, size)) = typed {
+            pairs.push(("type", Any::from(media_type)));
+            pairs.push(("size", Any::from(size)));
+        }
+        object(&pairs)
+    };
+    let files = object(&[(
+        "files",
+        Any::from(vec![
+            file(&asset, "plan.pdf", Some(("application/pdf", 3_000_000_000.0))),
+            file("https://example.com/a.png", "a.png", None),
+            file(&asset, "plan, again.pdf", Some(("application/pdf", 3_000_000_000.0))),
+        ]),
+    )]);
+    let state = database_state(|txn, _props, _views, values| {
+        values.insert(txn, "f1", files.clone());
+    });
+    let copied = copied_alone(&state)?;
+    let update = be::some!(copied.update, "a row with a files value copies to an update")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let values = be::some!(txn.get_map("values"), "the copy holds the values")?;
+    be::eq!(values.get(&txn, "f1"), Some(Out::Any(files)), "the files as they stand, in their order")?;
+    Ok(())
+}
+
 /// A row started from a row template (D-060) takes none of the template's title, keeps its values where none is given
 /// and takes the values given over them; a database's default template names its copy when the set holds it, and the
 /// original otherwise.
