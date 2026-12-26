@@ -18,6 +18,7 @@ import { observeRowValues, readRowValues, writeRowValue } from '../../row-doc';
 import type { Database, Field, Row, Value } from '../../types';
 import { wordsOf } from '../labels';
 import RowProperties from '../RowProperties.svelte';
+import { unknownRows } from '../../test-rows';
 
 const toastStub = vi.hoisted(() => vi.fn());
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
@@ -89,7 +90,7 @@ function makePage(options: { readonly?: boolean; locked?: boolean } = {}) {
 			readonly: options.readonly === true,
 			onset: (field: Field, value: Value | null) => {
 				owner.sets.push({ field: field.id, value });
-				return !owner.refuse && writeRowValue(rowDoc, field, value, LOCAL);
+				return !owner.refuse && writeRowValue(rowDoc, field, value, LOCAL, unknownRows);
 			}
 		}
 	});

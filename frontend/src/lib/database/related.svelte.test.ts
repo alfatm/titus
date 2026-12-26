@@ -1,0 +1,339 @@
+// The databases related to one (D-055) over fake pages and fake calls answered by hand: what is joined and left, what
+// a related row reads as, and the other side written into the rows that hold the relation. Each test names the
+// mutation it catches.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+
+import { RpcError } from '#lib/api/generated';
+import type { ErrorCode } from '#lib/api/generated';
+import { DatabaseEdit } from './edit';
+import { readDatabase } from './read';
+import { RelatedDatabases, cellsRouter, mirrorUnstored, setCells, undoOnce, writeMirror } from './related.svelte';
+import type { RelatedPage, RelatedRows } from './related.svelte';
+import { DatabaseRows } from './rows.svelte';
+import { ROWS_MAX } from './types';
+import type { Database, Field, Row, Value } from './types';
+import { DatabaseUndo } from './undo';
+
+const PROJECTS = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const TASKS = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const [p1, p2] = ['1', '2'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+const [t1, t2, t3] = ['4', '5', '6'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+
+interface Call {
+	target: string;
+	kind: string;
+	args: unknown[];
+	done: boolean;
+	resolve(value: unknown): void;
+	reject(error: unknown): void;
+}
+
+type FakePage = RelatedPage & { dirty: boolean; destroyed: boolean; ready: boolean; status: RelatedPage['status']; look: RelatedPage['look'] };
+
+function fakePage(): FakePage {
+	return {
+		doc: new Y.Doc(),
+		ready: true,
+		status: { kind: 'synced' },
+		look: {},
+		onRows: null,
+		dirty: false,
+		destroyed: false,
+		unsaved() {
+			return this.dirty;
+		},
+		reconnect() {},
+		destroy() {
+			this.destroyed = true;
+		}
+	};
+}
+
+function harness(own?: { page: RelatedPage; rows?: RelatedRows }) {
+	const calls: Call[] = [];
+	const pages = new Map<string, FakePage>();
+	const joined: string[] = [];
+	const rowsOf = (target: string): RelatedRows => {
+		const call =
+			(kind: string) =>
+			(...args: unknown[]): Promise<never> =>
+				new Promise((resolve, reject) => {
+					const c: Call = {
+						target,
+						kind,
+						args,
+						done: false,
+						resolve: (v) => {
+							c.done = true;
+							resolve(v as never);
+						},
+						reject: (e) => {
+							c.done = true;
+							reject(e);
+						}
+					};
+					calls.push(c);
+				});
+		const store = new DatabaseRows({
+			read: call('read'),
+			setValues: call('setValues'),
+			setTitle: call('setTitle'),
+			create: call('create'),
+			trash: call('trash'),
+			restore: call('restore'),
+			copy: call('copy'),
+			place: call('place'),
+			refused: () => {}
+		});
+		return { store, unsaved: () => store.unsaved(), destroy: () => store.destroy() };
+	};
+	const related = new RelatedDatabases(PROJECTS, {
+		page: (target) => {
+			joined.push(target);
+			const page = fakePage();
+			pages.set(target, page);
+			return page;
+		},
+		rows: rowsOf,
+		own
+	});
+	const take = (target: string, kind: string): Call => {
+		const c = calls.find((one) => !one.done && one.target === target && one.kind === kind);
+		if (c === undefined) throw new Error(`no ${kind} of ${target} on its way`);
+		return c;
+	};
+	return { related, calls, pages, joined, take, rowsOf };
+}
+
+async function settle(): Promise<void> {
+	for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
+async function answer(c: Call, value?: unknown): Promise<void> {
+	c.resolve(value);
+	await settle();
+}
+
+async function fail(c: Call, error: unknown): Promise<void> {
+	c.reject(error);
+	await settle();
+}
+
+const code = (c: ErrorCode): RpcError => new RpcError(200, [{ code: c }]);
+
+function R(id: string, values: Record<string, Value> = {}, title = ''): Row {
+	return {
+		id,
+		title,
+		icon: null,
+		position: `a${id.slice(-1)}`,
+		createdBy: 'm',
+		createdAt: '2026-12-01T10:00:00.000Z',
+		editedBy: 'm',
+		editedAt: '2026-12-01T10:00:00.000Z',
+		values: new Map(Object.entries(values))
+	};
+}
+
+/** Tasks hold `proj`, a relation to projects; projects show it backwards as `back`. */
+function shape(tasksDoc: Y.Doc, projectsDoc: Y.Doc): { proj: string; back: Field; projects: Database } {
+	const proj = new DatabaseEdit(tasksDoc).addRelation({ target: PROJECTS, name: 'Project' }) as string;
+	new DatabaseEdit(projectsDoc).addRelation({ target: TASKS, name: 'Tasks', mirror: proj });
+	const projects = readDatabase(projectsDoc);
+	const back = projects.properties.find((p) => p.mirror === proj) as Field;
+	return { proj, back, projects };
+}
+
+/** Projects' own rows, and the related databases of projects with tasks read. */
+async function projectsWithTasks(taskRows: (proj: string) => Row[]) {
+	const projectsDoc = new Y.Doc();
+	const h = harness();
+	const ownRows = h.rowsOf(PROJECTS);
+	const own = ownRows.store;
+	own.ask(null);
+	await answer(h.take(PROJECTS, 'read'), [R(p1), R(p2)]);
+	const tasksDoc = new Y.Doc();
+	const first = shape(tasksDoc, projectsDoc);
+	h.related.follow(first.projects);
+	const page = h.pages.get(TASKS) as FakePage;
+	Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(tasksDoc));
+	await answer(h.take(TASKS, 'read'), taskRows(first.proj));
+	return { ...h, ...first, projectsDoc, own, tasks: h.related.store(TASKS) as DatabaseRows };
+}
+
+beforeEach(() => {
+	vi.useFakeTimers();
+});
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+describe('RelatedDatabases', () => {
+	// Mutation: a database with no relation joining or reading something; a target named twice joined twice.
+	it('joins nothing for a database with no relation, and each target once', () => {
+		const h = harness();
+		h.related.follow({ titleName: '', properties: [{ id: 'n', name: 'n', type: 'number', options: [] }], views: [] });
+		expect(h.joined).toEqual([]);
+		expect(h.calls).toEqual([]);
+		h.related.follow({
+			titleName: '',
+			properties: [
+				{ id: 'a', name: 'a', type: 'relation', options: [], target: TASKS },
+				{ id: 'b', name: 'b', type: 'relation', options: [], target: TASKS, mirror: 'x' }
+			],
+			views: []
+		});
+		h.related.follow({ titleName: '', properties: [{ id: 'a', name: 'a', type: 'relation', options: [], target: TASKS }], views: [] });
+		expect(h.joined).toEqual([TASKS]);
+		expect(h.calls.filter((c) => c.kind === 'read')).toHaveLength(1);
+	});
+
+	// Mutation: a related row answered before its database is read (it would be dropped as in the trash); a row the
+	// rows do not hold answered as standing; a database in the trash, refused, or deleted read as still being read.
+	it('reads a related database late, refused, deleted or in the trash', async () => {
+		const h = harness();
+		h.related.follow({
+			titleName: '',
+			properties: [
+				{ id: 'a', name: 'a', type: 'relation', options: [], target: TASKS },
+				{ id: 'b', name: 'b', type: 'relation', options: [], target: PROJECTS.replace('a', 'c') }
+			],
+			views: []
+		});
+		expect(h.related.state(TASKS)).toBe('reading');
+		expect(h.related.row(TASKS, t1)).toBeUndefined();
+		expect(h.related.source(TASKS)).toBeUndefined();
+		await answer(h.take(TASKS, 'read'), [R(t1, {}, 'Write')]);
+		expect(h.related.state(TASKS)).toBe('ready');
+		expect(h.related.row(TASKS, t1)).toEqual({ title: 'Write', icon: null });
+		expect(h.related.row(TASKS, t2)).toBeNull();
+		const other = PROJECTS.replace('a', 'c');
+		await fail(h.take(other, 'read'), code('page_trashed'));
+		expect(h.related.state(other)).toBe('trashed');
+		expect(h.related.row(other, t1)).toBeUndefined();
+		const page = h.pages.get(other) as FakePage;
+		await vi.advanceTimersByTimeAsync(2000);
+		await fail(h.take(other, 'read'), code('internal_error'));
+		expect(h.related.state(other)).toBe('refused');
+		page.status = { kind: 'gone' };
+		expect(h.related.state(other)).toBe('gone');
+		page.status = { kind: 'synced' };
+		page.look = { locked: true };
+		expect(h.related.edit(other)).toBeNull();
+	});
+
+	// Mutation: a relation to the database itself joined as a second page and a second store, or its rows read again.
+	it('reads a relation to the database itself from the page\'s own store and document', async () => {
+		const ownPage = fakePage();
+		const h0 = harness();
+		const ownRows = h0.rowsOf(PROJECTS);
+		const h = harness({ page: ownPage, rows: ownRows });
+		ownRows.store.ask(null);
+		await answer(h0.take(PROJECTS, 'read'), [R(p1, {}, 'Mine')]);
+		h.related.follow({ titleName: '', properties: [{ id: 'parent', name: 'p', type: 'relation', options: [], target: PROJECTS }], views: [] });
+		expect(h.joined).toEqual([]);
+		expect(h.calls).toEqual([]);
+		expect(h.related.store(PROJECTS)).toBe(ownRows.store);
+		expect(h.related.row(PROJECTS, p1)).toEqual({ title: 'Mine', icon: null });
+		h.related.destroy();
+		expect(ownPage.destroyed).toBe(false);
+		expect(ownRows.store.loaded).toBe(true);
+	});
+
+	// Mutation: a database no property names left at once though a write into it is not stored (the write lost with
+	// its page), or never left once stored; the page not held meanwhile.
+	it('leaves a target only once what was typed into it is stored, holding the page meanwhile', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p1] } })]);
+		const set = writeMirror(s.related, p1, s.back, null);
+		expect(set?.changes).toHaveLength(1);
+		expect(s.related.unsaved()).toBe(true);
+		expect(s.related.saving).toBe(true);
+		s.related.follow({ titleName: '', properties: [], views: [] });
+		expect(s.related.store(TASKS)).toBe(s.tasks);
+		const page = s.pages.get(TASKS) as FakePage;
+		expect(page.destroyed).toBe(false);
+		await answer(s.take(TASKS, 'setValues'), R(t1));
+		expect(s.related.unsaved()).toBe(false);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(s.related.store(TASKS)).toBeNull();
+		expect(page.destroyed).toBe(true);
+	});
+});
+
+describe('setCells', () => {
+	// Mutation: `toStore` not told which related rows stand, so a row taken off a relation is put back as unseen; a
+	// row in the trash dropped by the pick.
+	it('takes a row off a relation, and keeps one in the trash', async () => {
+		const h = harness();
+		const own = h.rowsOf(PROJECTS).store;
+		own.ask(null);
+		await answer(h.take(PROJECTS, 'read'), [R(p1, { rel: { rows: [t1, t2, t3] } })]);
+		const rel: Field = { id: 'rel', name: 'rel', type: 'relation', options: [], target: TASKS };
+		h.related.follow({ titleName: '', properties: [rel as Database['properties'][number]], views: [] });
+		await answer(h.take(TASKS, 'read'), [R(t1), R(t2)]);
+		const { changes } = setCells(own, h.related, [{ row: p1, field: rel, value: { rows: [t1] } }]);
+		expect(changes).toEqual([{ row: p1, prop: 'rel', was: { rows: [t1, t2, t3] }, now: { rows: [t1, t3] } }]);
+		expect([...(h.take(PROJECTS, 'setValues').args[1] as Map<string, Value>)]).toEqual([['rel', { rows: [t1, t3] }]]);
+	});
+
+	// Mutation: the other side written into its own row, a holder untouched written, a holder's list rebuilt; the undo
+	// of the step reaching one store only, so half of it stays.
+	it('writes the other side into the holders alone, and one undo takes both back', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p1, p2] } }), R(t2), R(t3, { [proj]: { rows: [p2] } })]);
+		const undo = new DatabaseUndo(s.projectsDoc, cellsRouter(s.own, s.related));
+		const set = setCells(s.own, s.related, [
+			{ row: p1, field: s.back, value: { rows: [t2] } },
+			{ row: p2, field: { id: 'title', name: '', type: 'title', options: [] }, value: { text: 'Second' } }
+		]);
+		undo.record(set.changes);
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p2] });
+		expect(s.tasks.stored(t2, s.proj)).toEqual({ rows: [p1] });
+		expect(s.tasks.stored(t3, s.proj)).toEqual({ rows: [p2] });
+		expect(s.own.stored(p1, s.back.id)).toBeUndefined();
+		expect(s.calls.filter((c) => c.target === PROJECTS && c.kind === 'setValues')).toEqual([]);
+		expect(s.calls.filter((c) => c.target === TASKS && c.kind === 'setValues').map((c) => c.args[0])).toEqual([t1, t2]);
+		expect(undo.undo()).toBe(true);
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p1, p2] });
+		expect(s.tasks.stored(t2, s.proj)).toBeUndefined();
+		expect(s.own.stored(p2, 'title')).toBeUndefined();
+	});
+
+	// Mutation: a holder already at 500 rows written (the server refuses the whole write) or passed over unsaid.
+	it('names a holder that is full instead of writing it', async () => {
+		const many = Array.from({ length: ROWS_MAX }, (_, i) => `30000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: many } }), R(t2)]);
+		const set = setCells(s.own, s.related, [{ row: p1, field: s.back, value: { rows: [t1, t2] } }]);
+		expect(set.full).toEqual([{ target: TASKS, row: t1 }]);
+		expect(set.changes.map((c) => c.row)).toEqual([t2]);
+	});
+
+	// Mutation: a holder's refusal (locked) not shown at the other side's cell, shown at a row it does not change, or
+	// not cleared once tried again and stored.
+	it('shows a refusal of the holder at the other side, and tries it again', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p2] } }), R(t2)]);
+		writeMirror(s.related, p1, s.back, { rows: [t1] });
+		expect(mirrorUnstored(s.related, s.back).get(p1)).toEqual({ holders: [t1], fault: null });
+		await fail(s.take(TASKS, 'setValues'), code('page_locked'));
+		const kept = mirrorUnstored(s.related, s.back);
+		expect(kept.get(p1)).toEqual({ holders: [t1], fault: 'locked' });
+		expect(kept.has(p2)).toBe(false);
+		s.tasks.retry(t1, s.proj);
+		await answer(s.take(TASKS, 'setValues'), R(t1, { [s.proj]: { rows: [p2, p1] } }));
+		expect(mirrorUnstored(s.related, s.back).size).toBe(0);
+	});
+
+	// Mutation: the toast's *Undo* of a change made on a row's page taking back a cell another member changed since,
+	// or taking back twice.
+	it('takes a change back once from a toast, while it still stands', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p1] } }), R(t2)]);
+		const set = writeMirror(s.related, p1, s.back, { rows: [t2] });
+		const back = undoOnce(cellsRouter(null, s.related), set?.changes ?? []);
+		s.tasks.write([{ row: t2, prop: s.proj, was: { rows: [p1] }, now: { rows: [p2] } }]);
+		expect(back()).toBe(true);
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p1] });
+		expect(s.tasks.stored(t2, s.proj)).toEqual({ rows: [p2] });
+		expect(back()).toBe(false);
+	});
+});

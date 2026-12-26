@@ -2744,7 +2744,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/values.test.ts › a relation names at most 500 rows: apply the people's 100 or no limit to rows, or refuse the 500th.
 - frontend/src/lib/database/values.test.ts › a relation reads its rows whole, and only a relation reads them: drop a trashed or unread related row from what the relation reads, read another kind as rows, or let another type read rows.
 - frontend/src/lib/database/values.test.ts › a relation is shown by the titles of the rows that stand: show ids, show an empty title as nothing, or show a row in the trash or not yet read.
-- frontend/src/lib/database/values.test.ts › a relation keeps the rows the editor could not show: drop a trashed or unknown related row on a pick or a clear, put back one the editor showed and took off, or pass the limit.
+- frontend/src/lib/database/values.test.ts › a relation keeps the rows the editor could not show: drop a trashed or unknown related row on a pick or a clear, put back one the editor showed and took off; take the unseen off past the limit instead of the chosen.
 - frontend/src/lib/database/values.test.ts › a relation reads no typed text yet: read typed text as a relation's rows.
 - frontend/src/lib/database/related.test.ts › mirrored names each row with its holders, in their order: reorder the holders, name one twice, or read a value of another kind.
 - frontend/src/lib/database/related.test.ts › withMirrors puts in what each mirror reads, and keeps the very rows where nothing is put in: leave a mirror unread, reorder its holders, rebuild a row nothing names, or rebuild the rows of a database with no mirror.
@@ -2773,3 +2773,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/ui/menus.browser.test.ts › renames on Enter, a blank name taking its type's, and changes the type from the list: offer a relation among a property's types.
 - frontend/src/lib/database/ui/menus.browser.test.ts › a new property is made of the name typed and the type picked, after the one given, in the view too: offer a relation among a new property's types.
 - backend/crates/collab/src/copy_tests.rs › a_row_copied_alone_stays_related_to_the_rows_it_was: the page copied re-pointed at its own copy.
+- frontend/src/lib/database/values.test.ts › a relation gives way with the chosen rows past the limit, never with the unseen: slice the unseen rows off past 500 instead of the chosen ones.
+- frontend/src/lib/database/related.test.ts › withRelated › leaves out the related rows that do not stand, and keeps those not read yet: keep a row answered null in the value, drop one answered undefined, keep an emptied value as an empty list.
+- frontend/src/lib/database/related.svelte.test.ts › RelatedDatabases › joins nothing for a database with no relation, and each target once: join a page or read rows for a database with no relation; join a target twice.
+- frontend/src/lib/database/related.svelte.test.ts › RelatedDatabases › reads a related database late, refused, deleted or in the trash: answer a related row before its rows are read; read a trashed, refused or deleted database as still being read; hand out the edits of a locked one.
+- frontend/src/lib/database/related.svelte.test.ts › RelatedDatabases › reads a relation to the database itself from the page's own store and document: join a second page and a second store for the database itself.
+- frontend/src/lib/database/related.svelte.test.ts › RelatedDatabases › leaves a target only once what was typed into it is stored, holding the page meanwhile: leave a target with an unstored write at once; never leave it once stored.
+- frontend/src/lib/database/related.svelte.test.ts › setCells › takes a row off a relation, and keeps one in the trash: call `toStore` without `related` (every related row unknown).
+- frontend/src/lib/database/related.svelte.test.ts › setCells › writes the other side into the holders alone, and one undo takes both back: write the other side into its own row; route the undo to the own store only.
+- frontend/src/lib/database/related.svelte.test.ts › setCells › names a holder that is full instead of writing it: drop `full` from what `setCells` answers.
+- frontend/src/lib/database/related.svelte.test.ts › setCells › shows a refusal of the holder at the other side, and tries it again: compare a holder's typed value with what it shows instead of what the server holds.
+- frontend/src/lib/database/related.svelte.test.ts › setCells › takes a change back once from a toast, while it still stands: write back every cell of the change whatever it holds now.
+- frontend/src/lib/database/row-doc.test.ts › a relation › takes a row off, and keeps one in the trash: pass `writeRowValue`'s `related` on to `toStore` as `() => undefined`.

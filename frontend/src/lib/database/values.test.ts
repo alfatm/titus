@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ALICE, BOB, prop, row, words } from './test-rows';
-import { parseValue, readValue, rowValue, sameValue, shown, toStore, valueFor } from './values';
+import { ALICE, BOB, prop, row, unknownRows, words } from './test-rows';
+import { parseValue, readValue, rowValue, sameValue, shown, toStore, unseenRows, valueFor } from './values';
 import type { Property, Words } from './types';
 import cases from './rows-value-cases.json';
 
@@ -102,13 +102,13 @@ describe('toStore', () => {
 	// a live option taken off put back; the value past its limit.
 	it('keeps the deleted options a row holds unseen', () => {
 		const stored = { options: ['gone', 't1', 't2'] };
-		expect(toStore(tags, stored, { options: ['t2'] })).toEqual({ options: ['t2', 'gone'] });
-		expect(toStore(tags, stored, null)).toEqual({ options: ['gone'] });
-		expect(toStore(tags, { options: ['t1'] }, null)).toBeNull();
-		expect(toStore(tags, undefined, { options: ['t1'] })).toEqual({ options: ['t1'] });
-		expect(toStore(status, { options: ['gone'] }, { options: ['o1'] })).toEqual({ options: ['o1'] });
+		expect(toStore(tags, stored, { options: ['t2'] }, unknownRows)).toEqual({ options: ['t2', 'gone'] });
+		expect(toStore(tags, stored, null, unknownRows)).toEqual({ options: ['gone'] });
+		expect(toStore(tags, { options: ['t1'] }, null, unknownRows)).toBeNull();
+		expect(toStore(tags, undefined, { options: ['t1'] }, unknownRows)).toEqual({ options: ['t1'] });
+		expect(toStore(status, { options: ['gone'] }, { options: ['o1'] }, unknownRows)).toEqual({ options: ['o1'] });
 		const full = Array.from({ length: 99 }, (_, i) => `gone${i}`);
-		expect(toStore(tags, { options: full }, { options: ['t1', 't2'] })).toEqual({ options: ['t1', 't2', ...full.slice(0, 98)] });
+		expect(toStore(tags, { options: full }, { options: ['t1', 't2'] }, unknownRows)).toEqual({ options: ['t1', 't2', ...full.slice(0, 98)] });
 	});
 });
 
@@ -236,7 +236,7 @@ describe('a relation', () => {
 	});
 
 	// Mutation: a row in the trash, or of a database not read yet, dropped by a pick or a clearing, so it does not come
-	// back with the row; a row the editor showed and took off put back; the value past its limit.
+	// back with the row; a row the editor showed and took off put back.
 	it('keeps the rows the editor could not show', () => {
 		const stored = { rows: [r1, r3, r2, r4] };
 		const w = known();
@@ -244,10 +244,15 @@ describe('a relation', () => {
 		expect(toStore(related, stored, null, w.row)).toEqual({ rows: [r3, r4] });
 		expect(toStore(related, { rows: [r1] }, null, w.row)).toBeNull();
 		expect(toStore(related, undefined, { rows: [r1] }, w.row)).toEqual({ rows: [r1] });
-		expect(toStore(related, { rows: [r1] }, null)).toEqual({ rows: [r1] });
+		expect(toStore(related, { rows: [r1] }, null, unknownRows)).toEqual({ rows: [r1] });
+		expect(unseenRows(related, stored, w.row)).toEqual([r3, r4]);
+	});
+
+	// Mutation: the unseen rows cut off by the limit instead of the chosen ones, so a row in the trash is lost by a pick.
+	it('gives way with the chosen rows past the limit, never with the unseen', () => {
 		const trashed = Array.from({ length: 499 }, (_, i) => `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
 		const inTrash: Words['row'] = (_t, id) => (id === r1 || id === r2 ? { title: 'x', icon: null } : null);
-		expect(toStore(related, { rows: trashed }, { rows: [r1, r2] }, inTrash)).toEqual({ rows: [r1, r2, ...trashed.slice(0, 498)] });
+		expect(toStore(related, { rows: trashed }, { rows: [r1, r2] }, inTrash)).toEqual({ rows: [r1, ...trashed] });
 	});
 
 	// Mutation: typed text read as a relation's rows before it names them.

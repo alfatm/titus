@@ -1,6 +1,6 @@
 // Rows, properties and words for the database model's tests.
 
-import type { Database, Property, ReadWords, Row, Value } from './types';
+import type { Database, Property, ReadWords, Row, Value, Words } from './types';
 
 export const ALICE = '11111111-1111-4111-8111-111111111111';
 export const BOB = '22222222-2222-4222-8222-222222222222';
@@ -21,6 +21,9 @@ export function words(now: Date = new Date(2026, 11, 25, 12)): ReadWords {
 		untitled: 'Untitled'
 	};
 }
+
+/** A world that has read no related database: every related row is unknown, so none is shown and none is dropped. */
+export const unknownRows: Words['row'] = () => undefined;
 
 let seq = 0;
 

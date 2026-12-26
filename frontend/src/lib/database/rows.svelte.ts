@@ -10,7 +10,7 @@ import { faultOf, rowCalls, rowInput } from './rows-api';
 import type { Fault, NewRow, RowsCalls } from './rows-api';
 import type { CellChange } from './changes';
 import { COMPUTED_TYPES, TITLE } from './types';
-import type { Field, Row, Value } from './types';
+import type { Field, Row, Value, Words } from './types';
 import { sameValue, toStore } from './values';
 
 /** A cell typed and not stored: on its way (no fault), or kept with why it was not taken. */
@@ -226,8 +226,19 @@ export class DatabaseRows {
 		return storedOf(e.row, prop);
 	}
 
-	/** A step by editors: each value through `toStore`; answers what really changed, to be recorded. */
-	set(cells: readonly CellSet[]): CellChange[] {
+	/** The value as the server last answered it, what was typed here aside. */
+	held(row: string, prop: string): Value | undefined {
+		return storedOf(this.entries.get(row)?.row ?? null, prop);
+	}
+
+	/** Whether this tab knows the row `row`: it is this database's, standing, made here, or holding what was typed in it. */
+	has(row: string): boolean {
+		return this.entries.has(row);
+	}
+
+	/** A step by editors: each value through `toStore`, told by `related` which related rows stand (D-055); answers what
+	 * really changed, to be recorded. */
+	set(cells: readonly CellSet[], related: Words['row']): CellChange[] {
 		const out: CellChange[] = [];
 		if (this.destroyed) return out;
 		for (const { row, field, value } of cells) {
@@ -237,7 +248,7 @@ export class DatabaseRows {
 			const e = this.entries.get(row);
 			if (e === undefined || e.row === null) continue;
 			const was = this.stored(row, field.id);
-			const next = field.type === 'title' ? titleValue(value) : toStore(field, was, value);
+			const next = field.type === 'title' ? titleValue(value) : toStore(field, was, value, related);
 			const now = next ?? undefined;
 			if (sameValue(was, now)) continue;
 			this.put(e, field.id, next);
