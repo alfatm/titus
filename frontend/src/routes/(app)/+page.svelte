@@ -41,7 +41,7 @@
 				opening = false;
 				return;
 			}
-			void goto(`/p/${id}`, { replaceState: true });
+			void goto(`/p/${id}`, { replace: true });
 		});
 		return () => {
 			left = true;

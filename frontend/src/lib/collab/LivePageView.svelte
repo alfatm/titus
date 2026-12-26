@@ -932,7 +932,7 @@
 					}
 					// The entry went with the block: it is read where the block shows.
 					requestBlockJump(went.pageId, went.blockId, told);
-					void goto(`/p/${went.pageId}#${went.blockId}`, { replaceState: true });
+					void goto(`/p/${went.pageId}#${went.blockId}`, { replace: true });
 				});
 			});
 		});

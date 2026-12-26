@@ -147,10 +147,10 @@
 	$effect(() => () => releaseAsk());
 
 	// No session, and nothing unsaved to keep: off to the sign-in page, with this very address for the way
-	// back. `replaceState` — the gate was never a place anyone could return to. While the browser travels, the
+	// back. `replace` — the gate was never a place anyone could return to. While the browser travels, the
 	// gate renders nothing. While the tab holds an unsaved edit the banner stands in its place instead.
 	$effect(() => {
-		if (refused && !holding) void goto(returnTo, { replaceState: true });
+		if (refused && !holding) void goto(returnTo, { replace: true });
 	});
 </script>
 

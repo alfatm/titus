@@ -148,8 +148,10 @@
 
 	/** The name as it stands, when changed; a property's blank name is its type's, the title's its own word. */
 	function rename(): void {
+		// first of all: the field's blur as the menu closes comes here too, when nothing derived may be read any more
+		if (!dirty) return;
 		const f = field;
-		if (f === undefined || edit === null || !nameEl || !dirty) return;
+		if (f === undefined || edit === null || !nameEl) return;
 		dirty = false;
 		const typed = nameEl.value.trim();
 		const name = typed === '' && f.type !== 'title' ? typeLabel(madeAs(f)) : typed;

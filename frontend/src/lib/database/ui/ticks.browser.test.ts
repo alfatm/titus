@@ -1,7 +1,7 @@
 /**
  * Many rows ticked and changed at once in real Chromium, over the real rows' store with its calls stood in for: ticks by
  * the checkbox, Shift and the keys, one the filter hides counted apart and left alone, the bar's acts on those shown, one
- * toast for a refusal of many rows. Each test names the mutation it catches.
+ * toast for a refusal of many rows. Beside them, whose Ctrl+Z is after a drag. Each test names the mutation it catches.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -310,5 +310,33 @@ describe('rows ticked', () => {
 		await expect.poll(() => bar(v)).not.toBeNull();
 		expect(barButton(v, 'links')).not.toBeNull();
 		for (const act of ['set', 'duplicate', 'trash']) expect(barButton(v, act)).toBeNull();
+	});
+});
+
+describe('a drag in the view', () => {
+	it('leaves the focus in the view though the column dragged was drawn anew, so Ctrl+Z puts the column back', async () => {
+		// Mutation: the focus not taken back after the drag.
+		const t = tasks();
+		const v = mountView(t.doc, fakeCalls([stored('r1', 'One')]).calls);
+		await expect.poll(() => shownRows(v)).toEqual(['r1']);
+		const heads = (): HTMLElement[] => [...v.container.querySelectorAll<HTMLElement>('[role="columnheader"][data-prop]')];
+		const order = (): string[] => heads().map((el) => el.dataset.prop ?? '');
+		const before = order();
+		expect(before).toEqual(['title', t.done, t.kind]);
+		const pointer = (type: string, at: EventTarget, x: number, y: number): boolean =>
+			at.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y }));
+		const [, done, kind] = heads();
+		const from = done.getBoundingClientRect();
+		const to = kind.getBoundingClientRect();
+		const y = from.top + from.height / 2;
+		done.focus();
+		pointer('pointerdown', done, from.left + 20, y);
+		pointer('pointermove', window, from.left + 40, y);
+		pointer('pointermove', window, to.right - 5, y);
+		pointer('pointerup', window, to.right - 5, y);
+		await expect.poll(order).toEqual(['title', t.kind, t.done]);
+		await expect.poll(() => v.container.querySelector('.db')?.contains(document.activeElement)).toBe(true);
+		key(document.activeElement as Element, 'z', { ctrlKey: true });
+		await expect.poll(order).toEqual(before);
 	});
 });

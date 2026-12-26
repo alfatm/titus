@@ -94,7 +94,7 @@ describe('SessionGate', () => {
 		const view = renderGate();
 
 		await waitFor(() =>
-			expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replaceState: true })
+			expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replace: true })
 		);
 		expect(view.container.querySelector('.gated')).toBeNull();
 	});
@@ -167,7 +167,7 @@ describe('SessionGate', () => {
 		refuseWith(401, 'unauthorized');
 		await client.refetchQueries();
 
-		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replaceState: true }));
+		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replace: true }));
 		expect(view.container.querySelector('.member-probe')).toBeNull();
 	});
 
@@ -353,7 +353,7 @@ describe('SessionGate', () => {
 		refuseWith(401, 'unauthorized');
 		await client.fetchQuery(api.instanceservice.info.queryOptions()).catch(() => undefined);
 
-		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replaceState: true }));
+		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replace: true }));
 	});
 
 	it('renders nothing while a refused browser travels to the sign-in page', async () => {

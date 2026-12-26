@@ -397,7 +397,7 @@ describe("a page's text from the Inbox", () => {
 		await joined(v);
 
 		await expect.poll(() => vi.mocked(goto).mock.calls.length, { timeout: 5000 }).toBe(1);
-		expect(goto).toHaveBeenCalledWith('/p/p-2#b-2', { replaceState: true });
+		expect(goto).toHaveBeenCalledWith('/p/p-2#b-2', { replace: true });
 		expect(blockJump.pending).toMatchObject({ pageId: 'p-2', blockId: 'b-2', told: true });
 		expect(blockReads()).toEqual([]);
 	});

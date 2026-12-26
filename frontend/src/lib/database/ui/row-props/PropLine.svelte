@@ -206,8 +206,8 @@
 		outline-offset: -2px;
 	}
 
-	/* A narrow screen: the name over its value. */
-	@container row-props (max-width: 480px) {
+	/* A narrow screen: the name over its value; the row panel at its first width keeps them side by side. */
+	@container row-props (max-width: 400px) {
 		.line {
 			flex-direction: column;
 			gap: 0;
