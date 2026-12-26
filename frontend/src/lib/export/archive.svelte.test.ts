@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { RpcError } from '#lib/api/generated';
 import type { Page, PagesUnder } from '#lib/api/generated';
-import type { Row } from '#lib/database/types';
+import type { Database, Row } from '#lib/database/types';
 import { workspaceLinks } from '#lib/editor/model/export-links';
 import { pageToHtml } from '#lib/editor/model/html';
 import { pageToMarkdown } from '#lib/editor/model/markdown';
@@ -17,7 +17,7 @@ import type { TreePage } from '#lib/shell/page-tree';
 import type { Fetched, RunDeps } from './archive.svelte';
 import { archiveLinks, fileName, placePages, relPath, runExport, takenBy, wantedFiles } from './archive.svelte';
 import type { ReadPage } from './read-page.svelte';
-import { DATABASE, FIRST_VALUES, MEMBERS, row } from './test-database';
+import { DATABASE, FIRST_VALUES, MEMBERS, PROJECTS, PROJECT_ROWS, WORK, WORK_ROWS, row } from './test-database';
 
 const UNTITLED = 'Untitled';
 const ORIGIN = location.origin;
@@ -884,3 +884,85 @@ describe('a database shown in a page (D-073)', () => {
 	});
 });
 
+
+describe('worked-out values in an export (D-057, D-061)', () => {
+	// Projects is a database holding Alpha and Beta, its Tasks naming rows of Work, a database outside the export.
+	const tree = [tp('PR', 'Projects'), tp('p1', 'Alpha', 'PR'), tp('p2', 'Beta', 'PR')];
+	const pages: Record<string, ReadPage | Error> = {
+		PR: { id: 'PR', title: 'Projects', blocks: [], database: PROJECTS },
+		p1: { id: 'p1', title: 'Alpha', blocks: [], values: PROJECT_ROWS[0]!.values },
+		p2: { id: 'p2', title: 'Beta', blocks: [], values: PROJECT_ROWS[1]!.values },
+		WK: { id: 'WK', title: 'Work', blocks: [], database: WORK }
+	};
+	const db = { databases: ['PR'], rows: { PR: PROJECT_ROWS, WK: WORK_ROWS } as Record<string, Row[] | Error>, members: MEMBERS };
+
+	it('reads a related database once and writes the table, the CSV and a row’s properties worked out', async () => {
+		// Catches: a formula, a rollup or a relation's titles written empty (nothing worked out, the related database
+		// not read); the related database read once per row or per place it is written; the CSV left as stored.
+		const run = deps(tree, pages, assets({}).fetch, db);
+		expect(await runExport(opts('PR', true, false), run)).toEqual({ kind: 'done', name: 'Projects.zip' });
+		const archive = await run.downloads[0]![0].text();
+		expect(archive).toContain('| [Alpha](Projects/Alpha.md) | Draw, Build | 5 | 10 |  |');
+		expect(archive).toContain('Alpha,"Draw, Build",5,10,');
+		expect(archive).toContain('# Alpha\n\nTasks: Draw, Build\nTotal: 5\nDouble: 10\n');
+		expect(run.rowReads.sort()).toEqual(['PR', 'WK']);
+		expect(run.reads.filter((id) => id === 'WK')).toHaveLength(1);
+	});
+
+	it('a related database that cannot be read is named, and nothing downloads', async () => {
+		// Catches: the export written with the worked-out cells empty, unsaid, while a database they read failed.
+		const run = deps(tree, pages, assets({}).fetch, { ...db, rows: { ...db.rows, WK: new Error('rows failed') } });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('PR', true, false), run)).toEqual({ kind: 'failed', pages: ['Work'], files: [], uploading: [] });
+		warn.mockRestore();
+		expect(run.downloads).toEqual([]);
+	});
+
+	it('one deleted for good reads as nothing related, and the export goes on', async () => {
+		// Catches: a database deleted for good failing every export of a database that once named it.
+		const gone = new RpcError(404, [{ code: 'not_found' }]);
+		const run = deps(tree, { ...pages, WK: gone }, assets({}).fetch, { ...db, rows: { ...db.rows, WK: gone } });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await runExport(opts('PR', true, false), run)).toEqual({ kind: 'done', name: 'Projects.zip' });
+		warn.mockRestore();
+		expect(await run.downloads[0]![0].text()).toContain('| [Alpha](Projects/Alpha.md) |  |  |  |  |');
+	});
+
+	it('a database shown in a page passes its rows by a formula', async () => {
+		// Catches: the shown table filtered over the rows as stored, where the formula is no number, so Beta shows.
+		const plan: ReadPage = { id: 'P', title: 'Plan', blocks: [{ id: 'blk', type: 'database', pos: 'a', indent: 0, page: 'PR' }] };
+		const run = deps([tp('P', 'Plan'), ...tree], { ...pages, P: plan }, assets({}).fetch, db);
+		expect(await runExport(opts('P', false, false), run)).toEqual({ kind: 'done', name: 'Plan.md' });
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain(`| [Alpha](${ORIGIN}/p/p1) | Draw, Build | 5 | 10 |  |`);
+		expect(text).not.toContain('Beta');
+	});
+
+	it('reads a database further away when a rollup reads one there, a step at a time', async () => {
+		// Catches: only the databases a relation names read, so a rollup over a rollup of Work, which reads Sizes, is
+		// written empty.
+		const far: Database = {
+			...PROJECTS,
+			properties: [...PROJECTS.properties, { id: 'far', name: 'Far', type: 'rollup', options: [], relation: 'rel', of: 'xs', rollup: 'sum' }],
+			views: [{ ...PROJECTS.views[0]!, columns: [{ prop: 'title', hidden: false, wrap: false }, { prop: 'far', hidden: false, wrap: false }] }]
+		};
+		const work: Database = {
+			...WORK,
+			properties: [
+				...WORK.properties,
+				{ id: 'x', name: 'Size', type: 'relation', options: [], target: 'SZ' },
+				{ id: 'xs', name: 'Points', type: 'rollup', options: [], relation: 'x', of: 'n', rollup: 'sum' }
+			]
+		};
+		const sizes: Database = { titleName: '', properties: [{ id: 'n', name: 'N', type: 'number', options: [] }], views: [] };
+		const sized = WORK_ROWS.map((one) => ({ ...one, values: new Map([...one.values, ['x', { rows: ['s1'] }]]) }));
+		const read = { ...pages, PR: { id: 'PR', title: 'Projects', blocks: [], database: far }, WK: { id: 'WK', title: 'Work', blocks: [], database: work }, SZ: { id: 'SZ', title: 'Sizes', blocks: [], database: sizes } };
+		const rows = { PR: PROJECT_ROWS, WK: sized, SZ: [row('s1', 'Big', new Map([['n', { number: 4 }]]))] };
+		const run = deps(tree, read, assets({}).fetch, { ...db, rows });
+		expect(await runExport(opts('PR', false, false), run)).toEqual({ kind: 'done', name: 'Projects.zip' });
+		const archive = await run.downloads[0]![0].text();
+		expect(archive).toContain(`| [Alpha](${ORIGIN}/p/p1) | 8 |`);
+		expect(archive).toContain(`| [Beta](${ORIGIN}/p/p2) | 4 |`);
+		expect(run.rowReads.sort()).toEqual(['PR', 'SZ', 'WK']);
+	});
+});

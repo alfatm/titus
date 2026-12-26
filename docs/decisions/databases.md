@@ -526,6 +526,7 @@ reader's browser works it out over the related rows it has already read for the 
 | The databases further away | those such a property needs are read as the related one is, only while a rollup here reads them, at most three databases away from this one; past that a fault says so in words |
 | A ring | a rollup that comes back to itself through any databases, and one leaning on such a ring: a fault in its header and cells, never a hang; over a relation of its database to itself, the rollup is not offered itself |
 | The column | bears its result's type, marked computed: filters, sorts, groups, calculations, a calendar, a CSV, a number's format and formulas read it as a column of that type; nothing is typed, pasted, imported or written into it |
+| In *Export…* | worked out at the export's moment over the databases the export reads once each, as far as the app reads them; a fault an empty cell (D-037) |
 | A setting that no longer fits | as a formula's (D-057): left out of what acts, kept in the view |
 | Order | relations, then rollups, then formulas: a formula may read a rollup; a rollup reads the related rows as they stand in their database |
 | The related database being read, or one further away | empty, no fault, and a formula reading the rollup waits with it; one that cannot be read: its fault |
@@ -1008,7 +1009,7 @@ A database shown in a page, in an export:
 | Kinds of view | each as a table; a form: the link alone; a place with no view standing: its table of every property, as the block shows it |
 | Where | Markdown, HTML, the archive, the PDF; a database the export holds already is read once |
 | Read | with the member's rights, four reads at a time as the export's other reads; one that cannot be read is named among what the export could not read, and nothing downloads (D-037); one deleted for good leaves its link alone |
-| Worked-out values | as the database's own table in an export writes them |
+| Worked-out values | as the database's own table in an export writes them (D-037), and its filter, sorts and groups read them |
 | Its CSV | beside it only when the database itself is in the export, as before |
 | Read back by the import | the link as a link to the page, the table as a plain table: never a second database |
 | The history, the trash, a template's preview | keep the link: today's rows under an old text would mislead |

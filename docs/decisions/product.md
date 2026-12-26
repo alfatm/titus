@@ -550,7 +550,7 @@ dies with the tab and one made later in the name of whoever is signed in could n
 again, and the author would be guessed); telling once per member, page and block, ever (a table is one block, so a
 second `@Ann` in another row a week later would be silent).
 
-## D-037. *Export…* writes pages as they stand, and an archive whole or not at all (2026-12-25)
+## D-037. *Export…* writes pages as they stand, and an archive whole or not at all (2026-12-25, amended 2026-12-27)
 
 **Problem:** offidia's page menu exports a page, with its sub-pages if asked, as Markdown, HTML or PDF. In Titus a
 page that is not open lives on the server, its pictures are uploaded files that open only for a signed-in member
@@ -566,6 +566,9 @@ page that is not open lives on the server, its pictures are uploaded files that 
 | A database | its title and one table of all its rows in their own order and all its properties: the title first, then its first view's order of columns, the hidden ones last; no filter, sort or group; a cell as the app shows it, a link a link, a title leading to its row's page; in HTML and PDF its emoji above the title (a named icon is only the app's to draw, and is left out) and an option in its colours; beside it in an archive the same as `<name>.csv`, so a database is an archive even alone (a PDF has no CSV) |
 | A database shown in a page | its title as a link, and under it the table of the block's first view: its shown columns, its saved filter and sorts, its groups, at most 1,000 rows then *N more rows*; a form the link alone; read once with the export's reads, a failure naming it (D-073) |
 | A row | under its title, its properties that hold something, in the database's order: in Markdown a line each, `Name: value`, as Notion writes them; in HTML and PDF a two-column table before the text; a row exported alone reads its database for them, and fails naming it when that cannot be read |
+| Worked-out values | a formula, a rollup, the other side of a relation and a relation's rows by their titles, in a database's table and CSV, a row's properties and a database shown in a page (its filter, sorts and groups too), worked out as the app works them out (D-057, D-061) at the moment of the export; a fault is an empty cell, never its words |
+| The databases they read | each read once, its document and its rows, with the export's other reads and counted on its progress line, not among the 200 pages: the databases a relation names, and those further away a rollup reads, at most three away; one that cannot be read is named among what could not be read, and nothing downloads; one deleted for good reads as nothing related |
+| Read back by an import | as plain values: into a new database a relation's titles become an options column and a figure a number, of a guessed type (D-051); into a database where the column's name is a formula, a rollup or an other side, the column is left out and said |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
 | Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched; a caption is a paragraph after its picture or file; in a PDF every picture is shown, an uploaded one loaded with the session, and a file is a link to the workspace's address |
 | Links | to a page or block outside the export: the workspace's address; to a page of the export: a relative path to its page's file, in a PDF to the page inside it; to a block of one: in HTML and PDF to the block itself, which alone among the blocks carries an id, as do the headings a table of contents lists, its entries leading to them; in Markdown, which has no anchors, and for a block its page no longer holds, to the page's top; the same whether the link is a mention or a typed address of the workspace |
@@ -598,6 +601,10 @@ page too. The cost: every page not open is one replay of its history on the serv
 while the member waits; the archive is held in the browser until it is saved; a picture on two pages is stored twice;
 a download from the open page takes two clicks, not one; the PDF looks like the exported HTML, not like the editor,
 and goes through the browser's print dialog.
+Worked-out values go out because an archive is read away from the app, where an empty cell passes for no value, and a
+shown database's view filtered by a formula would pass the wrong rows; they are worked out by the app's own order, so
+a cell reads the same in the file as on the screen. The cost: every database a relation names is read whole, up to
+10,000 rows, and a rollup three away reads three such databases, for one export.
 
 **Rejected:** the server writing the files (the renderers twice, in TypeScript and Rust); a zip library (a stored zip
 is a page of code); an archive with the pages that could be read and a list of the rest (it passes for complete
