@@ -71,7 +71,10 @@
 	const marks = $derived(laid?.marks ?? []);
 	const xName = $derived(chart.x === undefined ? '' : fieldName(chart.x));
 	const name = $derived(m.db_chart_label({ kind: chartKindLabel(chart.kind), y: figures.measure, x: xName }));
-	const legend = $derived(chart.kind === 'donut' ? figures.categories : figures.multi ? figures.series : []);
+	// a donut's slices with their figures; a split chart's series, whose figures stand in the bars
+	const legend: ReadonlyArray<{ key: string; label: string; fill: string; total: number | null }> = $derived(
+		chart.kind === 'donut' ? figures.categories : figures.multi ? figures.series.map((s) => ({ ...s, total: null })) : []
+	);
 	const legendTotal = $derived(figures.categories.reduce((a, c) => a + (c.total ?? 0), 0));
 
 	// ---- The keyboard's walk ---------------------------------------------------------------------------------------
