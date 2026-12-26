@@ -24,6 +24,11 @@
 	then all, an arrow alone or Escape leaves one cell. Copied and cut as tab-separated text and an HTML table, pasted
 	through `paste.ts`, cleared by Delete (the title and computed cells left), and an edit begun in it goes into every
 	cell of its column within it: each one step of the owner's undo.
+
+	Rows are ticked by a checkbox in the gutter, shown on hover, on the focused row and while any row is ticked (Shift with
+	a press ticks the run between), by the header's for all shown, by Shift+Space on any cell of the row; the checkbox is
+	no cell of the grid, the row wears `aria-selected`. The owner keeps the ticks. Ticking drops the range, and a range
+	made clears the ticks: cells and rows are never selected at once.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
@@ -109,6 +114,14 @@
 		sorted: boolean;
 		/** A row dragged or moved by the keys: its place among the rows, after `after` (null: first). */
 		onplace(row: string, after: string | null): void;
+		/** The rows ticked, by id; with `ontick`, each row has its checkbox. */
+		ticked?: ReadonlySet<string>;
+		/** A row's tick pressed or Shift+Space; `run`: with Shift, the rows between. */
+		ontick?(row: string, run: boolean): void;
+		/** The header's tick: all shown, or none when all are. */
+		ontickall?(): void;
+		/** A range of more than one cell was made while rows are ticked: the ticks go. */
+		onrange?(): void;
 	}
 
 	let {
@@ -137,7 +150,11 @@
 		ondeleted,
 		onhold,
 		sorted,
-		onplace
+		onplace,
+		ticked = new Set<string>(),
+		ontick,
+		ontickall,
+		onrange
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -223,6 +240,35 @@
 	const range = $derived(rangeAt === null || rangeAt === 'gone' || (rangeAt.top === rangeAt.bottom && rangeAt.left === rangeAt.right) ? null : rangeAt);
 	/** The row lines of the range, in the order drawn: headings, calculations and *New* skipped. */
 	const rangeLines = $derived(range === null ? [] : rowLinesIn(range.top, range.bottom));
+
+	// ---- Rows ticked ---------------------------------------------------------------------------------------------------
+
+	/** The header's tick: every row shown ticked, or some. */
+	const tickHead = $derived.by(() => {
+		if (ontick === undefined) return null;
+		let n = 0;
+		for (const row of rows) if (ticked.has(row.id)) n++;
+		return { all: rows.length > 0 && n === rows.length, some: n > 0 };
+	});
+
+	/** Tick row `row` (with `run`, the rows between): the range goes. */
+	function tickRow(row: string, run: boolean): void {
+		anchor = null;
+		ontick?.(row, run);
+	}
+
+	function tickAll(): void {
+		anchor = null;
+		ontickall?.();
+	}
+
+	// A range made while rows are ticked: the ticks go.
+	$effect(() => {
+		if (range === null) return;
+		untrack(() => {
+			if (ticked.size > 0) onrange?.();
+		});
+	});
 
 	// An end that no longer shows leaves the one cell.
 	$effect(() => {
@@ -823,7 +869,7 @@
 			locate: (_x, y) => {
 				if (rowDrag === null) rowDrag = { row, from };
 				return locateRow(
-					{ body: b, clip: el, inset: 26, lines, keyIndex, rows, groups, sorted, takes: (to) => takes(row, from, to) },
+					{ body: b, clip: el, inset: ontick === undefined ? 26 : 48, lines, keyIndex, rows, groups, sorted, takes: (to) => takes(row, from, to) },
 					row,
 					y
 				);
@@ -974,6 +1020,12 @@
 			return;
 		}
 		if (event.altKey && !altGraph) return;
+		// Shift+Space ticks the row of the cell.
+		if (row !== undefined && ontick !== undefined && event.shiftKey && !ctrl && event.key === ' ') {
+			event.preventDefault();
+			tickRow(row.row.id, false);
+			return;
+		}
 		// Copy, cut and paste go to the focused cell: the selection is brought into it, so their events are fired there.
 		const letter = event.key.toLowerCase();
 		if (ctrl && row !== undefined && (letter === 'c' || letter === 'x' || letter === 'v')) {
@@ -1079,7 +1131,7 @@
 	function onPointerdown(event: PointerEvent): void {
 		ranged = false;
 		const target = event.target as Element;
-		if (event.button !== 0 || target.closest('a, button, [data-rz]') !== null) return;
+		if (event.button !== 0 || target.closest('a, button, input, [data-rz]') !== null) return;
 		const el = cellOf(target.closest('[data-cell]'));
 		const pos = el === null ? null : posOf(el);
 		if (pos === null || rowLine(pos.line) === undefined) return;
@@ -1123,7 +1175,7 @@
 
 	function onClick(event: MouseEvent): void {
 		const target = event.target as Element;
-		if (target.closest('a, button, [data-rz]') !== null) return;
+		if (target.closest('a, button, input, [data-rz]') !== null) return;
 		if (ranged || event.shiftKey) {
 			ranged = false;
 			return;
@@ -1231,6 +1283,8 @@
 		class="grid"
 		class:wrap={columns.some((c) => c.wrap)}
 		class:shaping
+		class:ticks={ontick !== undefined}
+		class:ticking={ticked.size > 0}
 		role="grid"
 		aria-label={label}
 		aria-rowcount={lines.length + 1}
@@ -1260,6 +1314,8 @@
 			onfit={fit}
 			movable={columnsMove}
 			ondrag={headerDown}
+			tick={tickHead}
+			ontickall={tickAll}
 		/>
 		<div class="body" role="rowgroup" bind:this={body}>
 			{#each items as item (item.key)}
@@ -1294,6 +1350,8 @@
 								onhandle={(event) => handleDown(line, event)}
 								{onopen}
 								onfault={(row, prop, anchor) => (faultAt = { row, prop, anchor })}
+								ticked={ontick === undefined ? null : ticked.has(line.row.id)}
+								ontick={(run) => tickRow(line.row.id, run)}
 							/>
 						{:else if line.kind === 'head'}
 							<GroupHead {line} field={groupField} {words} index={item.index + 2} span={columns.length} active={mine} {onfold} />
@@ -1410,11 +1468,17 @@
 		min-width: 0;
 	}
 
+	/* The gutter: the handle, and before it the tick where rows are ticked (offidia's `.db-ck`). */
 	.grid {
+		--gw: 26px;
 		overflow-x: auto;
-		margin-left: -26px;
+		margin-left: calc(-1 * var(--gw));
 		padding-bottom: 2px;
 		outline: none;
+	}
+
+	.grid.ticks {
+		--gw: 48px;
 	}
 
 	.body {
@@ -1463,7 +1527,9 @@
 
 	.grid :global(.gut) {
 		flex: none;
-		width: 26px;
+		display: flex;
+		justify-content: flex-end;
+		width: var(--gw);
 		position: sticky;
 		left: 0;
 		z-index: 3;
@@ -1660,7 +1726,8 @@
 	.grid :global(.rh) {
 		display: grid;
 		place-items: center;
-		width: 100%;
+		flex: none;
+		width: 26px;
 		height: 100%;
 		padding: 0;
 		border: 0;
@@ -1681,6 +1748,30 @@
 		background: var(--hover);
 	}
 
+	/* A row's tick: on hover, on the focused row, while any row is ticked, and checked. */
+	.grid :global(.ck) {
+		flex: none;
+		align-self: center;
+		width: 14px;
+		height: 14px;
+		margin: 0 4px;
+		accent-color: var(--accent);
+		cursor: pointer;
+		opacity: 0;
+	}
+
+	.grid :global(:is(.tr:hover, .tr:focus-within) .ck),
+	.grid.ticking :global(.ck),
+	.grid :global(.ck:checked),
+	.grid :global(.ck:indeterminate) {
+		opacity: 1;
+	}
+
+	.grid :global(.tr.ticked > .td),
+	.grid :global(.tr.ticked > .td:not([aria-readonly]):hover) {
+		background: var(--sel);
+	}
+
 	/* A group's heading: it stays in view when the table scrolls sideways. */
 	.grid :global(.tr.gh) {
 		min-width: 0;
@@ -1692,7 +1783,7 @@
 		gap: 6px;
 		padding: 12px 0 4px;
 		position: sticky;
-		left: 26px;
+		left: var(--gw);
 		font-weight: 500;
 		outline: none;
 		border-radius: 4px;
@@ -1732,7 +1823,7 @@
 
 	.grid :global(.nc) {
 		position: sticky;
-		left: 26px;
+		left: var(--gw);
 		outline: none;
 		border-radius: 4px;
 	}
@@ -1847,7 +1938,7 @@
 	}
 
 	@media print {
-		.grid :global(:is(.rh, .open, .tf .ch, .ghc .tg, .nc .add)) {
+		.grid :global(:is(.rh, .ck, .open, .tf .ch, .ghc .tg, .nc .add)) {
 			display: none !important;
 		}
 	}

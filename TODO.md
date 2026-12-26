@@ -262,5 +262,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/related.ts:89 `mirrorWrites`: a row of `next` that is not among `holders` (a row of the holders' database not read yet) is written nothing and not named; the caller is to hand every holder the picker offered.
 - frontend/src/lib/database/group.ts:152: a row made in a view filtered by `has` a related row does not start naming it, as one made under a multi-select's `has` does; a mirror must not be given one there.
 - frontend/src/lib/database/values.ts:357: `parseValue` reads no typed or pasted text into a relation (a CSV's titles among it): every such cell is left out as unreadable until titles are read back into rows.
+- frontend/src/lib/database/ui/DatabaseView.svelte (`ticking`): a board and a calendar tick nothing; offidia ticks cards and events too (Ctrl or Shift with a press).
+- frontend/src/lib/database/rows.svelte.ts (`onCells`): each answer to a value set in many rows hands the rows out anew (its edit time changed), so the view is worked out again an answer at a time while ten thousand writes are answered.
+- frontend/src/lib/database/ui/DatabaseView.svelte (`trashTicked`): Delete over ticked rows does not trash them as offidia's does; Delete stays a cell's, and the bar's *Move to trash* is the way.
+- frontend/src/lib/database/ui/DatabaseTable.svelte (`handleDown`): a row dragged where rows are ticked (the gutter twice as wide) has no test; the table's harness mounts it without ticks.
+- frontend/src/lib/database/ui/RowsBar.svelte: offidia's rubber band over rows (`rubberSelectRows`) is not built; rows are ticked one by one, by a run or all shown.
 - frontend/src/lib/database/ui/DatabaseView.svelte `giveUpCell`: *Give up* on a cell of the other side gives up the whole relation cell of each holder behind it, so another row's change typed into the same holder and not stored goes with it.
 - frontend/src/lib/database/related.svelte.ts: a related database's rows read by `PageRows` hold a refused creation as unsaved with a toast's *Try again* and no line to give it up, as the database's own page has.
