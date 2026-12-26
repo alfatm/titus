@@ -187,7 +187,9 @@ and is worked out from them.
 
 **Why:** one place holds the fact, so the two sides cannot disagree, whatever is refused, restored, copied or trashed.
 The cost: opening a database reads each database it is related to, up to 10 000 rows each; the history of a project
-does not show tasks coming and going, the tasks' own does; adding five tasks to a project is five edits.
+does not show tasks coming and going, the tasks' own does; adding five tasks to a project is five edits; two members
+who within the same second give one task to two projects write one cell, and as in any cell the last stands, the other
+stays in the task's history (D-052).
 
 **Rejected:**
 - Both rows written, as offidia and Notion have it: needs a transaction over documents of any number of open pages, and

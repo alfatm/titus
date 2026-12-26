@@ -21,6 +21,7 @@ import type { MenuItemData } from '#lib/ui/menu';
 import { menuState } from '#lib/ui/menu-state.svelte';
 import { DatabaseEdit } from '../edit';
 import { readDatabase } from '../read';
+import { RelatedDatabases } from '../related.svelte';
 import type { RowsCalls } from '../rows-api';
 import type { Row, Value } from '../types';
 import DatabaseView, { PageRows, refusedManyText } from './DatabaseView.svelte';
@@ -90,13 +91,22 @@ function mountView(doc: Y.Doc, calls: RowsCalls, more: { readonly?: boolean } = 
 		queryFn: async () => [{ id: MEMBER, name: 'U' }]
 	}));
 	const rows = new PageRows(ID, calls);
+	// no property of these names a database: nothing related is joined
+	const related = new RelatedDatabases(ID, {
+		page: () => {
+			throw new Error('no related page');
+		},
+		rows: () => {
+			throw new Error('no related rows');
+		}
+	});
 	rows.store.ask(null);
 	const container = document.createElement('div');
 	container.style.cssText = 'width:900px;padding-left:60px';
 	document.body.append(container);
 	const app = mount(frame, {
 		target: container,
-		props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, today: new Date(2026, 11, 25, 12), ...more } }
+		props: { client: testQueryClient(), viewProps: { doc, id: ID, rows, related, today: new Date(2026, 11, 25, 12), ...more } }
 	});
 	const one = { app, container, rows };
 	open.push(one);

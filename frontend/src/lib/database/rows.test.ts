@@ -6,6 +6,7 @@ import { RpcError } from '#lib/api/generated';
 import type { ErrorCode } from '#lib/api/generated';
 import { DatabaseRows, IN_FLIGHT_MAX } from './rows.svelte';
 import type { RowsDeps } from './rows.svelte';
+import { unknownRows } from './test-rows';
 import type { Fault } from './rows-api';
 import { TITLE } from './types';
 import type { Field, Row, Value } from './types';
@@ -190,7 +191,7 @@ describe('a read never puts an old value back', () => {
 		await load(h, [R('a', 'a0', { x: t('old') })]);
 		h.store.ask(['a']);
 		const read = h.take('read');
-		h.store.set([{ row: 'a', field: text('x'), value: t('new') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('new') }], unknownRows);
 		await answer(h.take('setValues'), R('a', 'a0', { x: t('new') }));
 		await answer(read, [R('a', 'a0', { x: t('old') })]);
 		expect(cell(h, 'a', 'x')).toEqual(t('new'));
@@ -215,7 +216,7 @@ describe('a read never puts an old value back', () => {
 	it('merges a write answer for what it wrote, never whole', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('1'), y: t('1') }, { title: 'first' })]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('2') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('2') }], unknownRows);
 		const write = h.take('setValues');
 		h.store.ask(['a']);
 		await answer(h.take('read'), [R('a', 'a0', { x: t('1'), y: t('other') }, { title: 'newer' })]);
@@ -231,7 +232,7 @@ describe('a read never puts an old value back', () => {
 	it('a join in the middle of a write never shows the old value', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('old') })]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('new') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('new') }], unknownRows);
 		const write = h.take('setValues');
 		h.store.ask(null);
 		await answer(h.take('read'), [R('a', 'a0', { x: t('old') })]);
@@ -248,12 +249,12 @@ describe('writes', () => {
 	it('shows at once, sends a row waiting cells in one call, and only the last value of a cell set again', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }], unknownRows);
 		expect(cell(h, 'a', 'x')).toEqual(t('1'));
 		const first = h.take('setValues');
-		h.store.set([{ row: 'a', field: text('y'), value: t('y') }]);
-		h.store.set([{ row: 'a', field: text('z'), value: t('z1') }]);
-		h.store.set([{ row: 'a', field: text('z'), value: t('z2') }]);
+		h.store.set([{ row: 'a', field: text('y'), value: t('y') }], unknownRows);
+		h.store.set([{ row: 'a', field: text('z'), value: t('z1') }], unknownRows);
+		h.store.set([{ row: 'a', field: text('z'), value: t('z2') }], unknownRows);
 		expect(h.open('setValues')).toHaveLength(1);
 		await answer(first, R('a', 'a0', { x: t('1') }));
 		expect(sentValues(h.take('setValues'))).toEqual([
@@ -266,9 +267,9 @@ describe('writes', () => {
 	it('sends a cell set again while on its way after it, and the first answer does not touch what shows', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('0') })]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }], unknownRows);
 		const first = h.take('setValues');
-		h.store.set([{ row: 'a', field: text('x'), value: t('2') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('2') }], unknownRows);
 		await answer(first, R('a', 'a0', { x: t('1') }));
 		expect(cell(h, 'a', 'x')).toEqual(t('2'));
 		expect(h.store.unstored.get('a')?.get('x')).toEqual({ value: t('2'), fault: null });
@@ -282,16 +283,16 @@ describe('writes', () => {
 	it('drops a cell set back to what is stored before anything of it went, and only then', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('0') }), R('b', 'a1', { x: t('0') })]);
-		h.store.set([{ row: 'a', field: text('y'), value: t('busy') }]);
+		h.store.set([{ row: 'a', field: text('y'), value: t('busy') }], unknownRows);
 		const busy = h.take('setValues');
-		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('0') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }], unknownRows);
+		h.store.set([{ row: 'a', field: text('x'), value: t('0') }], unknownRows);
 		expect(h.store.unstored.get('a')?.has('x')).toBe(false);
 		await answer(busy, R('a', 'a0', { x: t('0'), y: t('busy') }));
 		expect(h.open('setValues')).toHaveLength(0);
-		h.store.set([{ row: 'b', field: text('x'), value: t('1') }]);
+		h.store.set([{ row: 'b', field: text('x'), value: t('1') }], unknownRows);
 		await fail(h.take('setValues'), lost());
-		h.store.set([{ row: 'b', field: text('x'), value: t('0') }]);
+		h.store.set([{ row: 'b', field: text('x'), value: t('0') }], unknownRows);
 		expect(h.store.unstored.get('b')?.get('x')?.value).toEqual(t('0'));
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(sentValues(h.take('setValues'))).toEqual([['x', t('0')]]);
@@ -302,7 +303,7 @@ describe('writes', () => {
 		const h = harness();
 		const rows = Array.from({ length: 8 }, (_, i) => R(`r${i}`, `a${i}`));
 		await load(h, rows);
-		h.store.set(rows.map((r) => ({ row: r.id, field: text('x'), value: t(r.id) })));
+		h.store.set(rows.map((r) => ({ row: r.id, field: text('x'), value: t(r.id) })), unknownRows);
 		expect(h.open('setValues')).toHaveLength(IN_FLIGHT_MAX);
 		await answer(h.take('setValues'), R('r0', 'a0', { x: t('r0') }));
 		expect(h.open('setValues')).toHaveLength(IN_FLIGHT_MAX);
@@ -316,7 +317,7 @@ describe('writes', () => {
 		h.store.set([
 			{ row: 'a', field: text('x'), value: t('v') },
 			{ row: 'a', field: titleField, value: t('new  title') }
-		]);
+		], unknownRows);
 		expect(h.store.rows[0].title).toBe('new  title');
 		expect(h.open('setTitle')).toHaveLength(0);
 		await answer(h.take('setValues'), R('a', 'a0', { x: t('v') }));
@@ -340,7 +341,7 @@ describe('writes', () => {
 			{ row: 'a', field: text('x'), value: t('same') },
 			{ row: 'a', field: made, value: t('x') },
 			{ row: 'a', field: back, value: { rows: ['a'] } }
-		]);
+		], unknownRows);
 		expect(changes).toEqual([{ row: 'a', prop: 'm', was: { options: ['o1', 'dead'] }, now: { options: ['dead'] } }]);
 		expect(sentValues(h.take('setValues'))).toEqual([['m', { options: ['dead'] }]]);
 	});
@@ -361,7 +362,7 @@ describe('not stored', () => {
 	it('keeps an unsent cell marked and sends it again after 2 s doubling, at once on a join and on resend', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		await fail(h.take('setValues'), lost());
 		expect(h.store.unstored.get('a')?.get('x')).toEqual({ value: t('v'), fault: 'unsent' });
 		expect(cell(h, 'a', 'x')).toEqual(t('v'));
@@ -387,7 +388,7 @@ describe('not stored', () => {
 	it('keeps a cell refused for want of a session until resend', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		await fail(h.take('setValues'), code('unauthorized'));
 		expect(h.store.unstored.get('a')?.get('x')?.fault).toBe('signed-out');
 		await vi.advanceTimersByTimeAsync(60_000);
@@ -401,9 +402,9 @@ describe('not stored', () => {
 	it('sends nothing of any row once refused for want of a session, until resend', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0'), R('b', 'a1')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		await fail(h.take('setValues'), code('unauthorized'));
-		h.store.set([{ row: 'b', field: text('x'), value: t('w') }]);
+		h.store.set([{ row: 'b', field: text('x'), value: t('w') }], unknownRows);
 		h.store.retry('a', 'x');
 		h.store.create(null, [{ title: 'new', icon: null, values: new Map() }]);
 		expect(h.open('setValues')).toHaveLength(0);
@@ -418,9 +419,9 @@ describe('not stored', () => {
 	it('keeps a refused cell marked until retry or a new value, and a refusal stops no other cell', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }], unknownRows);
 		const first = h.take('setValues');
-		h.store.set([{ row: 'a', field: text('y'), value: t('2') }]);
+		h.store.set([{ row: 'a', field: text('y'), value: t('2') }], unknownRows);
 		await fail(first, code('page_locked'));
 		expect(h.store.unstored.get('a')?.get('x')).toEqual({ value: t('1'), fault: 'locked' });
 		const second = h.take('setValues');
@@ -428,7 +429,7 @@ describe('not stored', () => {
 		await answer(second, R('a', 'a0', { y: t('2') }));
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(h.open('setValues')).toHaveLength(0);
-		h.store.set([{ row: 'a', field: text('x'), value: t('3') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('3') }], unknownRows);
 		expect(h.store.unstored.get('a')?.get('x')).toEqual({ value: t('3'), fault: null });
 		await fail(h.take('setValues'), code('page_locked'));
 		h.store.retry('a');
@@ -443,7 +444,7 @@ describe('not stored', () => {
 		h.store.set([
 			{ row: 'a', field: text('x'), value: t('ok') },
 			{ row: 'a', field: text('y'), value: t('bad') }
-		]);
+		], unknownRows);
 		await fail(h.take('setValues'), code('value_invalid'));
 		const one = h.take('setValues');
 		expect(sentValues(one)).toEqual([['x', t('ok')]]);
@@ -459,7 +460,7 @@ describe('not stored', () => {
 	it('gives up to what is stored', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('stored') })]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('typed') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('typed') }], unknownRows);
 		await fail(h.take('setValues'), code('page_locked'));
 		h.store.giveUp('a', 'x');
 		expect(cell(h, 'a', 'x')).toEqual(t('stored'));
@@ -471,7 +472,7 @@ describe('not stored', () => {
 	it('keeps a row gone with a typed cell, marked gone, until it is given up', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0'), R('b', 'a1')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		await fail(h.take('setValues'), code('page_locked'));
 		h.store.ask(null);
 		await answer(h.take('read'), [R('b', 'a1')]);
@@ -549,7 +550,7 @@ describe('creation', () => {
 		const h = harness();
 		await load(h, []);
 		const [id] = h.store.create(null, [{ title: '', icon: null, values: new Map() }]);
-		h.store.set([{ row: id, field: text('x'), value: t('v') }]);
+		h.store.set([{ row: id, field: text('x'), value: t('v') }], unknownRows);
 		expect(h.open('setValues')).toHaveLength(0);
 		await answer(h.take('create'), [R(id, 'a0')]);
 		expect(h.take('setValues').args[0]).toBe(id);
@@ -565,7 +566,7 @@ describe('creation', () => {
 		h.store.set([
 			{ row: a, field: text('y'), value: t('typed') },
 			{ row: a, field: titleField, value: t('A2') }
-		]);
+		], unknownRows);
 		await fail(h.take('create'), code('database_full'));
 		expect(ids(h)).toEqual(['z', b]);
 		expect(h.refused.map((r) => [r.what, r.fault])).toEqual([['create', 'full']]);
@@ -592,7 +593,7 @@ describe('another member at the same moment', () => {
 	it('reads a row again when a read of it was answered before our own write', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('0') })]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('mine') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('mine') }], unknownRows);
 		h.store.ask(['a']);
 		await answer(h.take('read'), [R('a', 'a0', { x: t('theirs') })]);
 		await answer(h.take('setValues'), R('a', 'a0', { x: t('mine') }));
@@ -617,7 +618,7 @@ describe('another member at the same moment', () => {
 	it('sends what was typed in a gone row once the row is back', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		await fail(h.take('setValues'), code('page_trashed'));
 		h.store.ask(['a']);
 		await answer(h.take('read'), []);
@@ -672,7 +673,7 @@ describe('acts on whole rows', () => {
 	it('trashes after the cells typed before, hides at once, and brings the row back when refused', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0'), R('b', 'a1')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		h.store.trash('a');
 		expect(ids(h)).toEqual(['b']);
 		expect(h.open('trash')).toHaveLength(0);
@@ -690,13 +691,13 @@ describe('acts on whole rows', () => {
 	it('waits 2 s again after a write was stored', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }], unknownRows);
 		await fail(h.take('setValues'), lost());
 		await vi.advanceTimersByTimeAsync(2000);
 		await fail(h.take('setValues'), lost());
 		await vi.advanceTimersByTimeAsync(4000);
 		await answer(h.take('setValues'), R('a', 'a0', { x: t('1') }));
-		h.store.set([{ row: 'a', field: text('x'), value: t('2') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('2') }], unknownRows);
 		await fail(h.take('setValues'), lost());
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(h.open('setValues')).toHaveLength(1);
@@ -706,7 +707,7 @@ describe('acts on whole rows', () => {
 	it('gives up refused cells of a trashed row, and sends a trash with no answer again', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		await fail(h.take('setValues'), code('page_locked'));
 		h.store.trash('a');
 		expect(h.store.unstored.size).toBe(0);
@@ -742,7 +743,7 @@ describe('acts on whole rows', () => {
 	it('copies after the cells typed before, and never sends a copy again unasked', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		const copied = h.store.copy('a');
 		expect(h.open('copy')).toHaveLength(0);
 		await answer(h.take('setValues'), R('a', 'a0', { x: t('v') }));
@@ -763,7 +764,7 @@ describe('the store as a whole', () => {
 	it('applies no answer and keeps no timer after destroy', async () => {
 		const h = harness();
 		await load(h, [R('a', 'a0', { x: t('0') })]);
-		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }], unknownRows);
 		const write = h.take('setValues');
 		h.store.ask(null);
 		const read = h.take('read');
@@ -795,7 +796,7 @@ describe('the store as a whole', () => {
 		const before = h.store.rows;
 		const sort = vi.spyOn(Array.prototype, 'sort');
 		const started = performance.now();
-		h.store.set([{ row: 'r05000', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'r05000', field: text('x'), value: t('v') }], unknownRows);
 		const took = performance.now() - started;
 		sort.mockRestore();
 		expect(sort).not.toHaveBeenCalled();
@@ -822,7 +823,7 @@ describe('the store as a whole', () => {
 		try {
 			const h = harness();
 			await load(h, [R('a', 'a0')]);
-			h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+			h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 			await fail(h.take('setValues'), new Error('boom'));
 			h.store.place('a', null);
 			await fail(h.take('place'), new Error('boom'));
@@ -846,7 +847,7 @@ describe('the store as a whole', () => {
 		const h = harness();
 		await load(h, [R('a', 'a0')]);
 		expect(h.store.unsaved()).toBe(false);
-		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }], unknownRows);
 		expect(h.store.unsaved()).toBe(true);
 		await fail(h.take('setValues'), code('page_locked'));
 		expect(h.store.unsaved()).toBe(true);

@@ -24,14 +24,28 @@ export class CellChanges {
 	private readonly undos: CellChange[][] = [];
 	private readonly redos: CellChange[][] = [];
 
-	/** Remember one step (one cell, or the many cells of one paste); a change that changed nothing is left out, and a
-	 * new step clears what could be redone. */
-	record(changes: readonly CellChange[]): void {
-		const real = changes.filter((c) => !sameValue(c.was, c.now));
-		if (real.length === 0) return;
-		this.undos.push(real.map((c) => ({ ...c })));
+	/** Remember one step (one cell, or the many cells of one paste), its changes in the order made; answers whether it
+	 * was one. A cell changed more than once in it (one row that holds a relation, written for each row of its other
+	 * side) is one change, from what it held before the step to what it holds after; a cell left as it was is no change,
+	 * and a new step clears what could be redone. */
+	record(changes: readonly CellChange[]): boolean {
+		const cells = new Map<string, CellChange>();
+		for (const c of changes) {
+			const key = JSON.stringify([c.row, c.prop]);
+			const before = cells.get(key);
+			cells.set(key, before === undefined ? { ...c } : { ...before, now: c.now });
+		}
+		const real = [...cells.values()].filter((c) => !sameValue(c.was, c.now));
+		if (real.length === 0) return false;
+		this.undos.push(real);
 		if (this.undos.length > STEPS_MAX) this.undos.shift();
 		this.redos.length = 0;
+		return true;
+	}
+
+	/** The step an undo (or a redo) would take next; undefined: none. */
+	next(way: 'undo' | 'redo'): readonly CellChange[] | undefined {
+		return (way === 'undo' ? this.undos : this.redos).at(-1);
 	}
 
 	/** Forget what could be redone: a step of another kind was made (a change of properties or views). */

@@ -217,6 +217,9 @@
 	import type { CellAsk } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
+	import { withRelated } from '../related';
+	import { cellsRouter, mirrorUnstored, setCells, withRows } from '../related.svelte';
+	import type { RelatedDatabases } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
@@ -235,6 +238,7 @@
 		doc,
 		id,
 		rows,
+		related,
 		locked = false,
 		readonly = false,
 		today,
@@ -245,6 +249,8 @@
 		/** The database page's id. */
 		id: string;
 		rows: PageRows;
+		/** The databases its relations name, kept by the page beside `rows`. */
+		related: RelatedDatabases;
 		/** The page is locked (D-039): its properties and shared views do not change; rows and cells still do. */
 		locked?: boolean;
 		/** The trash's version: nothing is written. */
@@ -261,7 +267,7 @@
 	// svelte-ignore state_referenced_locally
 	const edit = readonly || locked ? null : new DatabaseEdit(source);
 	// svelte-ignore state_referenced_locally
-	const undo = readonly ? null : new DatabaseUndo(source, { stored: (row, prop) => rows.store.stored(row, prop), write: (changes) => rows.store.write(changes) });
+	const undo = readonly ? null : new DatabaseUndo(source, cellsRouter(rows.store, related));
 	const store = $derived(rows.store);
 
 	let database = $state.raw(readDatabase(source));
@@ -277,7 +283,7 @@
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
-	const words = $derived(wordsOf(members, today, getLocale()));
+	const words = $derived(withRows(wordsOf(members, today, getLocale()), related));
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
@@ -316,7 +322,13 @@
 	/** Rows made here that show though the filter would hide them, until the focus leaves them. */
 	const made = new SvelteSet<string>();
 
-	const all = $derived(store.rows);
+	// The databases its relations name are read beside it while it stands.
+	$effect(() => {
+		if (!readonly) related.follow(database);
+	});
+	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
+	const seen = $derived(withRelated(store.rows, id, database, (target) => related.source(target), (target, row) => related.row(target, row)));
+	const all = $derived(seen.rows);
 	const searched = $derived(searchRows(all, query, database, words));
 	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
 	const kept = $derived.by(() => {
@@ -367,8 +379,37 @@
 			for (const [prop, cell] of cells) said.set(prop, { fault: cell.fault === null ? null : faultText(cell.fault) });
 			out.set(row, said);
 		}
+		// A cell of the other side wears the fault of the holder's cell behind it, the holder named by its title.
+		for (const field of mirrors) {
+			for (const [row, behind] of mirrorUnstored(related, field)) {
+				const at = behind.holders.find((one) => related.store(field.target ?? '')?.unstored.get(one)?.get(field.mirror ?? '')?.fault === behind.fault);
+				const fault = behind.fault === null ? null : m.db_mirror_fault({ title: relatedTitle(field.target ?? '', at ?? behind.holders[0]), fault: faultText(behind.fault) });
+				const said = out.get(row) ?? new Map<string, { fault: string | null }>();
+				said.set(field.id, { fault });
+				out.set(row, said);
+			}
+		}
 		return out;
 	});
+
+	/** The holders' cells behind `row`'s other sides (`prop` alone, when given): each with its store and relation. */
+	function behind(row: string, prop?: string): Array<{ store: DatabaseRows; holder: string; relation: string }> {
+		const out: Array<{ store: DatabaseRows; holder: string; relation: string }> = [];
+		for (const field of mirrors) {
+			if (prop !== undefined && field.id !== prop) continue;
+			const holders = related.store(field.target ?? '');
+			const cell = mirrorUnstored(related, field).get(row);
+			if (holders === null || cell === undefined) continue;
+			for (const holder of cell.holders) out.push({ store: holders, holder, relation: field.mirror ?? '' });
+		}
+		return out;
+	}
+
+	/** Show what is stored instead of what was typed, in the row and in the holders behind its other sides. */
+	function giveUpCell(row: string, prop?: string): void {
+		for (const one of behind(row, prop)) one.store.giveUp(one.holder, one.relation);
+		store.giveUp(row, prop);
+	}
 
 	// ---- Folds ------------------------------------------------------------------------------------------------------
 
@@ -385,12 +426,23 @@
 
 	// ---- Writing ------------------------------------------------------------------------------------------------------
 
-	/** One step of cells, recorded for Ctrl+Z. */
+	/** One step of cells, recorded for Ctrl+Z: the other side of a relation is written into the rows that hold it, and a
+	 * holder that cannot take one more row is named. */
 	function set(cells: readonly CellSet[]): void {
 		if (readonly) return;
-		const changes = store.set(cells);
+		const { changes, full } = setCells(store, related, cells);
 		undo?.record(changes);
+		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
 	}
+
+	/** A related row's title as it shows, the untitled word for none. */
+	function relatedTitle(target: string, row: string): string {
+		const title = related.row(target, row)?.title ?? '';
+		return title === '' ? words.untitled : title;
+	}
+
+	/** The other sides of relations among the properties. */
+	const mirrors = $derived(database.properties.filter((p) => p.type === 'relation' && p.mirror !== undefined));
 
 	/** A new row with what the filter shown and its group say, and on a calendar its `day`: after the group's last row,
 	 * after the last row, or first from the bar. Its id; null when none is made. */
@@ -837,9 +889,11 @@
 
 	/** Send a kept cell again. One kept for want of a session goes once the page's gate has seen the same member. */
 	function retryCell(row: string, prop?: string): void {
+		const holders = behind(row, prop);
+		for (const one of holders) one.store.retry(one.holder, one.relation);
 		store.retry(row, prop);
-		const cells = store.unstored.get(row);
-		if ([...(cells?.values() ?? [])].some((cell) => cell.fault === 'signed-out')) askAgain();
+		const cells = [...(store.unstored.get(row)?.values() ?? []), ...holders.map((one) => one.store.unstored.get(one.holder)?.get(one.relation))];
+		if (cells.some((cell) => cell?.fault === 'signed-out')) askAgain();
 	}
 
 	/** The focus to the view's first cell, or its first card; false when it holds none. */
@@ -1045,7 +1099,7 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 			ongroup={openSettings}
 		/>
 	{:else if view.kind === 'calendar'}
@@ -1068,7 +1122,7 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 		/>
 	{:else if view.kind === 'list'}
 		<DatabaseList
@@ -1090,7 +1144,7 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 			onhold={hold}
 			{ticked}
 			ontick={tickRow}
@@ -1119,7 +1173,7 @@
 			{onopen}
 			{rowEntries}
 			onretry={retryCell}
-			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongiveup={giveUpCell}
 			onsort={sortBy}
 			onfilter={filterOn}
 			ondeleted={deleted}

@@ -5,10 +5,10 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { mirrorWrites, mirrored, withMirrors } from './related';
-import { database, prop, row } from './test-rows';
+import { mirrorWrites, mirrored, withRelated } from './related';
+import { database, prop, row, unknownRows } from './test-rows';
 import { ROWS_MAX } from './types';
-import type { Database, Row } from './types';
+import type { Database, Row, Words } from './types';
 
 const PROJECTS = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TASKS = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -40,21 +40,37 @@ describe('mirrored', () => {
 	});
 });
 
-describe('withMirrors', () => {
+describe('withRelated', () => {
 	const projectRows = (): Row[] => [row(p1), row(p2), row(p3)];
+
+	// Mutation: a related row in the trash left in the value every reader sees (an empty cell counted by *count values*,
+	// left out by *is empty*); a row of a database not read yet taken out; a value left with no row kept as an empty
+	// list; rows rebuilt where every related row stands.
+	it('leaves out the related rows that do not stand, and keeps those not read yet', () => {
+		const rows = taskRows();
+		const trashedP2: Words['row'] = (target, id) => (target !== PROJECTS ? undefined : id === p2 ? null : { title: id, icon: null });
+		const out = withRelated(rows, TASKS, tasks, () => undefined, trashedP2);
+		expect(out.rows[0].values.get('proj')).toEqual({ rows: [p1] });
+		expect(out.rows[1].values.has('proj')).toBe(false);
+		expect(out.rows[1].values.get('n')).toEqual({ number: 1 });
+		expect(out.rows[2]).toBe(rows[2]);
+		expect(rows[1].values.get('proj')).toEqual({ rows: [p2] });
+		const standing = withRelated(rows, TASKS, tasks, () => undefined, (_t, id) => ({ title: id, icon: null }));
+		expect(standing.rows).toBe(rows);
+	});
 
 	// Mutation: a mirror left unread, its holders in the wrong order, a row nothing names rebuilt, the rows rebuilt
 	// when the database has no mirror.
 	it('puts in what each mirror reads, and keeps the very rows where nothing is put in', () => {
 		const rows = projectRows();
 		const held = taskRows();
-		const out = withMirrors(rows, PROJECTS, projects, (target) => (target === TASKS ? { database: tasks, rows: held } : undefined));
+		const out = withRelated(rows, PROJECTS, projects, (target) => (target === TASKS ? { database: tasks, rows: held } : undefined), unknownRows);
 		expect(out.faults.size).toBe(0);
 		expect(out.rows[0].values.get('back')).toEqual({ rows: [t1] });
 		expect(out.rows[1].values.get('back')).toEqual({ rows: [t1, t2] });
 		expect(out.rows[2]).toBe(rows[2]);
 		expect(rows[0].values.has('back')).toBe(false);
-		const plain = withMirrors(held, TASKS, tasks, () => undefined);
+		const plain = withRelated(held, TASKS, tasks, () => undefined, unknownRows);
 		expect(plain.rows).toBe(held);
 		expect(plain.faults.size).toBe(0);
 	});
@@ -62,7 +78,7 @@ describe('withMirrors', () => {
 	// Mutation: rows rebuilt though no mirror reads anything for them.
 	it('answers the very rows when nothing is put in', () => {
 		const rows = [row(p3)];
-		const out = withMirrors(rows, PROJECTS, projects, () => ({ database: tasks, rows: taskRows() }));
+		const out = withRelated(rows, PROJECTS, projects, () => ({ database: tasks, rows: taskRows() }), unknownRows);
 		expect(out.rows).toBe(rows);
 	});
 
@@ -78,11 +94,11 @@ describe('withMirrors', () => {
 			[database([prop('proj', 'relation', { target: TASKS })]), 'gone']
 		];
 		for (const [held, why] of cases) {
-			const out = withMirrors([stale], PROJECTS, projects, () => ({ database: held, rows: taskRows() }));
+			const out = withRelated([stale], PROJECTS, projects, () => ({ database: held, rows: taskRows() }), unknownRows);
 			expect(out.faults.get('back')).toBe(why);
 			expect(out.rows[0].values.has('back')).toBe(false);
 		}
-		const waiting = withMirrors([stale], PROJECTS, projects, () => undefined);
+		const waiting = withRelated([stale], PROJECTS, projects, () => undefined, unknownRows);
 		expect(waiting.faults.get('back')).toBe('reading');
 		expect(waiting.rows[0].values.has('back')).toBe(false);
 	});
@@ -94,7 +110,7 @@ describe('withMirrors', () => {
 			prop('children', 'relation', { target: TASKS, mirror: 'parent' })
 		]);
 		const rows = [row(t1), row(t2, { parent: { rows: [t1] } }), row(t3, { parent: { rows: [t1] } })];
-		const out = withMirrors(rows, TASKS, self, (target) => (target === TASKS ? { database: self, rows } : undefined));
+		const out = withRelated(rows, TASKS, self, (target) => (target === TASKS ? { database: self, rows } : undefined), unknownRows);
 		expect(out.rows[0].values.get('children')).toEqual({ rows: [t2, t3] });
 		expect(out.rows[1]).toBe(rows[1]);
 	});
@@ -107,7 +123,7 @@ describe('withMirrors', () => {
 		const held = Array.from({ length: many }, (_, i) => row(id(i, 'c'), { proj: { rows: [id(i, 'd')] } }));
 		const rows = Array.from({ length: many }, (_, i) => row(id(i, 'd')));
 		const started = performance.now();
-		const out = withMirrors(rows, PROJECTS, projects, () => ({ database: tasks, rows: held }));
+		const out = withRelated(rows, PROJECTS, projects, () => ({ database: tasks, rows: held }), unknownRows);
 		expect(performance.now() - started).toBeLessThan(1000);
 		expect(out.rows[many - 1].values.get('back')).toEqual({ rows: [id(many - 1, 'c')] });
 	});
