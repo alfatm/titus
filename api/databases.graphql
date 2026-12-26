@@ -30,6 +30,24 @@ type DatabasesService @service @version(n: 1) @auth(require: session) {
         @mutation
         @rpc(path: "/api/databases/row/values/set")
         @throws(codes: ["not_found", "page_trashed", "page_locked", "value_invalid"])
+
+    "The row templates of the database `databaseId` that stand (D-060), in the order they were made. A row template is a page template that names a database: it stands outside the tree and outside the database, so it has no number and shows in no view, no search and no list of pages; its values live in its own document under the database's property ids, as a row's. While the database is in the trash, none. A page that is no database is `not_found`. Whoever has the database open is not told when a template is made, renamed or trashed: read this again when the list is shown."
+    rowTemplates(input: RowTemplatesInput!): [Page!]!
+        @query
+        @rpc(path: "/api/databases/row-templates")
+        @throws(codes: ["not_found"])
+
+    "A new row template of the database `databaseId` (D-060), created by the caller: with `from`, a copy of that row of the database with every page under it that stands, as `PagesService.createCopy` copies one — its limits and refusals — but unlocked, titled `title`, or as the row when it is absent or empty; without, an empty template, titled `title` when one is given. `id` is drawn by the caller: a template of the caller's already standing under it for this database is answered as it is, so a request sent again makes one. An id another member's page holds, or one of the caller's pages anything else, is `page_exists`, one of the caller's in the trash `page_trashed`. A locked database (D-039) is `page_locked`; one in the trash `page_trashed`; a page that is no database, or a `from` that is no row of it, `not_found`."
+    createRowTemplate(input: RowTemplateCreateInput!): Page!
+        @mutation
+        @rpc(path: "/api/databases/row-template/create")
+        @throws(codes: ["not_found", "page_trashed", "page_exists", "page_locked", "copy_too_large"])
+
+    "A new row of the database `databaseId` made from its row template `templateId` (D-060), standing after its row `afterId`, or first when it is absent, in one transaction: a copy of the template with every page under it that stands, as `PagesService.createCopy` copies one — its limits — but unlocked; the template's icon, text and values, `values` standing over them, checked as `setValues` checks them; untitled, the template's title being only its name; numbered as any new row (D-058). `id` is drawn by the caller: a row of the caller's already standing under it in this database is answered as it is, so a request sent again makes one row; an id another member's page holds, or one of the caller's pages anywhere else, is `page_exists`, one of the caller's rows in the trash `page_trashed`. A template in the trash, or a database there, is `page_trashed`; a template of another database, or no template, `not_found`; a database already holding 10 000 rows outside the trash `database_full`. The lock of the database does not refuse it, as it refuses no row made."
+    createRowFromTemplate(input: RowFromTemplateCreateInput!): DatabaseRow!
+        @mutation
+        @rpc(path: "/api/databases/row-template/row/create")
+        @throws(codes: ["not_found", "page_trashed", "page_exists", "value_invalid", "database_full", "copy_too_large"])
 }
 
 """A row of a database, with the copies of what its document holds."""
@@ -182,6 +200,38 @@ input DatabaseRowInput {
     "The icon, as the editor stores one; absent or empty, none."
     icon: String
     "Its values; absent: none. A value that clears is no value."
+    values: [RowValueInput!]
+}
+
+"Whose row templates to read."
+input RowTemplatesInput {
+    "The database."
+    databaseId: UUID!
+}
+
+"How to make a row template."
+input RowTemplateCreateInput {
+    "The template's id, drawn by the caller."
+    id: UUID!
+    "The database it is for."
+    databaseId: UUID!
+    "A row of the database to copy as the template, with the pages under it; absent makes an empty template."
+    from: UUID
+    "The template's title; absent or empty keeps the row's, or leaves an empty template untitled."
+    title: String
+}
+
+"How to make a row from a row template."
+input RowFromTemplateCreateInput {
+    "The row's id, drawn by the caller."
+    id: UUID!
+    "The database."
+    databaseId: UUID!
+    "The row template."
+    templateId: UUID!
+    "The row to stand behind; absent means first."
+    afterId: UUID
+    "Values standing over the template's, at most 200; one that clears is none, and leaves the template's."
     values: [RowValueInput!]
 }
 

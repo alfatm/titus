@@ -551,6 +551,7 @@ async fn a_database_copied_numbers_its_copies_from_one_in_their_order() -> erris
             parent: copy_of(parent)?,
             position: original.position.clone(),
             database: original.database,
+            template_of: false,
         });
     }
     let mut tx = pool.begin().await?;
@@ -567,8 +568,8 @@ async fn a_database_copied_numbers_its_copies_from_one_in_their_order() -> erris
     let page = pages::create(pool, ann, None, None).await?.id;
     let (inner, row) = (PageId::generate(), PageId::generate());
     let written = [
-        CopyBelow { id: inner, parent: page, position: "a0".to_owned(), database: true },
-        CopyBelow { id: row, parent: inner, position: "a0".to_owned(), database: false },
+        CopyBelow { id: inner, parent: page, position: "a0".to_owned(), database: true, template_of: false },
+        CopyBelow { id: row, parent: inner, position: "a0".to_owned(), database: false, template_of: false },
     ];
     let mut tx = pool.begin().await?;
     place_below(&mut tx, ann, page, &written).await?;

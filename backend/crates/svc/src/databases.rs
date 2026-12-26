@@ -21,13 +21,19 @@ use generated_api::generated::{
     DatabaseRowsCreateInput,
     DatabaseRowsInput,
     DatabasesServiceCreateCodes,
+    DatabasesServiceCreateRowFromTemplateCodes,
+    DatabasesServiceCreateRowTemplateCodes,
     DatabasesServiceCreateRowsCodes,
+    DatabasesServiceRowTemplatesCodes,
     DatabasesServiceRowsCodes,
     DatabasesServiceService,
     DatabasesServiceSetValuesCodes,
     ErrorCode,
     Page as WirePage,
     PropertyType,
+    RowFromTemplateCreateInput,
+    RowTemplateCreateInput,
+    RowTemplatesInput,
     RowValue,
     RowValueInput,
     RowValuesSetInput,
@@ -198,6 +204,74 @@ impl DatabasesServiceService for Databases {
         let row = rows.into_iter().next();
         let Some(row) = row else {
             let message = format!("page {id} left its database meanwhile");
+            return Err(error_and_message(ErrorCode::not_found, message)).narrow();
+        };
+        Ok(success(answered(row_to_wire(row))?))
+    }
+
+    async fn row_templates(
+        &self,
+        _ctx: &Caller,
+        input: RowTemplatesInput,
+    ) -> Result<ApiResponse<Vec<WirePage>>, ApiError<DatabasesServiceRowTemplatesCodes>> {
+        let kept = answered(pages::databases::row_templates(&self.pool, PageId(input.database_id)).await)?;
+        let wire = kept.into_iter().map(to_wire).collect::<erris::Result<Vec<WirePage>>>();
+        Ok(success(answered(wire)?))
+    }
+
+    async fn create_row_template(
+        &self,
+        ctx: &Caller,
+        input: RowTemplateCreateInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<DatabasesServiceCreateRowTemplateCodes>> {
+        let id = PageId(input.id);
+        let journal = self.rooms.journal();
+        let made = crate::page_template::create_row_template(
+            &self.pool,
+            journal.as_ref(),
+            ctx.member.id,
+            id,
+            PageId(input.database_id),
+            input.from.map(PageId),
+            input.title.as_deref(),
+        )
+        .await;
+        answered(made)?;
+        let page = answered(pages::get(&self.pool, id).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
+    async fn create_row_from_template(
+        &self,
+        ctx: &Caller,
+        input: RowFromTemplateCreateInput,
+    ) -> Result<ApiResponse<DatabaseRow>, ApiError<DatabasesServiceCreateRowFromTemplateCodes>> {
+        let checked = values_of(input.values.as_deref().unwrap_or_default());
+        let values = match checked {
+            Ok(values) => values,
+            Err(message) => return Err(error_and_message(ErrorCode::value_invalid, message)).narrow(),
+        };
+        // A value that clears is none: the template's stands.
+        let values: Vec<(String, Value)> =
+            values.into_iter().filter_map(|(key, value)| value.map(|value| (key, value))).collect();
+        let id = PageId(input.id);
+        let database = PageId(input.database_id);
+        let row = crate::page_template::RowFromTemplate {
+            id,
+            database,
+            template: PageId(input.template_id),
+            after: input.after_id.map(PageId),
+            values: &values,
+        };
+        let journal = self.rooms.journal();
+        answered(
+            crate::page_template::create_row_from_template(&self.pool, journal.as_ref(), ctx.member.id, row).await,
+        )?;
+        self.rooms.rows_changed(database, &[id]);
+        let rows = answered(pages::databases::rows_in_order(&self.pool, database, &[id]).await)?;
+        let row = rows.into_iter().next();
+        let Some(row) = row else {
+            let message = format!("row {id} left its database meanwhile");
             return Err(error_and_message(ErrorCode::not_found, message)).narrow();
         };
         Ok(success(answered(row_to_wire(row))?))

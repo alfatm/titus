@@ -89,6 +89,6 @@ pub use room::{
     TemplateFilled,
     ValuesSet,
 };
-pub use template::{TemplateFits, template_fits};
+pub use template::{TemplateFits, locked, template_fits};
 pub use values::{NewDatabase, NewOption, NewProperty, NewRowPage, NewView, database_update, row_update, values_of};
 pub use wire::{ClientFrame, ServerFrame, WireError};

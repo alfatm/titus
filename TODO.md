@@ -283,3 +283,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/archive.svelte.ts:494 `rowOfPage`: a row exported without its database shows no *ID*: the number comes from the database's rows, read only when the database is in the export.
 - frontend/src/lib/database/ui/filter-edit.ts:143 `retarget`: a condition moved from a text to an *ID* reads its value with `typedNumber`, so `TASK-12` typed there is dropped instead of read as 12.
 - frontend/src/lib/database/ui/PrefixField.svelte:36 `maxlength` counts UTF-16 units, so a prefix of 20 characters outside the basic plane cannot be typed whole; `cleanPrefix` and the server count characters.
+- backend/crates/svc/src/databases.rs (`create_row_template`, `create_row_from_template`): whoever has a database open is not told of a row template made, renamed, trashed or restored; the client reads `rowTemplates` again each time it shows the list.
+- backend/crates/collab/src/template.rs (`template_update`): a row template's values fill an empty row without counting them against the 200 values a row holds, so a row holding many values may pass it.

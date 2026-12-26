@@ -32,12 +32,15 @@ const COVER: &str = "cover";
 const COVER_POS: &str = "coverPos";
 const BLOCKS: &str = "blocks";
 const DELETED: &str = "deleted";
+/// The root map of a row's values (D-052): the client's name (`database/`).
+const VALUES: &str = "values";
 
 /// The edit that writes `template` (a template's copy for this page, a whole state as one Yjs v1 update) into a page
 /// holding `current`: the template's title while the page has none; each page-wide field the page lacks (its icon, its
 /// cover with the cover's position, its look), and each tag it does not wear yet; every block of the template, under
 /// the id its copy gave it, its order key kept; the page's lone empty paragraph, when the template brings a block,
-/// marked deleted (D-011). Refuses as `append_update` does a state that does not decode, does not apply, or is left
+/// marked deleted (D-011); each value of a row template (D-060) under a property the page holds no value of. Refuses as
+/// `append_update` does a state that does not decode, does not apply, or is left
 /// waiting for updates, and a template's page-wide field that is not a plain value.
 pub(crate) fn template_update(current: &[u8], template: &[u8]) -> erris::Result<Fill> {
     // A fresh random client id: the edit is new content of its own. Byte offsets, as `append_update` uses.
@@ -55,9 +58,11 @@ pub(crate) fn template_update(current: &[u8], template: &[u8]) -> erris::Result<
     let title = scratch.get_or_insert_text(TITLE);
     let page = scratch.get_or_insert_map(PAGE);
     let blocks = scratch.get_or_insert_map(BLOCKS);
+    let values = scratch.get_or_insert_map(VALUES);
     let source_title = source.get_or_insert_text(TITLE);
     let source_page = source.get_or_insert_map(PAGE);
     let source_blocks = source.get_or_insert_map(BLOCKS);
+    let source_values = source.get_or_insert_map(VALUES);
 
     let read = source.transact();
     let mut txn = scratch.transact_mut();
@@ -120,6 +125,7 @@ pub(crate) fn template_update(current: &[u8], template: &[u8]) -> erris::Result<
         page: uuid::Uuid::nil(),
         blocks: &no_blocks,
         keep_lock: false,
+        row: None,
     };
     let mut brought = false;
     for (id, value) in source_blocks.iter(&read) {
@@ -134,7 +140,18 @@ pub(crate) fn template_update(current: &[u8], template: &[u8]) -> erris::Result<
         brought = true;
     }
 
-    // 5. The lone empty paragraph gives way to the blocks brought, as to blocks moved in.
+    // 5. A row template's values, each under a property the page holds no value of: what a member set stays.
+    for (key, value) in source_values.iter(&read) {
+        let Out::Any(value) = value else { continue };
+        let held = values.get(&txn, key).is_some();
+        if held {
+            continue;
+        }
+        values.insert(&mut txn, key, value);
+        written = true;
+    }
+
+    // 6. The lone empty paragraph gives way to the blocks brought, as to blocks moved in.
     if brought && let Some(held) = empty_paragraph {
         held.block.insert(&mut txn, DELETED, true);
     }
@@ -166,6 +183,15 @@ pub fn template_fits(current: &[u8]) -> erris::Result<TemplateFits> {
     let read = doc.transact();
     let seen = seen_blocks(&blocks, &read);
     Ok(fits_of(&page, &seen, &read))
+}
+
+/// Whether the page holding `current` (a whole state as one Yjs v1 update) is locked (D-039). Refuses as
+/// `append_update` does a state that does not decode, does not apply, or is left waiting for updates.
+pub fn locked(current: &[u8]) -> erris::Result<bool> {
+    let doc = load_original(current)?;
+    let page = doc.get_or_insert_map(PAGE);
+    let read = doc.transact();
+    Ok(matches!(page.get(&read, LOCKED), Some(Out::Any(Any::Bool(true)))))
 }
 
 /// Whether a page whose page-wide map is `page` and whose blocks read `seen` takes a template: the lock first, since a

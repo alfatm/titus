@@ -394,9 +394,9 @@ async fn a_copy_past_the_limit_in_table_cells_is_refused_before_the_rest_is_read
 
     let before = counts(pool).await?;
     let limits = CopyLimits { pages: 200, bytes: 1000, rows: pages::databases::ROWS_MAX };
-    let copied =
-        copy_page_within(pool, state.rooms.journal().as_ref(), ann_id, page_id(&a)?, CopyAs::duplicate(None), limits)
-            .await;
+    let journal = state.rooms.journal();
+    let (original, top) = (page_id(&a)?, PageId::generate());
+    let copied = copy_page_within(pool, journal.as_ref(), ann_id, original, top, CopyAs::duplicate(None), limits).await;
     let report = be::err!(copied, "four cells of 300 bytes pass a limit of 1000")?;
     be::sure!(report.unwrap_ref::<CopyTooLarge>().is_some(), "refused by size, before the broken page: {report:?}")?;
     be::eq!(counts(pool).await?, before, "nothing written")?;
@@ -478,10 +478,11 @@ async fn copy_within(
 ) -> erris::Result<Option<usize>> {
     let before = counts(pool).await?;
     let limits = CopyLimits { pages: 200, bytes, rows: pages::databases::ROWS_MAX };
-    let copied =
-        copy_page_within(pool, state.rooms.journal().as_ref(), by, original, CopyAs::duplicate(None), limits).await;
+    let journal = state.rooms.journal();
+    let top = PageId::generate();
+    let copied = copy_page_within(pool, journal.as_ref(), by, original, top, CopyAs::duplicate(None), limits).await;
     match copied {
-        Ok(copy) => Ok(Some(stored_size(pool, copy).await?)),
+        Ok(_) => Ok(Some(stored_size(pool, top).await?)),
         Err(report) => {
             be::sure!(report.unwrap_ref::<CopyTooLarge>().is_some(), "refused as too large: {report:?}")?;
             be::eq!(counts(pool).await?, before, "nothing written past the byte limit")?;

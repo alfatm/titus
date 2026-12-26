@@ -463,8 +463,10 @@ async fn a_copy_keeps_the_mark_and_the_values_and_meets_the_limit() -> erris::Re
     let limits = crate::page_copy::CopyLimits { pages: 200, bytes: 67_108_864, rows: 1 };
     let journal = ann.state.rooms.journal();
     let duplicate = crate::page_copy::CopyAs::duplicate(None);
-    let refused =
-        crate::page_copy::copy_page_within(pool, journal.as_ref(), ann.user, row, duplicate, limits).await.into_std();
+    let top = PageId::generate();
+    let refused = crate::page_copy::copy_page_within(pool, journal.as_ref(), ann.user, row, top, duplicate, limits)
+        .await
+        .into_std();
     let report = be::some!(refused.err(), "a row's copy in a database already full is refused")?;
     let full = matches!(report.unwrap_ref::<pages::Error>(), Some(pages::Error::Full(id)) if *id == base);
     be::sure!(full, "as full: {report}")?;
@@ -665,5 +667,321 @@ async fn a_copy_names_the_copies_of_the_related_pages_copied_with_it() -> erris:
     ]);
     let first_copy = be::some!(rows.first(), "the first row's copy")?;
     be::eq!(first_copy.get("values"), Some(&want), "its values name the copies of what was copied: {first_copy}")?;
+    Ok(())
+}
+
+const ROW_TEMPLATES: &str = "/v1/api/databases/row-templates";
+const CREATE_ROW_TEMPLATE: &str = "/v1/api/databases/row-template/create";
+const ROW_FROM_TEMPLATE: &str = "/v1/api/databases/row-template/row/create";
+
+/// The id a page answers with.
+fn id_in(page: &Value) -> erris::Result<PageId> {
+    let id = page.get("id").and_then(Value::as_str).and_then(|id| id.parse::<uuid::Uuid>().ok());
+    erris::Result::Ok(PageId(be::some!(id, "an id in {page}")?))
+}
+
+/// The ids `rowTemplates` answers for `database`, in its order.
+async fn template_ids(ann: &Signed, database: PageId) -> erris::Result<Vec<PageId>> {
+    let listed = ann.ok(ROW_TEMPLATES, json!({ "database_id": database.0 })).await?;
+    let listed = be::some!(listed.as_array(), "a list: {listed}")?;
+    listed.iter().map(id_in).collect()
+}
+
+/// The copy of the values the page's document holds, as the journal filed it; `null` when none.
+async fn values_copy(pool: &PgPool, page: PageId) -> erris::Result<Value> {
+    let held: Option<String> = sqlx::query_scalar("SELECT \"values\"::text FROM row_values WHERE page_id = $1")
+        .bind(page.0)
+        .fetch_optional(pool)
+        .await?;
+    let Some(text) = held else {
+        return erris::Result::Ok(Value::Null);
+    };
+    serde_json::from_str(&text).wrap_report("the copy is JSON")
+}
+
+/// Writes `key: value` into the page-wide map of `page`'s document, as the editor does, as one edit by `ann`.
+async fn set_page_field(ann: &Signed, page: PageId, key: &str, value: yrs::Any) -> erris::Result<()> {
+    let doc = Doc::new();
+    let map = doc.get_or_insert_map("page");
+    map.insert(&mut doc.transact_mut(), key, value);
+    let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    ann.state.rooms.journal().append(page, ann.user, &update, EditMeta::default()).await?;
+    erris::Result::Ok(())
+}
+
+/// The string `page`'s document holds under `key` of its page-wide map.
+async fn page_field(ann: &Signed, page: PageId, key: &str) -> erris::Result<Option<String>> {
+    let updates = ann.state.rooms.journal().load(page).await?;
+    let state = collab::state_at(page, &updates)?;
+    let doc = Doc::new();
+    {
+        let decoded = <yrs::Update as yrs::updates::decoder::Decode>::decode_v1(&state).wrap_report("decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("applies")?;
+    }
+    let map = doc.get_or_insert_map("page");
+    let txn = doc.transact();
+    let held = match map.get(&txn, key) {
+        Some(Out::Any(yrs::Any::String(text))) => Some(text.to_string()),
+        _ => None,
+    };
+    erris::Result::Ok(held)
+}
+
+/// A row of `database` titled `title` holding `values`, with one page under it.
+async fn full_row(ann: &Signed, database: PageId, title: &str, values: &Value) -> erris::Result<(PageId, PageId)> {
+    let row = PageId::generate();
+    let body = json!({
+        "database_id": database.0,
+        "rows": [{ "id": row.0, "title": title, "icon": "🐞", "values": values }],
+    });
+    ann.ok(CREATE_ROWS, body).await?;
+    let under = be::ok!(pages::create(&ann.state.pool, ann.user, Some(row), None).await, "a page under the row")?;
+    erris::Result::Ok((row, under.id))
+}
+
+/// A row template is made empty or from a row, once however often it is asked for, names its database and stands
+/// outside it: no number, no row of it, not in the tree nor among the page templates; `rowTemplates` lists those that
+/// stand, in the order made, and none while the database is in the trash. A locked database takes none, and a `from`
+/// that is no row of the database is refused.
+///
+/// Mutations: `template_of` not written (the template names no database), the template placed under its database (a
+/// row with a number), a request sent twice making two templates, the copy from a row titled anew or losing its values
+/// or the pages under it, `templates` or `tree` answering a row template, `rowTemplates` answering a trashed template,
+/// another database's or answering them while the database is in the trash, the lock of the database not read, a page
+/// of another database taken as a row to copy.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_row_template_is_made_empty_or_from_a_row_and_stands_outside_its_database() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "row-template-made").await?;
+    let tasks = ann.database(None).await?;
+    let other = ann.database(None).await?;
+
+    let empty = PageId::generate();
+    let body = json!({ "id": empty.0, "database_id": tasks.0, "title": "Bug" });
+    let made = ann.ok(CREATE_ROW_TEMPLATE, body.clone()).await?;
+    be::eq!(made.get("template"), Some(&json!(true)), "a template: {made}")?;
+    be::eq!(made.get("template_of"), Some(&json!(tasks.0)), "naming its database")?;
+    be::eq!(made.get("parent_id"), None, "at no parent")?;
+    be::eq!(made.get("title"), Some(&json!("Bug")), "titled as asked")?;
+    ann.ok(CREATE_ROW_TEMPLATE, body).await?;
+    be::eq!(edit_count(pool, empty).await?, 1, "sent again, made once")?;
+
+    let values = json!([{ "property_id": "n", "number": 3.0 }]);
+    let (row, _) = full_row(&ann, tasks, "Fix", &values).await?;
+    let copied = PageId::generate();
+    let made = ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": copied.0, "database_id": tasks.0, "from": row.0 })).await?;
+    be::eq!(made.get("title"), Some(&json!("Fix")), "titled as the row")?;
+    be::eq!(made.get("icon"), Some(&json!("🐞")), "with its icon")?;
+    let held = values_copy(pool, copied).await?;
+    be::eq!(held, json!({ "n": { "number": 3.0 } }), "and its values: {held}")?;
+    be::eq!(children(pool, copied).await?, 1, "and the page under it")?;
+    let numbered: Option<i64> = sqlx::query_scalar("SELECT number FROM row_numbers WHERE page_id = $1")
+        .bind(copied.0)
+        .fetch_optional(pool)
+        .await?;
+    be::eq!(numbered, None, "a template has no number")?;
+
+    let in_other = PageId::generate();
+    ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": in_other.0, "database_id": other.0 })).await?;
+    be::eq!(template_ids(&ann, tasks).await?, vec![empty, copied], "its templates, in the order made")?;
+    let rows = ann.ok(ROWS, json!({ "database_id": tasks.0 })).await?;
+    be::eq!(rows.as_array().map(Vec::len), Some(1), "no template among the rows: {rows}")?;
+    let tree = be::ok!(pages::tree(pool).await, "the tree")?;
+    be::sure!(tree.iter().all(|page| page.template_of.is_none()), "nor in the tree")?;
+    let page_templates = be::ok!(pages::templates(pool).await, "the page templates")?;
+    be::sure!(page_templates.is_empty(), "nor among the page templates: {page_templates:?}")?;
+
+    be::ok!(pages::trash(pool, empty, ann.user).await, "a template trashed")?;
+    be::eq!(template_ids(&ann, tasks).await?, vec![copied], "is not listed")?;
+    be::ok!(pages::trash(pool, tasks, ann.user).await, "the database trashed")?;
+    be::eq!(template_ids(&ann, tasks).await?, vec![], "lists none")?;
+    be::ok!(pages::restore(pool, tasks).await, "and restored")?;
+    be::ok!(pages::restore(pool, empty).await, "the template restored")?;
+    let back = be::ok!(pages::get(pool, empty).await, "the template")?;
+    be::eq!((back.template, back.template_of), (true, Some(tasks)), "comes back a template of its database")?;
+
+    let from_other = json!({ "id": PageId::generate().0, "database_id": other.0, "from": row.0 });
+    be::eq!(ann.refused(CREATE_ROW_TEMPLATE, from_other).await?, "not_found", "a row of another database")?;
+    set_page_field(&ann, tasks, "locked", yrs::Any::Bool(true)).await?;
+    let locked = json!({ "id": PageId::generate().0, "database_id": tasks.0 });
+    be::eq!(ann.refused(CREATE_ROW_TEMPLATE, locked).await?, "page_locked", "a locked database")?;
+    Ok(())
+}
+
+/// A row made from a template is a copy of it placed as a row: numbered, untitled, with its icon, its values under the
+/// values given and the pages under it; sent again it is one row. A template of another database, one in the trash and
+/// a database past its rows are refused, and a refusal makes nothing.
+///
+/// Mutations: the template's title carried, the values given written under the template's or dropped, the row left
+/// unnumbered or numbered as the template, the pages under the template left behind, a call sent again making a
+/// second row, any template taken for any database's, a trashed template used, the room of the database not counted.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_row_made_from_a_template_starts_from_it_once() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "row-from-template").await?;
+    let tasks = ann.database(None).await?;
+    let other = ann.database(None).await?;
+    let values = json!([{ "property_id": "n", "number": 3.0 }, { "property_id": "st", "options": ["s1"] }]);
+    let (row, _) = full_row(&ann, tasks, "Fix", &values).await?;
+    let template = PageId::generate();
+    ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": template.0, "database_id": tasks.0, "from": row.0 })).await?;
+
+    let made = PageId::generate();
+    let body = json!({
+        "id": made.0, "database_id": tasks.0, "template_id": template.0, "after_id": row.0,
+        "values": [{ "property_id": "n", "number": 5.0 }, { "property_id": "t", "text": "given" }],
+    });
+    let answered = ann.ok(ROW_FROM_TEMPLATE, body.clone()).await?;
+    be::eq!(answered.get("title"), Some(&json!("")), "untitled: {answered}")?;
+    be::eq!(answered.get("icon"), Some(&json!("🐞")), "with the template's icon")?;
+    be::eq!(answered.get("number"), Some(&json!(2)), "numbered as the next row")?;
+    let want = json!([
+        { "property_id": "n", "number": 5.0 },
+        { "property_id": "st", "options": ["s1"] },
+        { "property_id": "t", "text": "given" },
+    ]);
+    be::eq!(answered.get("values"), Some(&want), "the values given over the template's")?;
+    be::eq!(children(pool, made).await?, 1, "the page under the template copied under it")?;
+    be::eq!(ids_under(pool, tasks).await?, vec![row, made], "standing after the row named")?;
+    let again = ann.ok(ROW_FROM_TEMPLATE, body).await?;
+    be::eq!(again.get("id"), answered.get("id"), "sent again, the same row")?;
+    be::eq!(ids_under(pool, tasks).await?.len(), 2, "made once")?;
+
+    let foreign = json!({ "id": PageId::generate().0, "database_id": other.0, "template_id": template.0 });
+    be::eq!(ann.refused(ROW_FROM_TEMPLATE, foreign).await?, "not_found", "a template of another database")?;
+    let not_one = json!({ "id": PageId::generate().0, "database_id": tasks.0, "template_id": row.0 });
+    be::eq!(ann.refused(ROW_FROM_TEMPLATE, not_one).await?, "not_found", "a row that is no template")?;
+
+    let limits = crate::page_copy::CopyLimits { pages: 200, bytes: 67_108_864, rows: 2 };
+    let journal = ann.state.rooms.journal();
+    let carry = crate::page_copy::Carry { title: None, keep_lock: false, row: Some(&[]) };
+    let copy = crate::page_copy::CopyAs { top: pages::copy::TopAt::Row { database: tasks, after: None }, carry };
+    let refused = crate::page_copy::copy_page_within(
+        pool,
+        journal.as_ref(),
+        ann.user,
+        template,
+        PageId::generate(),
+        copy,
+        limits,
+    )
+    .await
+    .into_std();
+    let report = be::some!(refused.err(), "a database at its room takes no row from a template")?;
+    let full = matches!(report.unwrap_ref::<pages::Error>(), Some(pages::Error::Full(id)) if *id == tasks);
+    be::sure!(full, "as full: {report}")?;
+    be::eq!(ids_under(pool, tasks).await?.len(), 2, "and nothing is made")?;
+
+    be::ok!(pages::trash(pool, template, ann.user).await, "the template trashed")?;
+    let trashed = json!({ "id": PageId::generate().0, "database_id": tasks.0, "template_id": template.0 });
+    be::eq!(ann.refused(ROW_FROM_TEMPLATE, trashed).await?, "page_trashed", "a template in the trash")?;
+    be::eq!(ids_under(pool, tasks).await?.len(), 2, "makes nothing")?;
+    Ok(())
+}
+
+/// A row template fills an empty row of its database with its text and the values the row has not, never its title;
+/// it fills no other page, and neither *Page templates* nor a page made from a template takes it.
+///
+/// Mutations: the template's title written into the row, a value the row holds written over, the template's values
+/// left out of the fill, a row template written into a page of another database, `createFromTemplate` taking a row
+/// template.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_row_template_fills_an_empty_row_of_its_database_only() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "row-template-fill").await?;
+    let tasks = ann.database(None).await?;
+    let values = json!([{ "property_id": "n", "number": 3.0 }, { "property_id": "st", "options": ["s1"] }]);
+    let (row, _) = full_row(&ann, tasks, "Fix", &values).await?;
+    let template = PageId::generate();
+    ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": template.0, "database_id": tasks.0, "from": row.0 })).await?;
+
+    let empty = PageId::generate();
+    let own = json!([{ "property_id": "n", "number": 9.0 }]);
+    let body = json!({ "database_id": tasks.0, "rows": [{ "id": empty.0, "title": "Mine", "values": own }] });
+    ann.ok(CREATE_ROWS, body).await?;
+    let fill = "/v1/api/pages/page/content/create";
+    let filled = ann.ok(fill, json!({ "id": empty.0, "template_id": template.0 })).await?;
+    be::eq!(filled.get("title"), Some(&json!("Mine")), "the row keeps its title")?;
+    let want = json!({ "n": { "number": 9.0 }, "st": { "options": ["s1"] } });
+    let held = values_copy(pool, empty).await?;
+    be::eq!(held, want, "and its values; the template's fill the rest: {held}")?;
+
+    let elsewhere = be::ok!(pages::create(pool, ann.user, None, None).await, "a page of the tree")?;
+    let refused = ann.refused(fill, json!({ "id": elsewhere.id.0, "template_id": template.0 })).await?;
+    be::eq!(refused, "not_found", "no page but a row of its database takes it")?;
+    let from = json!({ "id": template.0 });
+    let refused = ann.refused("/v1/api/pages/template/page/create", from).await?;
+    be::eq!(refused, "not_found", "no page is made from it as from a page template")?;
+    let listed = ann.ok("/v1/api/pages/templates", json!({})).await?;
+    be::eq!(listed, json!([]), "*Page templates* leaves it out")?;
+    Ok(())
+}
+
+/// A copied database takes its row templates that stand, each naming the copy, its default naming its own copy and a
+/// relation to a row of the database naming that row's copy; moved under a page a template is an ordinary page, moved
+/// under its database a numbered row; the database purged takes its templates with it.
+///
+/// Mutations: templates left behind by a copy, a trashed one copied, a copied template naming the original database or
+/// numbered as a row, the default copied as it stood, a template's relation left naming the original's row,
+/// `template_of` kept by a move under a page, a template moved into its database left unnumbered, the column's
+/// `ON DELETE CASCADE` dropped.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_copied_moved_or_purged_takes_its_row_templates_along() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "row-template-copy").await?;
+    let tasks = ann.database(None).await?;
+    let (target, _) = full_row(&ann, tasks, "Target", &json!([])).await?;
+    let (row, _) = full_row(&ann, tasks, "Fix", &json!([{ "property_id": "rel", "rows": [target.0] }])).await?;
+    let template = PageId::generate();
+    ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": template.0, "database_id": tasks.0, "from": row.0 })).await?;
+    let trashed = PageId::generate();
+    ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": trashed.0, "database_id": tasks.0 })).await?;
+    be::ok!(pages::trash(pool, trashed, ann.user).await, "one template in the trash")?;
+    set_page_field(&ann, tasks, "row_template", yrs::Any::from(template.0.to_string())).await?;
+
+    let copy = id_in(&ann.ok("/v1/api/pages/page/copy/create", json!({ "id": tasks.0 })).await?)?;
+    let copied = template_ids(&ann, copy).await?;
+    be::eq!(copied.len(), 1, "the standing template copied with it: {copied:?}")?;
+    let template_copy = be::some!(copied.first().copied(), "the template's copy")?;
+    let rows = ann.ok(ROWS, json!({ "database_id": copy.0 })).await?;
+    be::eq!(rows.as_array().map(Vec::len), Some(2), "the copy's rows, the template not among them")?;
+    let default = page_field(&ann, copy, "row_template").await?;
+    be::eq!(default, Some(template_copy.0.to_string()), "its default names its own template")?;
+    let target_copy =
+        rows.as_array().and_then(|rows| rows.iter().find(|row| row.get("title") == Some(&json!("Target"))));
+    let target_copy = be::some!(target_copy.and_then(|row| row.get("id")).cloned(), "the target's copy")?;
+    let held = values_copy(pool, template_copy).await?;
+    be::eq!(held, json!({ "rel": { "rows": [target_copy] } }), "a relation in it names the row's copy: {held}")?;
+    be::eq!(template_ids(&ann, tasks).await?, vec![template], "the original keeps its own")?;
+
+    let folder = be::ok!(pages::create(pool, ann.user, None, None).await, "a page")?.id;
+    be::ok!(pages::move_to(pool, template_copy, Some(folder), None).await, "a template moved under a page")?;
+    let moved = be::ok!(pages::get(pool, template_copy).await, "the moved template")?;
+    be::eq!((moved.template, moved.template_of), (false, None), "is an ordinary page there")?;
+    be::ok!(pages::move_to(pool, template, Some(tasks), Some(row)).await, "a template moved into its database")?;
+    let rows = ann.ok(ROWS, json!({ "database_id": tasks.0 })).await?;
+    let ids: Vec<Option<&Value>> =
+        rows.as_array().map(|rows| rows.iter().map(|row| row.get("id")).collect()).unwrap_or_default();
+    be::eq!(
+        ids,
+        vec![Some(&json!(row.0)), Some(&json!(template.0)), Some(&json!(target.0))],
+        "a row of it, where asked"
+    )?;
+    let moved = rows.get(1).and_then(|moved| moved.get("number"));
+    be::eq!(moved, Some(&json!(3)), "numbered as the next row")?;
+
+    let bare = ann.database(None).await?;
+    let gone = PageId::generate();
+    ann.ok(CREATE_ROW_TEMPLATE, json!({ "id": gone.0, "database_id": bare.0 })).await?;
+    sqlx::query("DELETE FROM pages WHERE id = $1").bind(bare.0).execute(pool).await?;
+    be::eq!(exists(pool, gone).await?, false, "a database purged takes its templates")?;
     Ok(())
 }

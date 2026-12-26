@@ -1107,6 +1107,7 @@ pub(crate) fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
         title: page.title,
         icon: page.icon,
         template: page.template,
+        template_of: page.template_of.map(|database| database.0),
         database: page.database,
         created_by: PageAuthor { id: page.created_by.0, name: page.created_by_name },
         created_at: iso_utc(page.created_at_ms)?,

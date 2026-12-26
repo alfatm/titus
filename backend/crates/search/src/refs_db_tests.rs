@@ -443,6 +443,7 @@ fn source_page(id: uuid::Uuid) -> pages::Page {
         title: "Source".to_owned(),
         icon: None,
         template: false,
+        template_of: None,
         database: false,
         created_by: author,
         created_by_name: "A member".to_owned(),
