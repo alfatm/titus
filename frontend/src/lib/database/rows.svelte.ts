@@ -30,8 +30,9 @@ export interface CellSet {
 export interface RowsDeps extends RowsCalls {
 	/** Timers go through `setTimeout`, so tests use vitest's fake ones. */
 	now?(): number;
-	/** An act on whole rows was refused; `again` does it anew with all that was typed meanwhile. */
-	refused(what: 'create' | 'trash' | 'restore' | 'copy' | 'place', fault: Fault, again: () => void): void;
+	/** An act on whole rows was refused; `again` does it anew with all that was typed meanwhile. `plain`, for a row made
+	 * from a template that is gone (D-060): the same row made empty, with what was typed, only when the member asks. */
+	refused(what: 'create' | 'trash' | 'restore' | 'copy' | 'place', fault: Fault, again: () => void, plain?: () => void): void;
 }
 
 /** The first wait before what got no answer is sent again, doubled after each failure up to `RETRY_MAX`. */
@@ -113,10 +114,12 @@ interface Entry {
 	pos: string;
 }
 
-/** One creation request: rows standing after `after`, sent again under the same ids until answered. */
+/** One creation request: rows standing after `after`, sent again under the same ids until answered; with `template`, its
+ * one row made from that row template (D-060). */
 interface Making {
 	after: string | null;
 	rows: NewRow[];
+	template?: string;
 	/** A send of it got no answer: the server may hold its rows. */
 	maybe: boolean;
 }
@@ -327,6 +330,16 @@ export class DatabaseRows {
 		const made = rows.map((r) => ({ ...r, id: crypto.randomUUID() }));
 		this.make(after, made);
 		return made.map((r) => r.id);
+	}
+
+	/** A new row made from the row template `template` (D-060) after the row `after` (null: first), shown at once with
+	 * `row`'s values and no title (the template's title is only its name); answers its id. What the template holds comes
+	 * with the server's answer; a title typed meanwhile is written after it, as any cell typed into a row being made. */
+	createFrom(template: string, after: string | null, row: Omit<NewRow, 'id'>): string | null {
+		if (this.destroyed) return null;
+		const made = { ...row, id: crypto.randomUUID() };
+		this.make(after, [made], template);
+		return made.id;
 	}
 
 	/** Send the row to the trash: hidden at once. */
@@ -792,7 +805,7 @@ export class DatabaseRows {
 
 	// --- creations ---
 
-	private make(after: string | null, rows: NewRow[]): void {
+	private make(after: string | null, rows: NewRow[], template?: string): void {
 		if (this.destroyed) return;
 		const fresh = rows.filter((r) => !this.entries.has(r.id));
 		if (fresh.length === 0) return;
@@ -804,7 +817,8 @@ export class DatabaseRows {
 		fresh.forEach((r, i) => {
 			const row: Row = {
 				id: r.id,
-				title: r.title,
+				// a row from a template starts untitled: a title typed meanwhile is a cell, written once it stands
+				title: template === undefined ? r.title : '',
 				icon: r.icon,
 				position: keys[i] ?? '',
 				createdBy: '',
@@ -815,8 +829,18 @@ export class DatabaseRows {
 				number: null,
 				values: new Map(r.values)
 			};
-			this.entry(r.id, row, 'making');
+			const e = this.entry(r.id, row, 'making');
+			if (template !== undefined && r.title !== '') this.put(e, TITLE, { text: r.title });
 		});
+		if (template !== undefined) {
+			for (const r of fresh) {
+				this.creations.push({ after, rows: [r], template, maybe: false });
+				after = r.id;
+			}
+			this.flush();
+			this.pump();
+			return;
+		}
 		let standsAfter = after;
 		for (const part of rowCalls(fresh, rowInput)) {
 			this.creations.push({ after: standsAfter, rows: part, maybe: false });
@@ -830,10 +854,19 @@ export class DatabaseRows {
 		const head = this.creations[0];
 		this.creating = true;
 		this.inFlight++;
-		this.deps.create(head.after, head.rows).then(
+		const sent = head.template === undefined ? this.deps.create(head.after, head.rows) : this.fromTemplate(head, head.template);
+		sent.then(
 			(rows) => this.onCreated(head, rows),
 			(error: unknown) => this.onCreateFailed(head, faultOf(error))
 		);
+	}
+
+	/** The one row of `making` made from `template`, as the server answers it. */
+	private fromTemplate(making: Making, template: string): Promise<Row[]> {
+		const call = this.deps.createFromTemplate;
+		const row = making.rows[0];
+		if (call === undefined || row === undefined) return Promise.reject(new Error('no row is made from a template here'));
+		return call(making.after, row, template).then((one) => [one]);
 	}
 
 	private onCreated(making: Making, rows: Row[]): void {
@@ -913,10 +946,15 @@ export class DatabaseRows {
 			this.orderDirty = true;
 		}
 		const after = making.after;
+		const template = making.template;
 		this.flush();
 		this.pump();
 		if (making.maybe) this.ask([...ids]);
-		if (again.length > 0) this.deps.refused('create', fault, () => this.make(after, again));
+		if (again.length === 0) return;
+		// a template gone (trashed, or no longer this database's) is said; an empty row only when the member asks
+		const gone = template !== undefined && (fault === 'gone' || fault === 'trashed');
+		const plain = gone ? () => this.make(after, again) : undefined;
+		this.deps.refused('create', fault, () => this.make(after, again, template), plain);
 	}
 
 	// --- the lines ---

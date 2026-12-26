@@ -12,7 +12,9 @@
 	the tree: no flicker of a lone title. The Tasks page (D-046) is one crumb, *Tasks*. A template's page, and a page
 	under one, stands outside the tree (D-050): its trail is read from `templates` and starts with *Templates*, which
 	opens the Templates dialog. A row of a database, and a page under one, stands outside both (D-052): its trail is
-	where `places` says it stands, from the top through its database to itself; nothing shows until it has answered.
+	where `places` says it stands, from the top through its database to itself; nothing shows until it has answered. A
+	row template (D-060), and a page under one, stands at no parent: its trail runs through the database it is for, as a
+	row's does.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -31,6 +33,7 @@
 	import { treePagesOf } from '#lib/templates/templates';
 	import { crumbTrail, foldTrail } from './breadcrumbs';
 	import type { TreePage } from './page-tree';
+	import { rowTemplateIn } from '#lib/database/row-templates';
 	import { placeOutside } from './places.svelte';
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
@@ -57,10 +60,23 @@
 		if (id === null) return [];
 		const place = placeOutside(id, tree.data, templates.data);
 		if (place === undefined || place === null || !place.standing) return [];
+		const own = [...place.above, place.page].map((one) => {
+			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
+		});
+		const template = rowTemplateIn(place.page, place.above);
+		return template === null ? own : [...databaseTrail(template.database), ...own];
+	});
+
+	/** The trail of database `id`, from the tree or where `places` says it stands; empty while nothing tells it. */
+	function databaseTrail(id: string): TreePage[] {
+		const inTree = crumbTrail(pages, id);
+		if (inTree.length > 0) return inTree;
+		const place = placeOutside(id, tree.data, templates.data);
+		if (place === undefined || place === null) return [];
 		return [...place.above, place.page].map((one) => {
 			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
 		});
-	});
+	}
 
 	/** The crumbs to draw, folded; null while nothing here can answer: no page open, no answer yet, or the page
 	 * standing nowhere. A template's page folds its trail after the *Templates* crumb. */

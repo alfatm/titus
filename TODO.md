@@ -290,3 +290,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/RowHead.svelte: the row's page works its formulas out (`withFormulas`, `withResults`, the clock) with no browser test of its own; the row's properties are tested over a database worked out the same way by the test.
 - frontend/src/lib/database/ui/RowProperties.svelte: a locked database's formula is not shown on a row's page, since the property's menu opens only while shaping; the table's header shows it read only.
 - frontend/src/lib/database/formula/memo.ts: the memory of worked rows is dropped whenever any property changes, even one no formula reads (an option added, a rename), so every row's formulas are worked out again at each such change.
+- frontend/src/lib/collab/LivePageView.svelte: a page under a row template (a sub-page) gets no ☆ and no hint, but no line saying it is part of a template either; only the template's own page says so.
+- frontend/src/lib/shell/RowPanel.svelte: the panel has no ⋯ of its own, so *Save as template* for a row open in the panel is reached from the row's ⋯ in the view.
+- frontend/src/lib/database/ui/DatabaseView.svelte: the list of row templates is read again only when the list opens or a default is named; a template made, renamed or trashed by someone else shows at the next opening.
+- frontend/src/lib/database/ui/DatabaseView.svelte: *Add rows*, a CSV's rows and *Duplicate* make rows without the default template; only *New*, *+ New* and a board's, list's or calendar's *+* use it.
+- frontend/src/lib/database/ui/row-templates.browser.test.ts: Edit, Duplicate and Move to trash (with Undo) in a template's ⋯ have no browser test; their calls are thin wrappers in `row-template-acts.ts`.
+- frontend/src/lib/shell/Breadcrumbs.svelte, Shell.svelte: the trail through the database and the missing ☆ on a row template have no test of their own.
