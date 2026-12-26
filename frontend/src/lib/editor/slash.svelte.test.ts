@@ -220,7 +220,7 @@ describe('the page rows', () => {
 		const entries = slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases);
 		expect(sections(entries)).toEqual(['Basic blocks', 'Pages', 'Advanced blocks', 'Database', 'Color', 'Actions']);
 		const list = shown(entries);
-		expect(list.slice(list.indexOf('Database'), list.indexOf('Database') + 9)).toEqual([
+		expect(list.slice(list.indexOf('Database'), list.indexOf('Database') + 11)).toEqual([
 			'Database',
 			'Table',
 			'Board',
@@ -234,7 +234,7 @@ describe('the page rows', () => {
 			'Linked view of a database'
 		]);
 		expect(sections(slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}))).not.toContain('Database');
-		const db = entries.slice(list.indexOf('Database') + 1, list.indexOf('Database') + 9);
+		const db = entries.slice(list.indexOf('Database') + 1, list.indexOf('Database') + 11);
 		for (const row of db) if (isRow(row)) row.action?.();
 		expect(databases.mock.calls.map((call) => call[0])).toEqual(['table', 'board', 'list', 'calendar', 'gallery', 'timeline', 'chart', 'form', 'feed', 'linked']);
 		const found = (q: string): string[] => labels(slashEntries(q, () => {}, () => {}, () => {}, false, undefined, () => {}, false, databases));
