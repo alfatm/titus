@@ -41,6 +41,7 @@
 	import { templatesOptions } from '#lib/templates/actions';
 	import TemplatesDialog from '#lib/templates/TemplatesDialog.svelte';
 	import { templateOf } from '#lib/templates/templates';
+	import { rowTemplateIn } from '#lib/database/row-templates';
 	import { theme } from '#lib/theme/theme.svelte';
 	import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
@@ -72,9 +73,16 @@
 	const openId = $derived(page.params.id ?? null);
 	const favs = createQuery(() => favoritesQuery());
 	const isFav = $derived(openId !== null && (favs.data ?? []).some((one) => one.id === openId));
-	// A template's page stands outside every list of favourites (D-050): it offers no star.
+	// A template's page stands outside every list of favourites (D-050): it offers no star; nor does a row template, nor a
+	// page under one, which `places` tells (D-060).
 	const templates = createQuery(() => templatesOptions());
-	const starred = $derived(openId !== null && templateOf(templates.data, openId) === null);
+	const treeAnswer = createQuery(() => api.pagesservice.tree.queryOptions());
+	const inRowTemplate = $derived.by(() => {
+		if (openId === null) return false;
+		const place = placeOutside(openId, treeAnswer.data, templates.data);
+		return place !== undefined && place !== null && rowTemplateIn(place.page, place.above) !== null;
+	});
+	const starred = $derived(openId !== null && templateOf(templates.data, openId) === null && !inRowTemplate);
 
 	/** The scroll box the route's page shows in. */
 	let scrollerEl = $state<HTMLDivElement | null>(null);

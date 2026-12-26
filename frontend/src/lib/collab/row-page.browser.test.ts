@@ -94,8 +94,8 @@ const frame = ((anchor: unknown, props: { client: QueryClient; viewProps: Record
 const open: View[] = [];
 
 /** The open page of a fresh row. `parent`: what `places` says stands above it — the database (a row), or an ordinary
- * page (no row). */
-function mountRow(parent: 'database' | 'page' = 'database'): View {
+ * page (no row); or `template`: the page is a row template of the database (D-060), with nothing above it. */
+function mountRow(parent: 'database' | 'page' | 'template' = 'database'): View {
 	rowCount += 1;
 	const id = `row-${rowCount}`;
 	const client = testQueryClient();
@@ -108,7 +108,12 @@ function mountRow(parent: 'database' | 'page' = 'database'): View {
 		queryFn: async () => [{ id: MEMBER, name: 'U' }]
 	}));
 	vi.spyOn(api.pagesservice.places, 'call').mockImplementation(async ({ ids }) =>
-		ids.map((one): PagePlace => ({ page: pageOf(one, 'Row', false, above.id), standing: true, above: [above] }))
+		ids.map(
+			(one): PagePlace =>
+				parent === 'template'
+					? { page: { ...pageOf(one, 'Row', false, null), template: true, template_of: DB }, standing: true, above: [] }
+					: { page: pageOf(one, 'Row', false, above.id), standing: true, above: [above] }
+		)
 	);
 	vi.spyOn(api.databasesservice.rows, 'call').mockImplementation(async () => []);
 	client.setQueryData(api.pagesservice.tree.queryKey(), [dbPage]);
@@ -297,6 +302,35 @@ describe("a row's page", () => {
 		expect(writtenBeforeAsked).toBe(true);
 		expect(cancelled).toBe(1);
 		await expect.poll(() => sentValues(rowSocket, row)).toEqual({ [notes]: { text: 'draft' } });
+	});
+});
+
+describe("a row template's page", () => {
+	it('says whose template it is, and shows the properties a template holds: no other side, no ID', async () => {
+		// Mutation caught: the banner left out or naming no database (or no link to it), the properties read from no
+		// database (a template taken for a plain page), or the other side of a relation or the *ID* shown on a template.
+		const { room: db, notes, edit } = databaseRoom();
+		const projects = edit.addRelation({ target: '00000000-0000-4000-8000-000000000001', name: 'Projects' }) as string;
+		edit.addRelation({ target: '00000000-0000-4000-8000-000000000002', name: 'Back', mirror: projects });
+		edit.addProperty({ type: 'row_number', name: 'ID' });
+		const row = rowRoom({ [notes]: { text: 'Steps' } });
+		const v = mountRow('template');
+		await joinBoth(v, row, db);
+		const line = v.container.querySelector('[data-row-template-line]');
+		expect(text(line)).toBe(m.db_tpl_banner({ db: 'Tasks' }));
+		expect(line?.querySelector('a')?.getAttribute('href')).toBe(`/p/${DB}`);
+		const list = v.container.querySelector('.page-head [data-row-props] dl');
+		expect([...(list?.querySelectorAll('dt') ?? [])].map(text)).toEqual(['Notes', 'Projects']);
+		expect(text(valueEl(v, notes))).toBe('Steps');
+		expect(v.container.querySelector('[data-template-line]')).toBeNull();
+	});
+
+	it("a row's page has no such line", async () => {
+		// Mutation caught: the banner drawn on every page that has a database's properties, rows included.
+		const { room: db } = databaseRoom();
+		const v = mountRow();
+		await joinBoth(v, rowRoom(), db);
+		expect(v.container.querySelector('[data-row-template-line]')).toBeNull();
 	});
 });
 

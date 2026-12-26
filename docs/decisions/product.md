@@ -562,7 +562,7 @@ page that is not open lives on the server, its pictures are uploaded files that 
 |---|---|
 | Where | *Export…* in a page's row menu in the tree, Favorites and Recent, and in the open page's `⋯`, beside *Copy as Markdown*; Ctrl+P still prints the open editor as it shows |
 | Formats | Markdown, HTML; PDF through the browser's print dialog (*Save as PDF*): the page and its sub-pages as one document, each page on a new sheet, the tab named after the page while the dialog stands |
-| Which pages | the page; with *Include sub-pages*, every page under it that stands at the press, in its order, a database's rows and the pages under them included; pages in the trash stay out; a row, a page under one and a template's page export as any page |
+| Which pages | the page; with *Include sub-pages*, every page under it that stands at the press, in its order, a database's rows and the pages under them included; pages in the trash stay out; a row, a page under one and a template's page export as any page; a database's row templates stand under no page and stay out (D-060) |
 | A database | its title and one table of all its rows in their own order and all its properties: the title first, then its first view's order of columns, the hidden ones last; no filter, sort or group; a cell as the app shows it, a link a link, a title leading to its row's page; in HTML and PDF its emoji above the title (a named icon is only the app's to draw, and is left out) and an option in its colours; beside it in an archive the same as `<name>.csv`, so a database is an archive even alone (a PDF has no CSV) |
 | A row | under its title, its properties that hold something, in the database's order: in Markdown a line each, `Name: value`, as Notion writes them; in HTML and PDF a two-column table before the text; a row exported alone reads its database for them, and fails naming it when that cannot be read |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
@@ -845,6 +845,7 @@ stands under it (D-030).
 | A link inside a template to its own block | answers as it stands, as in any page |
 | Limits | a save, a page made from one and a fill copy at most 200 pages and 64 MiB of documents at once, as a duplicate; past that, refused whole |
 | Who | any member (D-002) |
+| A row template (D-060) | a template that names a database: made, listed and used from that database's *New*; its page says whose it is and shows the database's properties; left out of *Page templates*, and a row's blank-page hint offers its database's templates instead |
 | Later | *Template* as a row of the slash menu, writing one where the caret stands; *Reading list*, with databases |
 
 **Why:**
