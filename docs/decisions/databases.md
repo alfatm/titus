@@ -9,8 +9,8 @@ sidebar, a row's properties under its title on its own page, a view exported as 
 database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
 or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
 database's templates, and a rollup shows what a row's related rows come to. The third wave is being built, at the
-owner's word of 2026-12-26: a database shows as a timeline (D-063) and as a chart of its rows' figures (D-066), and
-rows stand as a tree of sub-items (D-064).
+owner's word of 2026-12-26: a database shows as a timeline (D-063) and as a chart of its rows' figures (D-066), rows
+stand as a tree of sub-items (D-064), and automations set a row's properties when it is added or changed (D-069).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -85,7 +85,7 @@ owner's word, formulas with it; the third on the same day, at the owner's word a
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
 | Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart (built, D-066), form, feed |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies, automations, a customised row layout |
+| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies, automations (built, D-069), a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -184,6 +184,9 @@ Where the database's page differs from offidia, as a member meets it:
 | A row opened from a chart's mark | the panel's previous and next walk the rows of that mark; offidia's panel walks the view's rows | the rows walked are those just chosen |
 | A chart over a related database still being read | waits, as a rollup waits; offidia reads every database at once | a relation's rows counted under *No …* for a moment would be a wrong figure |
 | A parent's sub-items on a board's or a gallery's card | `↳ 2/5` with a bar of the share done; offidia shows the count alone | the share done is what a parent's card is read for |
+| An automation over a property deleted, retyped or worked out, or an option deleted | kept, its fault said in words in the list, acting again once mended; offidia drops it, or the part that no longer fits, as the document is read | a property's deletion is taken back by *Undo* (D-052); an automation dropped with it would not come back |
+| What an automation sets and is set off by | it also sets people (a member, or *Whoever acted*) and is set off by the title; offidia sets neither | a task given to whoever moved it is the most asked-for automation |
+| Who runs an automation | the browser of the member who acted, in the same step; a row changed by another member's browser without automations, or by a restored version, is not followed; offidia has one browser | D-069: no server runs them |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
@@ -691,3 +694,41 @@ property, as vertical bars (the default), horizontal bars, a line or a donut.
 - A charting library: its size, for four shapes, and its own colours, keys and words to bend to ours.
 - The settings stored as one value: two members changing two settings at once would lose one.
 - Categories past a limit dropped: a chart that leaves rows out unsaid misreads the figures.
+
+## D-069. An automation is run by the browser of the member who acted, in the same step as the act (2026-12-26)
+
+**Problem:** a team wants a row to fill itself in: a task closed gets its day of closing, a bug moved to *Review* is
+ticked for testing, a new row starts as *Not started* and assigned to whoever made it. offidia has such automations,
+run in its one browser over its one document. In Titus each row is a document of its own written by many browsers
+(D-052), and nothing on the server reads a row's values to act on them.
+
+**Decision:** an automation says *when a row is added, or a property of it changes (to a value), set these of its
+properties*. It is kept in the database's document and run by the browser of the member whose act sets it off, as part
+of that act.
+
+| What | The contract |
+|---|---|
+| Stored | the database's document, root map `automations`, an entry each, ordered and deleted as views are: its name, *off*, what sets it off, and a map of sets by property, so two members setting two properties of one automation keep both. At most 50, 20 sets each |
+| Set off by | a row added (*+ New*, *New sub-item*, a template, the form), or a change of one property, the title too, to any value or, for a status, a select or a checkbox, to one value it was not before |
+| What it sets | a select, a status, a multi-select (several options), a checkbox, a date (a day, or *Today*), a person (members, or *Whoever acted*), a text, a number, a URL, an e-mail, a phone, or empties it; never the title, a relation, files or a worked-out property |
+| Whose acts | this member's: a cell, a paste, *Set a property*, a card or a row dragged into a group, a date dragged, a value on the row's own page, a row made. Never a CSV, an import, a copy, another member's edit, undo or redo, what another automation wrote, nor the rows a paste lays past the last |
+| One step | the act and what the automations write are one step of Ctrl+Z; a new row is made with their values, over the filter's, the template's and the form's; on a row's page they are written in the same transaction as the value |
+| Several | in their order, a later one's write of a property standing; none sees what another wrote |
+| At fault | a property gone, retyped or worked out, or an option gone: the automation stays, says why in words, and does nothing until mended |
+| A locked database | automations go on acting; none is made or changed |
+| A copy of the database | carries them, and they act on the copy's properties and options, whose ids it keeps |
+
+**Why:**
+- The member's browser already holds the row, its values and the database when it acts; the automation's writes go
+  with the act, so one Ctrl+Z takes both back and nothing on the server has to read, decide and write a second time.
+- Faults are kept rather than dropped, as views keep what they point at (D-052): deleting a property and pressing
+  *Undo* brings its automations back acting.
+- An automation sets nothing off: a ring of two automations would otherwise run without end, in several browsers at once.
+- The cost: an automation acts only where a browser of this version acts. A row changed by a peer whose browser has
+  none, by an import, or by a restored version is not followed; a member's change made offline is followed when it is
+  made, with that member's day as *Today*.
+
+**Rejected:**
+- A server that runs automations after each stored edit: every edit of every row read again on the server, a second
+  writer of the row's document beside its member, a write named after nobody, and an undo that cannot take it back.
+- Automations kept as one value: two members changing two parts of one automation at once would lose one's.
