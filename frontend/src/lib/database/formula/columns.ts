@@ -2,10 +2,16 @@
 // formula is read and checked once, the formulas are worked out in the order they lean on one another, each once a
 // row, and each result is put among the row's values as `withMirrors` puts a mirror's, so that filters, sorts,
 // groups, search and a CSV read it as any value. A formula on a ring of formulas that name one another, or leaning on
-// one, cannot be worked out; nor can one leaning on a formula that is broken.
+// one, cannot be worked out; nor can one leaning on a formula that is broken. A formula reading a relation whose
+// database is still being read waits: it shows nothing until then, never a fault. Its readers then see each formula
+// property under its result's type (`withResults`), so nothing past this file needs a word about formulas.
 
+import { calcsFor } from '../calc';
+import { cleanFilter } from '../filter';
+import { GROUPED_TYPES } from '../group';
 import { momentOf, relatedTitles, rowValue, sameValue } from '../values';
-import type { Field, Row, Value, Words } from '../types';
+import { TITLE, fieldMap, isComputed } from '../types';
+import type { Database, Field, Property, Row, Value, View, Words } from '../types';
 import { check } from './check';
 import { wallOf } from './dates';
 import { parse, references } from './parse';
@@ -52,6 +58,8 @@ function typeOfField(field: Field): FormulaType {
 		case 'phone':
 		case 'select':
 		case 'status':
+		// a formula is answered by its own type before this is asked
+		case 'formula':
 			return 'text';
 	}
 }
@@ -216,6 +224,8 @@ export function withFormulas(
 	);
 	const types = new Map<string, FormulaType>();
 	const live: Array<{ id: string; node: Node; column: Shown }> = [];
+	// formulas reading a relation whose database is still being read, or leaning on one that does: none shows a value yet
+	const waiting = new Set<string>();
 	for (const id of order) {
 		const node = nodes.get(id);
 		if (node === undefined) {
@@ -255,6 +265,14 @@ export function withFormulas(
 		columns.set(id, column);
 		types.set(id, checked.type);
 		live.push({ id, node, column });
+		const waits = references(node).some((r) => {
+			const to = r.ref.slice(1);
+			if (r.bare || !r.ref.startsWith('#')) return false;
+			if (formulaIds.has(to)) return waiting.has(to);
+			const field = byId.get(to);
+			return field !== undefined && field.type === 'relation' && words.related?.(field) === 'reading';
+		});
+		if (waits) waiting.add(id);
 	}
 	// a formula that shows nothing (blank or broken) owns its id in the rows all the same
 	const working = new Set(live.map((one) => one.id));
@@ -272,7 +290,7 @@ export function withFormulas(
 		};
 		let values: Map<string, Value> | undefined;
 		for (const { id, node, column } of live) {
-			const result = run(node, env);
+			const result = waiting.has(id) ? null : run(node, env);
 			results.set(id, result);
 			const next = stored(column, result, words.locale);
 			if (sameValue(next, row.values.get(id))) continue;
@@ -290,4 +308,70 @@ export function withFormulas(
 		return { ...row, values };
 	});
 	return { rows: changed ? out : rows, columns };
+}
+
+/** The formula properties of `database`, each with its text as stored. */
+export function formulasOf(database: Database): Formula[] {
+	return database.properties.flatMap((p) => (p.type === 'formula' ? [{ id: p.id, expr: p.expr ?? '' }] : []));
+}
+
+/** Every field a formula of `database` may read: the title and each live property. */
+export function fieldsOf(database: Database): Field[] {
+	return [{ id: TITLE, name: database.titleName, type: 'title', options: [] }, ...database.properties];
+}
+
+/** The property a board falls back to grouping by: its first status, then its first select. */
+function boardGroup(properties: readonly Property[]): string | undefined {
+	return (properties.find((p) => p.type === 'status') ?? properties.find((p) => p.type === 'select'))?.id;
+}
+
+/** `view` with what it sets on a worked-out column of a type it no longer fits left out of what acts: a condition, a
+ * sort, a calculation, the group, a calendar's date. What is stored is not touched, so each acts again once the column
+ * is of that type again. The very `view` when nothing of it changes. */
+function fitted(view: View, database: Database, fields: ReadonlyMap<string, Field>): View {
+	const worked = (id: string | undefined): boolean => {
+		const field = id === undefined ? undefined : fields.get(id);
+		return field !== undefined && field.computed === true;
+	};
+	let out = view;
+	const filter = view.filter === null ? null : cleanFilter(view.filter, fields);
+	if (JSON.stringify(filter) !== JSON.stringify(view.filter)) out = { ...out, filter };
+	if (view.columns.some((c) => c.calc !== undefined && worked(c.prop))) {
+		const columns = view.columns.map((c) => {
+			const field = fields.get(c.prop);
+			if (c.calc === undefined || field === undefined || field.computed !== true || calcsFor(field).includes(c.calc)) return c;
+			const { calc: _calc, ...rest } = c;
+			return rest;
+		});
+		if (columns.some((c, i) => c !== view.columns[i])) out = { ...out, columns };
+	}
+	if (worked(view.group)) {
+		const field = fields.get(view.group ?? '');
+		if (field !== undefined && !GROUPED_TYPES.has(field.type as Property['type'])) {
+			const { group: _group, ...rest } = out;
+			const fallback = view.kind === 'board' ? boardGroup(database.properties) : undefined;
+			out = fallback === undefined ? rest : { ...rest, group: fallback };
+		}
+	}
+	if (worked(view.date) && fields.get(view.date ?? '')?.type !== 'date') {
+		const { date: _date, ...rest } = out;
+		const fallback = database.properties.find((p) => p.type === 'date' && !isComputed(p))?.id;
+		out = fallback === undefined ? rest : { ...rest, date: fallback };
+	}
+	return out;
+}
+
+/** `database` as its readers see it: each formula property bears its result's type, and `computed`. */
+export function withResults(database: Database, columns: ReadonlyMap<string, FormulaColumn>): Database {
+	if (!database.properties.some((p) => p.type === 'formula')) return database;
+	const properties = database.properties.map((p): Property => {
+		if (p.type !== 'formula') return p;
+		const column = columns.get(p.id);
+		// a blank formula, or one that cannot be worked out, shows nothing: a text column
+		const type = column !== undefined && 'type' in column ? column.type : 'text';
+		return { ...p, type, computed: true };
+	});
+	const seen: Database = { ...database, properties };
+	const fields = fieldMap(seen);
+	return { ...seen, views: database.views.map((view) => fitted(view, seen, fields)) };
 }

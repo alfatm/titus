@@ -116,6 +116,22 @@ describe('presetValues', () => {
 		expect(Object.fromEntries(presetValues(null, { prop: 'd', key: '2027-03' }, db))).toEqual({ d: { date: '2027-03-01' } });
 	});
 
+	// Mutation: a row made under a condition or in a group of a formula given the value its result type would take
+	// (written into what is worked out), the formula seen by its type alone rather than as computed.
+	it('starts a row with nothing for a formula', () => {
+		const shown = database([prop('f', 'number', { computed: true, expr: '1' }), prop('t', 'checkbox', { computed: true, expr: 'true' })]);
+		const filter: Filter = {
+			op: 'and',
+			items: [
+				{ prop: 'f', is: 'eq', value: 10 },
+				{ prop: 't', is: 'checked' }
+			]
+		};
+		expect(presetValues(filter, null, shown).size).toBe(0);
+		expect(presetValues(null, { prop: 't', key: '1' }, shown).size).toBe(0);
+		expect(movedValue(shown.properties[1], row('r', {}), '0', '1')).toBeUndefined();
+	});
+
 	// Mutation: a relation's `has` not starting the row naming that row, two of them not joined, the other side of a
 	// relation (which holds nothing) given one, or an id that names no page written.
 	it('starts a row naming the related row a filter has', () => {

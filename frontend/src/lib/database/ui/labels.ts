@@ -18,6 +18,7 @@ import {
 	List,
 	Paperclip,
 	Phone,
+	Sigma,
 	SquareCheck,
 	SquareKanban,
 	Table,
@@ -54,7 +55,8 @@ const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
 	edited_by: m.db_type_edited_by,
 	row_number: m.db_type_row_number,
 	relation: m.db_type_relation,
-	files: m.db_type_files
+	files: m.db_type_files,
+	formula: m.db_type_formula
 };
 
 /** offidia's icons of the types (`DB_TYPES`). */
@@ -77,7 +79,8 @@ const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
 	edited_by: UserPen,
 	row_number: FingerprintPattern,
 	relation: ArrowUpRight,
-	files: Paperclip
+	files: Paperclip,
+	formula: Sigma
 };
 
 /** The name of a type, the title's included. */
@@ -88,6 +91,12 @@ export function typeLabel(type: PropertyType | 'title'): string {
 /** The mark of a type, the title's included. */
 export function typeIcon(type: PropertyType | 'title'): LucideIcon {
 	return TYPE_ICONS[type];
+}
+
+/** The type `field` was made as: a formula's own, though its readers see it under its result's (`withResults`). What
+ * shows or changes the property itself (its mark, its menu, the list of types) says this one. */
+export function madeAs(field: Field): PropertyType | 'title' {
+	return field.expr !== undefined ? 'formula' : field.type;
 }
 
 const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {

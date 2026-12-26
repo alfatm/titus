@@ -71,6 +71,8 @@
 	import type { Page } from '#lib/api/generated';
 	import { DatabaseEdit } from '#lib/database/edit';
 	import { observeRowValues, readRowValues, writeRowValue } from '#lib/database/row-doc';
+	import { FormulaClock, clockOf } from '#lib/database/formula/clock.svelte';
+	import { fieldsOf, formulasOf, withFormulas, withResults } from '#lib/database/formula/columns';
 	import { withRelated } from '#lib/database/related';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, undoOnce, withRows, writeMirror } from '#lib/database/related.svelte';
 	import type { Landed } from '#lib/database/file-uploads.svelte';
@@ -79,6 +81,7 @@
 	import type { Field, FileRef, Row, Value } from '#lib/database/types';
 	import { setRowFiles } from '#lib/database/ui/files-context';
 	import { Deletions } from '#lib/database/ui/deleted';
+	import { withFaults } from '#lib/database/ui/formula-words';
 	import { relatedTargets, wordsOf } from '#lib/database/ui/labels';
 	import RowProperties from '#lib/database/ui/RowProperties.svelte';
 	import { LOCAL } from '#lib/editor/model/page';
@@ -152,8 +155,18 @@
 		values
 	});
 	const seen = $derived(withRelated([held], rowDb.id, rowDb.database, (target) => related.source(target), (target, id) => related.row(target, id)));
-	const row = $derived(seen.rows[0] ?? held);
-	const words = $derived(withRows(wordsOf(members, today, getLocale()), related, seen.faults));
+	const worldWords = $derived(withRows(wordsOf(members, today, getLocale()), related, seen.faults));
+	/** A formula naming `now` or `today` is worked out again as the clock moves (D-057). */
+	const clockNeed = $derived(clockOf(formulasOf(rowDb.database)));
+	const clock = new FormulaClock(() => clockNeed);
+	const formulaWords = $derived(clockNeed === null ? worldWords : { ...worldWords, now: clock.now });
+	/** The row and the database as its readers see them: each formula worked out, under its result's type. */
+	const worked = $derived.by(() => {
+		const done = withFormulas(seen.rows, fieldsOf(rowDb.database), formulasOf(rowDb.database), formulaWords);
+		return { rows: done.rows, columns: done.columns, database: withResults(rowDb.database, done.columns) };
+	});
+	const row = $derived(worked.rows[0] ?? held);
+	const words = $derived(withFaults(worldWords, worked.columns, rowDb.database));
 
 	const dbEdit = new DatabaseEdit(rowDb.live.doc);
 	const deletions = new Deletions(rowDb.live.doc);
@@ -261,7 +274,7 @@
 {#if rowDb.live.ready}
 	<RowProperties
 		bind:this={list}
-		database={rowDb.database}
+		database={worked.database}
 		{row}
 		{words}
 		{members}

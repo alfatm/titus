@@ -131,9 +131,9 @@ describe('functions', () => {
 	});
 
 	// Mutation: a function of the table whose arity reads wrong for the help.
-	it('gives each function of the table a name, a description and its arity', () => {
+	it('gives each function of the table a name and its arity', () => {
 		for (const fn of FUNCTIONS) {
-			expect(fn.does.length).toBeGreaterThan(5);
+			expect(fn.name).toMatch(/^[a-z][A-Za-z0-9]*$/);
 			const { min, max } = arityOf(fn);
 			expect(max === null || max >= min).toBe(true);
 		}

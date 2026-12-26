@@ -14,6 +14,7 @@ import {
 	STATUS_GROUPS,
 	TEXT_MAX,
 	TITLE,
+	asSeen,
 	fieldMap,
 	isFilter,
 	validId
@@ -140,7 +141,9 @@ function cleanNode(
 	const c: Condition = value === undefined || NO_VALUE.has(o.is) ? { prop, is: o.is } : { prop, is: o.is, value };
 	if (fields !== null) {
 		const field = fields.get(prop);
-		if (field === undefined || !OPERATORS[opKind(field.type)].includes(c.is) || !valueFits(field, c)) return undefined;
+		// a formula not yet worked out keeps what fits any of its result types (`asSeen`)
+		const fits = field !== undefined && asSeen(field).some((f) => OPERATORS[opKind(f.type)].includes(c.is) && valueFits(f, c));
+		if (!fits) return undefined;
 	}
 	if (seen.n >= FILTER_CONDITIONS_MAX) return undefined;
 	seen.n++;

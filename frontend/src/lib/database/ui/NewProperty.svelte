@@ -9,6 +9,8 @@
 	unless a name was typed) and offers *Show on the other database* with its name there (this database's). The relation
 	is made first; its other side is made once that database's document is here, and when it is refused or locked the
 	relation stands alone and a toast says so (D-055). Escape on the panel goes back to the databases.
+
+	*Formula* is made at once, with no text; the owner opens its editor, told by `onmade` what was made (D-057).
 -->
 <script lang="ts">
 	import { ArrowUpRight } from '@lucide/svelte';
@@ -40,7 +42,8 @@
 		view?: View;
 		/** The related databases, read by the owner: *Relation* is offered with them. */
 		relations?: Relations | null;
-		onmade: (propId: string) => void;
+		/** A property was made, of `type`: the owner may go on to it (a formula's editor). */
+		onmade: (propId: string, type: PropertyType) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -96,7 +99,7 @@
 		});
 		if (made === null) return;
 		place(made);
-		onmade(made);
+		onmade(made, type);
 		shut();
 	}
 
@@ -124,7 +127,7 @@
 				toast(done === 'locked' ? m.db_relation_other_locked({ db: to.title }) : m.db_relation_other_refused({ db: to.title }));
 			});
 		}
-		onmade(made);
+		onmade(made, 'relation');
 		shut();
 	}
 

@@ -42,7 +42,7 @@
 	} from '../calendar';
 	import type { Bar, Week } from '../calendar';
 	import type { DatabaseEdit } from '../edit';
-	import { TITLE, fieldOf } from '../types';
+	import { TITLE, fieldOf, isComputed } from '../types';
 	import type { Database, Field, Row, Value, View, Words } from '../types';
 	import { formatDate, rowValue } from '../values';
 	import CellValue from './CellValue.svelte';
@@ -303,11 +303,12 @@
 		return value !== undefined && 'date' in value ? value : undefined;
 	}
 
-	/** `row`'s whole value shifted by `days`: one `onset`; nothing for no shift. */
+	/** `row`'s whole value shifted by `days`: one `onset`; nothing for no shift, or for a date worked out (a formula's),
+	 * which nobody writes. */
 	function shift(row: Row, days: number): boolean {
 		const f = field;
 		const value = dateOf(row);
-		if (f === undefined || value === undefined || days === 0) return false;
+		if (f === undefined || isComputed(f) || value === undefined || days === 0) return false;
 		onset([{ row: row.id, field: f, value: moved(value, days) }]);
 		return true;
 	}

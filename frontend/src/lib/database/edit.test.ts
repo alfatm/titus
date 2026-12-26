@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
 import { DatabaseEdit, databaseUndo } from './edit';
+import { FORMULA_MAX } from './formula/parse';
 import { readDatabase, viewsOf } from './read';
 import { VIEWS_ALL_MAX, VIEWS_MAX } from './types';
 
@@ -151,6 +152,48 @@ describe('properties', () => {
 			{ id: b, name: 'B', color: 'blue', group: 'done' },
 			{ id: a, name: 'A', group: 'doing' }
 		]);
+	});
+});
+
+describe('a formula', () => {
+	// Mutation: the text written on another kind of column or past the limit, a blank text written instead of the key
+	// taken away, a write for no change (an empty undo step), or the text written in an undo step the member cannot
+	// take back.
+	it('sets its text in one step an undo takes back, within the limit, on a formula only', () => {
+		const { doc, edit, updates } = fresh();
+		const f = edit.addProperty({ type: 'formula', name: 'F' }) ?? '';
+		const n = edit.addProperty({ type: 'number', name: 'N' }) ?? '';
+		const undo = databaseUndo(doc);
+		const expr = () => readDatabase(doc).properties[0].expr;
+		const before = updates();
+		expect(edit.setExpr(f, `prop("#${n}") * 2`)).toBe(true);
+		expect(updates() - before).toBe(1);
+		expect(expr()).toBe(`prop("#${n}") * 2`);
+		expect(edit.setExpr(f, `prop("#${n}") * 2`)).toBe(false);
+		expect(edit.setExpr(n, '1')).toBe(false);
+		expect(edit.setExpr(f, '1'.repeat(FORMULA_MAX + 1))).toBe(false);
+		expect(edit.setExpr(f, '1'.repeat(FORMULA_MAX))).toBe(true);
+		expect(edit.setExpr(f, '  ')).toBe(true);
+		const stored = doc.getMap('props').get(f) as Y.Map<unknown>;
+		expect(stored.has('expr')).toBe(false);
+		expect(edit.setExpr(f, '')).toBe(false);
+		expect(updates() - before).toBe(3);
+		undo.undo();
+		expect(expr()?.length).toBe(FORMULA_MAX);
+		undo.undo();
+		undo.undo();
+		expect(expr()).toBe('');
+	});
+
+	// Mutation: a duplicate formula left without its text or its number format.
+	it('duplicates a formula with its text and format', () => {
+		const { doc, edit } = fresh();
+		const f = edit.addProperty({ type: 'formula', name: 'F' }) ?? '';
+		edit.setExpr(f, '1 + 1');
+		edit.setFormat(f, 'percent');
+		edit.duplicateProperty(f, 'F copy');
+		const copy = readDatabase(doc).properties[1];
+		expect([copy.name, copy.type, copy.expr, copy.format]).toEqual(['F copy', 'formula', '1 + 1', 'percent']);
 	});
 });
 

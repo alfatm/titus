@@ -205,13 +205,16 @@
 	import type { CellSet } from '../rows.svelte';
 	import { searchRows } from '../search';
 	import { applySorts } from '../sort';
-	import { COMPUTED_TYPES, fieldMap, fieldOf, TITLE } from '../types';
+	import { fieldMap, fieldOf, isComputed, TITLE } from '../types';
 	import type { Database, Field, FileRef, Row, Sort, Value } from '../types';
 	import { rowValue, sameValue } from '../values';
 	import type { CellAsk } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
 	import { DatabaseUndo } from '../undo';
 	import { withRelated } from '../related';
+	import { FormulaClock, clockOf } from '../formula/clock.svelte';
+	import { formulasOf } from '../formula/columns';
+	import { FormulaMemo } from '../formula/memo';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import CsvIntoDatabase from './CsvIntoDatabase.svelte';
@@ -225,6 +228,7 @@
 	import { cellUnder, fileDrops, setRowFiles } from './files-context';
 	import type { RowFiles } from './files-context';
 	import { filterBy } from './filter-edit';
+	import { withFaults } from './formula-words';
 	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
 	import RowsBar from './RowsBar.svelte';
 	import ViewChips from './ViewChips.svelte';
@@ -284,9 +288,10 @@
 	const undo = readonly ? null : new DatabaseUndo(source, cellsRouter(rows.store, related));
 	const store = $derived(rows.store);
 
-	let database = $state.raw(viewsOf(readDatabase(source), place));
+	/** The database as its document holds it; `database` is as its readers see it, each formula under its result's type. */
+	let raw = $state.raw(viewsOf(readDatabase(source), place));
 	const stopDatabase = observeDatabase(source, () => {
-		database = viewsOf(readDatabase(source), place);
+		raw = viewsOf(readDatabase(source), place);
 	});
 
 	const member = useMember();
@@ -297,6 +302,29 @@
 
 	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
 	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
+
+	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
+	const seen = $derived(withRelated(store.rows, id, raw, (target) => related.source(target), (target, row) => related.row(target, row)));
+	// the same faults keep the same words, so a cell typed does not drop what the formulas keep worked out
+	const faultsSaid = $derived(JSON.stringify([...seen.faults]));
+	const relatedFaults = $derived.by(() => {
+		void faultsSaid;
+		return untrack(() => seen.faults);
+	});
+	/** The words of the world; they change, and the formulas are worked out again, when a related database does. */
+	const worldWords = $derived.by(() => {
+		for (const p of raw.properties) if (p.type === 'relation' && p.target !== undefined) void related.source(p.target)?.rows;
+		return withRows(wordsOf(members, today, getLocale()), related, relatedFaults);
+	});
+	/** A formula naming `now` or `today` is worked out again as the clock moves (D-057). */
+	const clockNeed = $derived(clockOf(formulasOf(raw)));
+	const clock = new FormulaClock(() => clockNeed);
+	const formulaWords = $derived(clockNeed === null ? worldWords : { ...worldWords, now: clock.now });
+	const formulas = new FormulaMemo();
+	const worked = $derived(formulas.work(raw, seen.rows, formulaWords));
+	const database = $derived(worked.database);
+	const words = $derived(withFaults(worldWords, worked.columns, raw));
+	const all = $derived(worked.rows);
 
 	// ---- The view shown ----------------------------------------------------------------------------------------------
 
@@ -337,12 +365,8 @@
 
 	// The databases its relations name are read beside it while it stands.
 	$effect(() => {
-		if (!readonly) related.follow(database);
+		if (!readonly) related.follow(raw);
 	});
-	/** The rows as every reader sees them: what each other side reads put in, a related row that does not stand left out. */
-	const seen = $derived(withRelated(store.rows, id, database, (target) => related.source(target), (target, row) => related.row(target, row)));
-	const words = $derived(withRows(wordsOf(members, today, getLocale()), related, seen.faults));
-	const all = $derived(seen.rows);
 	const searched = $derived(searchRows(all, query, database, words));
 	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
 	const kept = $derived.by(() => {
@@ -476,7 +500,9 @@
 		if (readonly) return null;
 		const groupBy = view.group;
 		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
-		if (day !== undefined && view.date !== undefined) values.set(view.date, { date: day });
+		const dated = view.date === undefined ? undefined : fieldOf(database, view.date);
+		// a date worked out (a formula's) is nobody's to write: the row is made with nothing of it
+		if (day !== undefined && dated !== undefined && !isComputed(dated)) values.set(dated.id, { date: day });
 		let after: string | null = null;
 		if (!first) after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		const [row] = store.create(after, [{ title: '', icon: null, values }]);
@@ -848,7 +874,7 @@
 	}
 
 	/** The properties a value may be set in for many rows at once: neither the title nor a computed one. */
-	const writable = $derived(database.properties.filter((p) => !COMPUTED_TYPES.has(p.type)));
+	const writable = $derived(database.properties.filter((p) => !isComputed(p)));
 
 	/** *Move to trash* in the bar: the ticked rows shown leave the ticks, those hidden stay. */
 	function trashTicked(): void {

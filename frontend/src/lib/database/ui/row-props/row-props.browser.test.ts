@@ -13,6 +13,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import '../../../../app.css';
 import { LOCAL } from '#lib/editor/model/page';
 import { DatabaseEdit } from '../../edit';
+import { fieldsOf, formulasOf, withFormulas, withResults } from '../../formula/columns';
 import { observeDatabase, readDatabase } from '../../read';
 import { observeRowValues, readRowValues, writeRowValue } from '../../row-doc';
 import type { Database, Field, Row, Value } from '../../types';
@@ -36,7 +37,7 @@ afterEach(async () => {
 
 /** A database of a text, a number, a checkbox, a select with *Bug*, a URL and a created time; a row holding a text, the
  * select, the URL and a value of a property the database does not have. */
-function makePage(options: { readonly?: boolean; locked?: boolean; faults?: (ids: { notes: string }) => ReadonlyMap<string, { fault: string | null }> } = {}) {
+function makePage(options: { readonly?: boolean; locked?: boolean; worked?: boolean; faults?: (ids: { notes: string }) => ReadonlyMap<string, { fault: string | null }> } = {}) {
 	const dbDoc = new Y.Doc();
 	const edit = new DatabaseEdit(dbDoc);
 	const notes = edit.addProperty({ type: 'text', name: 'Notes' }) as string;
@@ -46,6 +47,9 @@ function makePage(options: { readonly?: boolean; locked?: boolean; faults?: (ids
 	const bug = edit.addOption(kind, 'Bug') as string;
 	const site = edit.addProperty({ type: 'url', name: 'Site' }) as string;
 	const made = edit.addProperty({ type: 'created_at', name: 'Made' }) as string;
+	// with `worked`: a formula over the cost, the database and the row worked out as the row's page works them
+	const twice = options.worked === true ? (edit.addProperty({ type: 'formula', name: 'Twice' }) as string) : '';
+	if (options.worked === true) edit.setExpr(twice, `prop("#${cost}") * 2`);
 
 	const rowDoc = new Y.Doc();
 	const values = rowDoc.getMap<unknown>('values');
@@ -77,14 +81,19 @@ function makePage(options: { readonly?: boolean; locked?: boolean; faults?: (ids
 	const target = document.createElement('div');
 	target.style.cssText = 'width:720px;padding:40px';
 	document.body.append(target);
+	const worked = () => {
+		const db = state.get('db') as Database;
+		const out = withFormulas([state.get('row') as Row], fieldsOf(db), formulasOf(db), words);
+		return { database: withResults(db, out.columns), row: out.rows[0] };
+	};
 	const app = mount(RowProperties, {
 		target,
 		props: {
 			get database() {
-				return state.get('db') as Database;
+				return options.worked === true ? worked().database : (state.get('db') as Database);
 			},
 			get row() {
-				return state.get('row') as Row;
+				return options.worked === true ? worked().row : (state.get('row') as Row);
 			},
 			words,
 			members: MEMBERS,
@@ -104,7 +113,7 @@ function makePage(options: { readonly?: boolean; locked?: boolean; faults?: (ids
 		void unmount(app);
 		target.remove();
 	});
-	return { app, dbDoc, edit, rowDoc, owner, ids: { notes, cost, done, kind, bug, site, made } };
+	return { app, dbDoc, edit, rowDoc, owner, ids: { notes, cost, done, kind, bug, site, made, twice } };
 }
 
 const valueEl = (prop: string): HTMLElement => document.querySelector<HTMLElement>(`[data-value="${prop}"]`) as HTMLElement;
@@ -376,6 +385,23 @@ describe("a row's properties and the database", () => {
 		await expect.poll(() => field()).not.toBeNull();
 		await userEvent.keyboard('Still{Enter}');
 		expect(stored(page.rowDoc, page.ids.notes)).toEqual({ text: 'Still' });
+	});
+});
+
+describe("a formula on a row's page", () => {
+	it('shows its result read only, worked out again when a value it reads changes', async () => {
+		// Mutation caught: the row's page showing the formula's text or nothing, its result taking an editor or a write, or
+		// kept from before a value it reads changed.
+		const page = makePage({ worked: true });
+		await userEvent.click(valueEl(page.ids.cost));
+		await userEvent.keyboard('21{Enter}');
+		await expect.poll(() => text(valueEl(page.ids.twice))).toBe('42');
+		expect(valueEl(page.ids.twice).getAttribute('aria-readonly')).toBe('true');
+		await userEvent.click(valueEl(page.ids.twice));
+		expect(field()).toBeNull();
+		await userEvent.keyboard('{Delete}');
+		expect(page.owner.sets.map((s) => s.field)).toEqual([page.ids.cost]);
+		expect(stored(page.rowDoc, page.ids.twice)).toBeUndefined();
 	});
 });
 

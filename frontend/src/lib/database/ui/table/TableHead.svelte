@@ -2,14 +2,15 @@
 	The table's header (offidia's `.db-thead`): each column's mark and name, the sort a screen reader is told, an edge
 	dragged to resize or double-clicked to fit, `+` after the last column where a property may be added; where rows are
 	ticked, the gutter's checkbox ticks all shown, or none when all are, no cell of the grid. A press on a
-	header is the table's (a drag moves its column, a press opens the property's menu); the edges are this row's.
+	header is the table's (a drag moves its column, a press opens the property's menu); the edges are this row's. A
+	column worked out that cannot be (a formula's fault) wears a quiet mark, its sentence as its title and its name.
 -->
 <script lang="ts">
-	import { Plus } from '@lucide/svelte';
+	import { Plus, TriangleAlert } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Sort } from '../../types';
-	import { fieldName, typeIcon } from '../labels';
+	import type { Field, Sort } from '../../types';
+	import { fieldName, madeAs, typeIcon } from '../labels';
 	import type { TableColumn } from './columns';
 
 	let {
@@ -23,7 +24,8 @@
 		movable,
 		ondrag,
 		tick = null,
-		ontickall
+		ontickall,
+		fault
 	}: {
 		columns: readonly TableColumn[];
 		sorts: readonly Sort[];
@@ -40,6 +42,8 @@
 		/** The rows shown all ticked, or some; null: rows are not ticked here. */
 		tick?: { all: boolean; some: boolean } | null;
 		ontickall?: () => void;
+		/** Why a worked-out column shows nothing, in words (`Words.fault`). */
+		fault?: (field: Field) => string | undefined;
 	} = $props();
 
 	let all = $state<HTMLInputElement | undefined>(undefined);
@@ -74,7 +78,8 @@
 		{/if}
 	</div>
 	{#each columns as c, i (c.field.id)}
-		{@const Icon = typeIcon(c.field.type)}
+		{@const Icon = typeIcon(madeAs(c.field))}
+		{@const faulty = fault?.(c.field)}
 		<div
 			role="columnheader"
 			class="th"
@@ -90,6 +95,11 @@
 		>
 			<span class="pi"><Icon size={14} aria-hidden="true" /></span>
 			<span class="pn">{fieldName(c.field)}</span>
+			{#if faulty !== undefined}
+				<span class="fx-fault" role="img" aria-label={m.db_fx_fault_mark({ fault: faulty })} title={faulty} data-formula-fault
+					><TriangleAlert size={13} aria-hidden="true" /></span
+				>
+			{/if}
 			{#if resizable}
 				<div
 					class="rz"

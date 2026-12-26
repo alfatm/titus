@@ -5,14 +5,15 @@
 	words; the row's created and edited moments and its number faint; the title after the row's icon, the untitled word faint when it has
 	none; a relation's rows by their icons and titles as links to their pages (`data-related-row`: a plain press is the
 	owner's to open as it opens a row, Ctrl or a middle press a new tab), a quiet mark while its database is read and a
-	fault in words when it cannot be (D-055); a row's files (D-059) as links: a picture as its thumbnail of the line's
+	fault in words when it cannot be (D-055). A worked-out column that cannot be worked out (a formula's fault, D-057)
+	shows a quiet mark, its sentence as its title and its name, never an empty cell that would read as nothing. A row's files (D-059) show as links: a picture as its thumbnail of the line's
 	height, its name where it fails to load, any other file as its mark and name. A press on a picture opens the viewer over
 	the value's pictures here; another file is the browser's, a download or a new tab. It reads only through the model
 	(`rowValue`, `momentOf`, `shown`) and holds no button but those of the uploads into the cell (`rowFiles`): what a press
 	does is the owner's. `wrap` lets a long text and many pills break into lines.
 -->
 <script lang="ts">
-	import { Check, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, File as FileMark, Link, Presentation } from '@lucide/svelte';
+	import { Check, FileArchive, FileImage, FileMusic, FilePlay, FileSpreadsheet, FileText, File as FileMark, Link, Presentation, TriangleAlert } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	import type { FileShape } from '#lib/editor/media/files';
@@ -30,6 +31,8 @@
 
 	let { field, row, words, wrap = false }: { field: Field; row: Row; words: Words; wrap?: boolean } = $props();
 
+	/** Why the column shows nothing, when it is worked out and cannot be. */
+	const fault = $derived(words.fault?.(field));
 	const value = $derived(rowValue(field, row));
 	const text = $derived(shown(field, row, words));
 	const options = $derived.by(() => {
@@ -111,7 +114,11 @@
 </script>
 
 <span class="cv" class:wrap data-cell-value={field.type}>
-	{#if field.type === 'title'}
+	{#if fault !== undefined}
+		<span class="faint fx-fault" role="img" aria-label={m.db_fx_fault_mark({ fault })} title={fault} data-formula-fault
+			><TriangleAlert size={13} aria-hidden="true" /></span
+		>
+	{:else if field.type === 'title'}
 		<span class="tv">
 			{#if row.icon !== null}<span class="ic"><IconMark value={row.icon} /></span>{/if}
 			{#if row.title === ''}<span class="faint">{words.untitled}</span>{:else}{row.title}{/if}
@@ -242,6 +249,11 @@
 
 	.faint {
 		color: var(--faint);
+	}
+
+	.fx-fault {
+		display: inline-flex;
+		align-items: center;
 	}
 
 	a {

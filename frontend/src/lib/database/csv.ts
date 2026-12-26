@@ -9,7 +9,7 @@ import { dateText } from '#lib/editor/model/date';
 import { exportName } from '#lib/editor/model/markdown';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { NO, YES, filesText, momentOf, numberIn, parseValue, relatedTitles, rowNumberLabel, rowValue, typedDate, typedNumber } from './values';
-import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
+import { NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, isComputed, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
@@ -199,7 +199,7 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 		if (match !== undefined) {
 			used.add(match.id);
 			// the other side of a relation is read from the rows that hold it, never written (D-055)
-			if (COMPUTED_TYPES.has(match.type) || match.mirror !== undefined) {
+			if (isComputed(match) || match.mirror !== undefined) {
 				targets.set(col, { why: 'computed' });
 				return;
 			}

@@ -9,7 +9,7 @@ import { drawKeys, validKey } from '#lib/editor/model/order';
 import { faultOf, rowCalls, rowInput } from './rows-api';
 import type { Fault, NewRow, RowsCalls } from './rows-api';
 import type { CellChange } from './changes';
-import { COMPUTED_TYPES, TITLE } from './types';
+import { TITLE, isComputed } from './types';
 import type { Field, Row, Value, Words } from './types';
 import { sameValue, toStore } from './values';
 
@@ -256,9 +256,9 @@ export class DatabaseRows {
 		const out: CellChange[] = [];
 		if (this.destroyed) return out;
 		for (const { row, field, value } of cells) {
-			// The row's own facts (made, edited) are never written, nor the other side of a relation, which holds nothing
-			// (D-055): it is changed by writing into the rows that hold the relation.
-			if (field.type !== 'title' && (COMPUTED_TYPES.has(field.type) || field.mirror !== undefined)) continue;
+			// A computed value (the row's own facts, a formula) is never written, nor the other side of a relation, which
+			// holds nothing (D-055): it is changed by writing into the rows that hold the relation.
+			if (field.type !== 'title' && (isComputed(field) || field.mirror !== undefined)) continue;
 			const e = this.entries.get(row);
 			if (e === undefined || e.row === null) continue;
 			const was = this.stored(row, field.id);

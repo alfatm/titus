@@ -12,7 +12,7 @@
 	import type { Field, Row, Words } from '../../types';
 	import CellValue from '../CellValue.svelte';
 	import RowFault from '../RowFault.svelte';
-	import { fieldName, typeIcon } from '../labels';
+	import { fieldName, madeAs, typeIcon } from '../labels';
 
 	let {
 		field,
@@ -45,9 +45,12 @@
 		ongiveup?: (prop: string) => void;
 	} = $props();
 
-	const Icon = $derived(typeIcon(field.type));
+	const Icon = $derived(typeIcon(madeAs(field)));
 	const name = $derived(fieldName(field));
-	const empty = $derived(field.type !== 'checkbox' && rowValue(field, row) === undefined && momentOf(field, row) === undefined);
+	// a column that cannot be worked out shows its fault's mark, not *Empty*
+	const empty = $derived(
+		field.type !== 'checkbox' && words.fault?.(field) === undefined && rowValue(field, row) === undefined && momentOf(field, row) === undefined
+	);
 	const checked = $derived(field.type === 'checkbox' && rowValue(field, row) !== undefined);
 	const nameId = $derived(`${idBase}-${field.id}`);
 	const faultId = $derived(fault === null ? undefined : `${nameId}-f`);

@@ -7,7 +7,8 @@
 // no view that stands reads one table over every property, under the id a first change of it writes (`defaultViewId`).
 // A relation names the database it points at by its page's id, and its other side names the relation it reads (D-055);
 // one naming neither as the shape writes them is skipped, as a malformed entry is, so nothing writes into what it cannot
-// point at.
+// point at. A formula's result type is not known here (D-057): what a view sets on a formula is kept when it fits any
+// result type, and cleaned by the result's own once the formulas are worked out (`withResults`).
 
 import * as Y from 'yjs';
 
@@ -15,6 +16,7 @@ import { byPos } from '#lib/editor/model/order';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
+import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { readPrefix, validPageId } from './values';
 import {
@@ -31,6 +33,7 @@ import {
 	VIEW_KINDS,
 	WIDTH_MAX,
 	WIDTH_MIN,
+	asSeen,
 	fieldMap,
 	validId
 } from './types';
@@ -86,7 +89,12 @@ function readProperties(root: Y.Map<unknown>): Array<Property & { pos: string }>
 			pos
 		};
 		const format = map.get('format');
-		if (t === 'number' && NUMBER_FORMATS.includes(format as NumberFormat)) property.format = format as NumberFormat;
+		// a formula keeps a number's format whatever its result, acting while the result is a number
+		if ((t === 'number' || t === 'formula') && NUMBER_FORMATS.includes(format as NumberFormat)) property.format = format as NumberFormat;
+		if (t === 'formula') {
+			const expr = map.get('expr');
+			property.expr = typeof expr === 'string' && expr.length <= FORMULA_MAX ? expr : '';
+		}
 		const prefix = t === 'row_number' ? readPrefix(map.get('prefix')) : undefined;
 		if (prefix !== undefined) property.prefix = prefix;
 		if (t === 'relation') {
@@ -155,7 +163,7 @@ export function readColumns(cols: unknown, properties: ReadonlyArray<Property & 
 /** The property a view groups by: its own when it stands and is grouped by, else on a board the first status, then
  * the first select. */
 function groupOf(stored: unknown, kind: ViewKind, properties: readonly Property[]): string | undefined {
-	const own = properties.find((p) => p.id === stored && GROUPED_TYPES.has(p.type));
+	const own = properties.find((p) => p.id === stored && asSeen(p).some((f) => f.type !== 'title' && GROUPED_TYPES.has(f.type)));
 	if (own !== undefined) return own.id;
 	if (kind !== 'board') return undefined;
 	return (properties.find((p) => p.type === 'status') ?? properties.find((p) => p.type === 'select'))?.id;
@@ -163,7 +171,8 @@ function groupOf(stored: unknown, kind: ViewKind, properties: readonly Property[
 
 /** The date property a view lays its days by: its own when it stands and is a date, else the first date property. */
 function dateOf(stored: unknown, properties: readonly Property[]): string | undefined {
-	return (properties.find((p) => p.id === stored && p.type === 'date') ?? properties.find((p) => p.type === 'date'))?.id;
+	const own = properties.find((p) => p.id === stored && asSeen(p).some((f) => f.type === 'date'));
+	return (own ?? properties.find((p) => p.type === 'date'))?.id;
 }
 
 /** A database's document as the client shows it. */

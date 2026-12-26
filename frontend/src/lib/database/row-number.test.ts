@@ -16,7 +16,7 @@ import { readDatabase } from './read';
 import { searchRows } from './search';
 import { applySorts } from './sort';
 import { database, prop, row, words } from './test-rows';
-import { COMPUTED_TYPES } from './types';
+import { isComputed } from './types';
 import type { View } from './types';
 import { cleanPrefix, parseValue, rowValue, shown, typedRowNumber } from './values';
 
@@ -59,7 +59,7 @@ describe('reading and writing the property', () => {
 	// Mutation: the row number left out of the computed types (a member could write it, a paste fill it) or made a type
 	// a view groups by.
 	it('is computed, and nothing groups by it', () => {
-		expect(COMPUTED_TYPES.has('row_number')).toBe(true);
+		expect(isComputed(key)).toBe(true);
 		expect(GROUPED_TYPES.has('row_number')).toBe(false);
 		expect(parseValue(key, '12', words())).toBe('unreadable');
 	});

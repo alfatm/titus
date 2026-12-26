@@ -7,7 +7,7 @@
 // changes it, under the id it is read under (`defaultViewId`). An edit speaks of one place's views (D-056): the database's
 // own, or those of the block whose `set` it was made with; at most `VIEWS_MAX` a place, `VIEWS_ALL_MAX` in all, and the
 // last view of a place is never deleted. A relation is made by `addRelation` alone, since it needs the database it
-// points at; no type is changed to or from it.
+// points at; no type is changed to or from it. A formula's text is written as stored, its properties by id (D-057).
 
 import * as Y from 'yjs';
 
@@ -17,6 +17,7 @@ import { LOCAL } from '#lib/editor/model/page';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { calcsFor } from './calc';
 import { cleanFilter, cleanSorts } from './filter';
+import { FORMULA_MAX } from './formula/parse';
 import { GROUPED_TYPES } from './group';
 import { defaultViewId, liveEntries, placeEntries, readDatabase, viewsOf } from './read';
 import { cleanPrefix, validPageId } from './values';
@@ -31,6 +32,7 @@ import {
 	VIEWS_MAX,
 	WIDTH_MAX,
 	WIDTH_MIN,
+	asSeen,
 	fieldOf,
 	newId,
 	validId
@@ -257,6 +259,16 @@ export class DatabaseEdit {
 		return this.write(() => put(prop, 'format', format ?? undefined));
 	}
 
+	/** Set formula `id`'s text, as stored (`prop("#<id>")`, `toStored`); blank text: none. False for no formula, a text
+	 * past `FORMULA_MAX` or the text it holds already. */
+	setExpr(id: string, stored: string): boolean {
+		const prop = this.property(id);
+		if (prop === undefined || prop.get('type') !== 'formula' || stored.length > FORMULA_MAX) return false;
+		const next = stored.trim() === '' ? undefined : stored;
+		if (next === undefined ? !prop.has('expr') : prop.get('expr') === next) return false;
+		return this.write(() => put(prop, 'expr', next));
+	}
+
 	/** Set a row number's prefix (D-058), as `cleanPrefix` leaves it; empty: none. Kept through a change of type, as a
 	 * format is. */
 	setPrefix(id: string, prefix: string): boolean {
@@ -285,15 +297,15 @@ export class DatabaseEdit {
 	}
 
 	/** A copy of property `id` named `name` right after it: its type, format, prefix and live options (their ids kept, as
-	 * they are the property's own), a relation's target and the relation its other side reads, no values. Its id; null
-	 * when there is none or past `PROPERTIES_MAX`. */
+	 * they are the property's own), a relation's target and the relation its other side reads, a formula's text, no
+	 * values. Its id; null when there is none or past `PROPERTIES_MAX`. */
 	duplicateProperty(id: string, name: string): string | null {
 		const source = this.property(id);
 		const entries = this.placeable(id);
 		if (source === undefined || entries === null) return null;
 		return this.write(() => {
 			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
-			for (const key of ['format', 'prefix', 'target', 'mirror']) {
+			for (const key of ['format', 'prefix', 'target', 'mirror', 'expr']) {
 				const v = source.get(key);
 				if (v !== undefined) copy.set(key, v);
 			}
@@ -567,7 +579,7 @@ export class DatabaseEdit {
 		if (shown === undefined) return false;
 		if (prop !== null) {
 			const p = shown.database.properties.find((x) => x.id === prop);
-			if (p === undefined || !GROUPED_TYPES.has(p.type)) return false;
+			if (p === undefined || !asSeen(p).some((f) => f.type !== 'title' && GROUPED_TYPES.has(f.type))) return false;
 		}
 		const stored = this.live(this.views, viewId)?.get('group');
 		if ((stored ?? null) === prop) return false;
@@ -580,7 +592,8 @@ export class DatabaseEdit {
 	/** Lay view `viewId`'s calendar by property `prop`, a date one. Kept whatever kind the view is turned into. */
 	setDate(viewId: string, prop: string): boolean {
 		const shown = this.shown(viewId);
-		if (shown === undefined || !shown.database.properties.some((p) => p.id === prop && p.type === 'date')) return false;
+		const dated = shown?.database.properties.some((p) => p.id === prop && asSeen(p).some((f) => f.type === 'date')) === true;
+		if (shown === undefined || !dated) return false;
 		if (this.live(this.views, viewId)?.get('date') === prop) return false;
 		return this.write(() => {
 			const view = this.viewEntry(viewId);

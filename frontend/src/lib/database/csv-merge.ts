@@ -8,7 +8,7 @@ import { TITLE_MAX_CHARS } from '#lib/import/fit';
 import { DATABASE_ROWS_MAX } from '#lib/import/read';
 import { TITLE_NAMES, cellValue, csvPlain, cutText, guessType } from './csv';
 import type { LeftWhy } from './csv';
-import { COMPUTED_TYPES, NAME_MAX, PROPERTIES_MAX, TITLE, newId } from './types';
+import { NAME_MAX, PROPERTIES_MAX, TITLE, isComputed, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value } from './types';
 import { filesText, parseValue, rowValue, sameValue } from './values';
 
@@ -31,7 +31,8 @@ export interface CsvChoices {
 
 export const FIRST_CHOICES: CsvChoices = { picked: new Map(), way: 'add', key: null };
 
-/** The types a key may be of: a text, a number, a date, one option, a row's number. */
+/** The types a key may be of: a text, a number, a date, one option, a row's number; never a formula, whose result no line
+ * can be read as. */
 const KEY_TYPES: ReadonlySet<PropertyType | 'title'> = new Set([
 	'title',
 	'text',
@@ -126,7 +127,7 @@ export function matchColumns(head: readonly string[], database: Database): strin
 
 /** Whether a property is written by no member: the row's own facts, a row's number, the other side of a relation. */
 function unwritten(property: Property): boolean {
-	return COMPUTED_TYPES.has(property.type) || property.mirror !== undefined;
+	return isComputed(property) || property.mirror !== undefined;
 }
 
 /** Whether a cell says what the row holds: files by their text, so a link's own name, which no text carries, stays. */
@@ -237,7 +238,7 @@ export function planCsv(
 	to.forEach((one, col) => {
 		if (one === NEW_PROPERTY || one === LEAVE_OUT || clashes(one)) return;
 		const field = one === TITLE ? { type: 'title' as const } : own.get(one);
-		if (field !== undefined && KEY_TYPES.has(field.type)) keyCols.set(one, col);
+		if (field !== undefined && KEY_TYPES.has(field.type) && (field.type === 'row_number' || !isComputed(field))) keyCols.set(one, col);
 	});
 	const keys = [...keyCols.keys()];
 	const key = choices.way === 'add' ? null : choices.key !== null && keyCols.has(choices.key) ? choices.key : (keys[0] ?? null);

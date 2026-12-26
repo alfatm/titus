@@ -1,7 +1,8 @@
 // The functions of a formula (D-057), one table that `check`, `run` and the help all read: a function's name, the
-// types of its arguments, its result and what it does. Texts are plain: `replace` and `contains` take no regular
-// expression, since a formula one member writes runs in every reader's browser, over every row, and one pattern can
-// hang the tab. No function reads a moment's milliseconds or a row's id: a formula works with what the table shows.
+// types of its arguments and its result; what it does is said beside the help, in the reader's language. Texts are
+// plain: `replace` and `contains` take no regular expression, since a formula one member writes runs in every reader's
+// browser, over every row, and one pattern can hang the tab. No function reads a moment's milliseconds or a row's id:
+// a formula works with what the table shows.
 
 import type { Words } from '../types';
 import { typedDate, typedNumber } from '../values';
@@ -49,8 +50,6 @@ export interface FormulaFunction {
 	/** The least arguments, where the list above cannot say it. */
 	min?: number;
 	result: FormulaType | ((args: readonly FormulaType[]) => FormulaType);
-	/** What it does, for the help. */
-	does: string;
 	run: (args: readonly Lazy[], cx: Context) => FormulaValue;
 }
 
@@ -167,7 +166,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'if',
 		args: [CHECK, ANY, optional(ANY)],
 		result: (a) => joinTypes(a[1] ?? 'empty', a[2] ?? 'empty'),
-		does: 'the second argument when the first is true, else the third',
 		run: ([test, yes, no]) => (b(test()) ? yes() : no === undefined ? null : no())
 	},
 	{
@@ -180,7 +178,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 			for (let i = 1; i < a.length; i += 2) out = joinTypes(out, a[i]);
 			return a.length % 2 === 1 ? joinTypes(out, a[a.length - 1]) : out;
 		},
-		does: 'the value after the first condition that is true, else the last value',
 		run: (a) => {
 			for (let i = 0; i + 1 < a.length; i += 2) {
 				const hit = b(a[i]());
@@ -193,24 +190,21 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'and',
 		args: [CHECK, repeat(CHECK)],
 		result: 'check',
-		does: 'true when every argument is',
 		run: (a) => a.every((arg) => b(arg()))
 	},
 	{
 		name: 'or',
 		args: [CHECK, repeat(CHECK)],
 		result: 'check',
-		does: 'true when any argument is',
 		run: (a) => a.some((arg) => b(arg()))
 	},
-	{ name: 'not', args: [CHECK], result: 'check', does: 'true when the argument is false', run: eager(([x]) => !b(x)) },
-	{ name: 'empty', args: [ANY], result: 'check', does: 'true when the value is empty', run: eager(([x]) => x === null) },
+	{ name: 'not', args: [CHECK], result: 'check', run: eager(([x]) => !b(x)) },
+	{ name: 'empty', args: [ANY], result: 'check', run: eager(([x]) => x === null) },
 	// text
 	{
 		name: 'concat',
 		args: [ANY, repeat(ANY)],
 		result: (a) => (a.every((t) => t === 'list' || t === 'empty') && a.includes('list') ? 'list' : 'text'),
-		does: 'lists joined into one list, or values joined into one text',
 		run: eager((a, cx) => {
 			if (a.every((v) => v === null || isList(v))) {
 				// made only as far as the limit, so many long lists joined never build a longer one first
@@ -225,7 +219,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'join',
 		args: [LIST, optional(TEXT)],
 		result: 'text',
-		does: "a list's items in one text, the second argument between them (`, ` when none)",
 		run: (a) => {
 			const sep = a[1] === undefined ? ', ' : s(a[1]());
 			return text(joinCut(items(a[0]()), sep));
@@ -235,80 +228,69 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'format',
 		args: [ANY],
 		result: 'text',
-		does: 'the value as a text',
 		run: eager(([x], cx) => text(asText(x, cx.words.locale)))
 	},
 	{
 		name: 'length',
 		args: [{ of: ['text', 'list'] }],
 		result: 'number',
-		does: "a text's characters, or a list's items",
 		run: eager(([x]) => (isList(x) ? x.length : chars(s(x))))
 	},
 	{
 		name: 'contains',
 		args: [{ of: ['text', 'list'] }, TEXT],
 		result: 'check',
-		does: 'whether a text holds the second, or a list has it as an item',
 		run: eager(([x, find]) => (isList(x) ? x.includes(s(find)) : s(x).includes(s(find))))
 	},
 	{
 		name: 'startsWith',
 		args: [TEXT, TEXT],
 		result: 'check',
-		does: 'whether a text begins with the second',
 		run: eager(([x, y]) => s(x).startsWith(s(y)))
 	},
 	{
 		name: 'endsWith',
 		args: [TEXT, TEXT],
 		result: 'check',
-		does: 'whether a text ends with the second',
 		run: eager(([x, y]) => s(x).endsWith(s(y)))
 	},
 	{
 		name: 'replace',
 		args: [TEXT, TEXT, TEXT],
 		result: 'text',
-		does: 'the text with the first place it holds the second replaced by the third',
 		run: eager(([x, find, by]) => text(replaced(s(x), s(find), s(by), false)))
 	},
 	{
 		name: 'replaceAll',
 		args: [TEXT, TEXT, TEXT],
 		result: 'text',
-		does: 'the text with every place it holds the second replaced by the third',
 		run: eager(([x, find, by]) => text(replaced(s(x), s(find), s(by), true)))
 	},
 	// a change of case may lengthen a text (ß is SS), so it is cut again
-	{ name: 'lower', args: [TEXT], result: 'text', does: 'the text in small letters', run: eager(([x]) => cased(x, false)) },
-	{ name: 'upper', args: [TEXT], result: 'text', does: 'the text in capitals', run: eager(([x]) => cased(x, true)) },
+	{ name: 'lower', args: [TEXT], result: 'text', run: eager(([x]) => cased(x, false)) },
+	{ name: 'upper', args: [TEXT], result: 'text', run: eager(([x]) => cased(x, true)) },
 	{
 		name: 'trim',
 		args: [TEXT],
 		result: 'text',
-		does: 'the text without spaces around it',
 		run: eager(([x]) => text(s(x).trim()))
 	},
 	{
 		name: 'repeat',
 		args: [TEXT, NUMBER],
 		result: 'text',
-		does: 'the text so many times over',
 		run: eager(([x, times]) => text(repeated(s(x), n(times))))
 	},
 	{
 		name: 'substring',
 		args: [TEXT, NUMBER, optional(NUMBER)],
 		result: 'text',
-		does: "the characters from the second argument up to the third, counted from 0",
 		run: eager(([x, from, to]) => text(sliced(charsOf(s(x)), from, to ?? null).join('')))
 	},
 	{
 		name: 'slice',
 		args: [{ of: ['text', 'list'] }, NUMBER, optional(NUMBER)],
 		result: firstOr('text'),
-		does: "a text's characters or a list's items from the second argument up to the third",
 		run: eager(([x, from, to]) =>
 			isList(x) ? list(sliced(x, from, to ?? null)) : text(sliced(charsOf(s(x)), from, to ?? null).join(''))
 		)
@@ -318,28 +300,24 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'first',
 		args: [LIST],
 		result: 'text',
-		does: "a list's first item",
 		run: eager(([x]) => items(x)[0] ?? null)
 	},
 	{
 		name: 'last',
 		args: [LIST],
 		result: 'text',
-		does: "a list's last item",
 		run: eager(([x]) => items(x).at(-1) ?? null)
 	},
 	{
 		name: 'at',
 		args: [LIST, NUMBER],
 		result: 'text',
-		does: "a list's item at the second argument, counted from 0, from the end when below 0",
 		run: eager(([x, i]) => items(x).at(Math.trunc(n(i))) ?? null)
 	},
 	{
 		name: 'unique',
 		args: [LIST],
 		result: 'list',
-		does: "a list's items, each once",
 		run: eager(([x]) => list([...new Set(items(x))]))
 	},
 	// numbers
@@ -347,7 +325,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'toNumber',
 		args: [{ of: ['text', 'number', 'check'] }],
 		result: 'number',
-		does: 'a text read as a number (empty when it is none), true as 1 and false as 0',
 		run: eager(([x]) => {
 			if (typeof x === 'number') return x;
 			if (typeof x === 'boolean') return x ? 1 : 0;
@@ -355,42 +332,38 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 			return read === undefined ? null : num(read);
 		})
 	},
-	{ name: 'abs', args: [NUMBER], result: 'number', does: 'the number without its sign', run: math(Math.abs) },
-	{ name: 'ceil', args: [NUMBER], result: 'number', does: 'the number rounded up', run: math(Math.ceil) },
-	{ name: 'floor', args: [NUMBER], result: 'number', does: 'the number rounded down', run: math(Math.floor) },
+	{ name: 'abs', args: [NUMBER], result: 'number', run: math(Math.abs) },
+	{ name: 'ceil', args: [NUMBER], result: 'number', run: math(Math.ceil) },
+	{ name: 'floor', args: [NUMBER], result: 'number', run: math(Math.floor) },
 	{
 		name: 'round',
 		args: [NUMBER, optional(NUMBER)],
 		result: 'number',
-		does: 'the number rounded to so many digits after the point (none when not given)',
 		run: eager(([x, digits]) => (x === null ? null : rounded(n(x), n(digits ?? 0))))
 	},
-	{ name: 'sqrt', args: [NUMBER], result: 'number', does: 'the square root', run: math(Math.sqrt) },
-	{ name: 'cbrt', args: [NUMBER], result: 'number', does: 'the cube root', run: math(Math.cbrt) },
+	{ name: 'sqrt', args: [NUMBER], result: 'number', run: math(Math.sqrt) },
+	{ name: 'cbrt', args: [NUMBER], result: 'number', run: math(Math.cbrt) },
 	{
 		name: 'pow',
 		args: [NUMBER, NUMBER],
 		result: 'number',
-		does: 'the first number to the power of the second',
 		run: eager(([x, y]) => num(n(x) ** n(y)))
 	},
-	{ name: 'exp', args: [NUMBER], result: 'number', does: 'e to the power of the number', run: math(Math.exp) },
-	{ name: 'ln', args: [NUMBER], result: 'number', does: 'the natural logarithm', run: math(Math.log) },
-	{ name: 'log10', args: [NUMBER], result: 'number', does: 'the logarithm to base 10', run: math(Math.log10) },
-	{ name: 'log2', args: [NUMBER], result: 'number', does: 'the logarithm to base 2', run: math(Math.log2) },
-	{ name: 'sign', args: [NUMBER], result: 'number', does: '1, 0 or -1 by the sign of the number', run: math(Math.sign) },
+	{ name: 'exp', args: [NUMBER], result: 'number', run: math(Math.exp) },
+	{ name: 'ln', args: [NUMBER], result: 'number', run: math(Math.log) },
+	{ name: 'log10', args: [NUMBER], result: 'number', run: math(Math.log10) },
+	{ name: 'log2', args: [NUMBER], result: 'number', run: math(Math.log2) },
+	{ name: 'sign', args: [NUMBER], result: 'number', run: math(Math.sign) },
 	{
 		name: 'mod',
 		args: [NUMBER, NUMBER],
 		result: 'number',
-		does: 'what is left of the first number divided by the second',
 		run: eager(([x, y]) => num(n(x) % n(y)))
 	},
 	{
 		name: 'min',
 		args: [NUMBER, repeat(NUMBER)],
 		result: 'number',
-		does: 'the least of the numbers, empty ones left out',
 		run: eager((a) => {
 			const xs = numbers(a);
 			return xs.length === 0 ? null : Math.min(...xs);
@@ -400,7 +373,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'max',
 		args: [NUMBER, repeat(NUMBER)],
 		result: 'number',
-		does: 'the greatest of the numbers, empty ones left out',
 		run: eager((a) => {
 			const xs = numbers(a);
 			return xs.length === 0 ? null : Math.max(...xs);
@@ -410,60 +382,52 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'sum',
 		args: [NUMBER, repeat(NUMBER)],
 		result: 'number',
-		does: 'the numbers added up',
 		run: eager((a) => num(numbers(a).reduce((sum, x) => sum + x, 0)))
 	},
 	{
 		name: 'mean',
 		args: [NUMBER, repeat(NUMBER)],
 		result: 'number',
-		does: 'the average of the numbers, empty ones left out',
 		run: eager((a) => mean(numbers(a)))
 	},
 	{
 		name: 'average',
 		args: [NUMBER, repeat(NUMBER)],
 		result: 'number',
-		does: 'the same as mean',
 		run: eager((a) => mean(numbers(a)))
 	},
 	{
 		name: 'median',
 		args: [NUMBER, repeat(NUMBER)],
 		result: 'number',
-		does: 'the middle of the numbers, empty ones left out',
 		run: eager((a) => median(numbers(a)))
 	},
-	{ name: 'pi', args: [], result: 'number', does: 'the number π', run: () => Math.PI },
-	{ name: 'e', args: [], result: 'number', does: 'the number e', run: () => Math.E },
+	{ name: 'pi', args: [], result: 'number', run: () => Math.PI },
+	{ name: 'e', args: [], result: 'number', run: () => Math.E },
 	// dates
 	{
 		name: 'now',
 		args: [],
 		result: 'date',
-		does: "the reader's date and time now",
 		run: (_, cx) => dated(wallOf(cx.words.now))
 	},
-	{ name: 'today', args: [], result: 'date', does: "the reader's day today", run: (_, cx) => dated(dayOf(cx.words.now)) },
+	{ name: 'today', args: [], result: 'date', run: (_, cx) => dated(dayOf(cx.words.now)) },
 	{
 		name: 'dateAdd',
 		args: [DATE, NUMBER, UNIT],
 		result: 'date',
-		does: 'the date moved forward by so many units ("days", "months", …)',
 		run: eager(([x, count, unit]) => moved(d(x), n(count), unit))
 	},
 	{
 		name: 'dateSubtract',
 		args: [DATE, NUMBER, UNIT],
 		result: 'date',
-		does: 'the date moved back by so many units',
 		run: eager(([x, count, unit]) => moved(d(x), -n(count), unit))
 	},
 	{
 		name: 'dateBetween',
 		args: [DATE, DATE, UNIT],
 		result: 'number',
-		does: 'the first date less the second, in whole units',
 		run: eager(([x, y, unit]) => {
 			const one = d(x);
 			const two = d(y);
@@ -475,7 +439,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'formatDate',
 		args: [DATE, optional(TEXT)],
 		result: 'text',
-		does: 'the date written by a pattern ("YYYY-MM-DD" when none)',
 		run: eager(([x, pattern], cx) => {
 			const date = d(x);
 			if (date === null) return null;
@@ -487,7 +450,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'parseDate',
 		args: [TEXT],
 		result: 'date',
-		does: 'a text read as a date or a range, as one is typed into a date (empty when it is none)',
 		run: eager(([x], cx) => {
 			const read = typedDate(s(x), cx.words);
 			return read !== undefined && 'date' in read ? read : null;
@@ -497,7 +459,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'dateStart',
 		args: [DATE],
 		result: 'date',
-		does: "a range's start, or the date",
 		run: eager(([x]) => {
 			const date = d(x);
 			return date === null ? null : { date: date.date };
@@ -507,7 +468,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'dateEnd',
 		args: [DATE],
 		result: 'date',
-		does: "a range's end, or the date",
 		run: eager(([x]) => {
 			const date = d(x);
 			return date === null ? null : { date: date.end ?? date.date };
@@ -517,7 +477,6 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 		name: 'dateRange',
 		args: [DATE, DATE],
 		result: 'date',
-		does: 'a range from the first date to the second',
 		run: eager(([x, y]) => {
 			const start = d(x);
 			const end = d(y);
@@ -526,12 +485,12 @@ export const FUNCTIONS: readonly FormulaFunction[] = [
 			return { date: from, end: to };
 		})
 	},
-	{ name: 'year', args: [DATE], result: 'number', does: "the date's year", run: part('year') },
-	{ name: 'month', args: [DATE], result: 'number', does: "the date's month, 1 to 12", run: part('month') },
-	{ name: 'date', args: [DATE], result: 'number', does: "the date's day of the month", run: part('date') },
-	{ name: 'day', args: [DATE], result: 'number', does: "the date's weekday, 1 (Monday) to 7 (Sunday)", run: part('day') },
-	{ name: 'hour', args: [DATE], result: 'number', does: "the date's hour, 0 to 23", run: part('hour') },
-	{ name: 'minute', args: [DATE], result: 'number', does: "the date's minute", run: part('minute') }
+	{ name: 'year', args: [DATE], result: 'number', run: part('year') },
+	{ name: 'month', args: [DATE], result: 'number', run: part('month') },
+	{ name: 'date', args: [DATE], result: 'number', run: part('date') },
+	{ name: 'day', args: [DATE], result: 'number', run: part('day') },
+	{ name: 'hour', args: [DATE], result: 'number', run: part('hour') },
+	{ name: 'minute', args: [DATE], result: 'number', run: part('minute') }
 ];
 
 /** A date made, or none. */

@@ -11,6 +11,9 @@
 
 	A relation (D-055) names the database it points at, as a link, and keeps its type; with `relations` it offers *Show on
 	the other database*, on or off: off deletes the other side there, with *Undo*. An other side says whose it is.
+
+	A formula (D-057) shows as a formula whatever its result's type, and *Formula* opens its editor in the menu's place;
+	a formula with no text yet opens there at once. A draft that cannot be stored keeps the menu open (`settle`).
 -->
 <script lang="ts">
 	import {
@@ -34,12 +37,15 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
-	import { COMPUTED_TYPES, MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
-	import type { Database, Field, NumberFormat, Option, PropertyType, Sort, StatusGroup, View } from '../types';
+	import { fieldsOf } from '../formula/columns';
+	import { toTyped } from '../formula/names';
+	import { MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
+	import type { Database, Field, NumberFormat, Option, PropertyType, Row, Sort, StatusGroup, View, Words } from '../types';
 	import { nextOptionColor } from './cell-ask';
 	import type { Relations } from './cell-ask';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { fieldName, statusGroupLabel, typeIcon, typeLabel } from './labels';
+	import FormulaEditor from './FormulaEditor.svelte';
+	import { fieldName, madeAs, statusGroupLabel, typeIcon, typeLabel } from './labels';
 	import { statusNames } from './status-names';
 	import OptionEdit from './OptionEdit.svelte';
 	import PrefixField from './PrefixField.svelte';
@@ -56,7 +62,9 @@
 		onclose,
 		ondeleted,
 		onopen,
-		relations = null
+		relations = null,
+		words,
+		sample
 	}: {
 		database: Database;
 		/** Null: no view (a row's page): sorting, filtering, hiding, wrapping and the width are absent. */
@@ -76,6 +84,10 @@
 		onopen?: (propId: string) => void;
 		/** The related databases, read by the owner: a relation's other side is shown or hidden through them. */
 		relations?: Relations | null;
+		/** The words a formula's result is said in. */
+		words: Words;
+		/** The first row shown, whose result a formula's editor says. */
+		sample?: Row;
 	} = $props();
 
 	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
@@ -88,8 +100,13 @@
 	const field = $derived(fieldOf(database, given.id));
 	const isTitle = $derived(given.id === TITLE);
 	const column = $derived(view?.columns.find((c) => c.prop === given.id));
-	/** What stands in the menu's place: the list of types, or an option's editor. */
-	let panel = $state<'type' | { option: string } | null>(null);
+	/** The type the property was made as: a formula's own, whatever its result. */
+	const type = $derived(field === undefined ? undefined : madeAs(field));
+	/** What stands in the menu's place: the list of types, a formula's editor, or an option's editor. A formula with no
+	 * text yet opens on its editor. */
+	// svelte-ignore state_referenced_locally
+	let panel = $state<'type' | 'formula' | { option: string } | null>(madeAs(given) === 'formula' && (given.expr ?? '') === '' ? 'formula' : null);
+	let formula = $state<FormulaEditor | undefined>(undefined);
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let typeButton = $state<HTMLButtonElement | null | undefined>(undefined);
 	let closed = false;
@@ -127,7 +144,7 @@
 		if (f === undefined || edit === null || !nameEl || !dirty) return;
 		dirty = false;
 		const typed = nameEl.value.trim();
-		const name = typed === '' && f.type !== 'title' ? typeLabel(f.type) : typed;
+		const name = typed === '' && f.type !== 'title' ? typeLabel(madeAs(f)) : typed;
 		if (name !== f.name) edit.renameProperty(f.id, name);
 	}
 
@@ -139,11 +156,28 @@
 		}
 	}
 
-	function pickType(type: PropertyType): void {
+	function pickType(next: PropertyType): void {
 		const f = field;
-		if (f !== undefined && edit !== null && f.type !== type) edit.setType(f.id, type, statusNames());
-		panel = null;
-		void tick().then(() => typeButton?.focus());
+		if (f !== undefined && edit !== null && madeAs(f) !== next) edit.setType(f.id, next, statusNames());
+		// a property made a formula goes on to its editor
+		panel = next === 'formula' && f !== undefined && madeAs(f) !== next ? 'formula' : null;
+		if (panel === null) void tick().then(() => typeButton?.focus());
+	}
+
+	/** Whether the menu may close with nothing typed lost: a formula's right draft is stored now, one that is not keeps
+	 * the menu open on it. */
+	export function settle(): boolean {
+		return formula?.settle() !== false;
+	}
+
+	/** *Back* from a formula's editor, which keeps a draft that cannot be stored, as closing the menu does. */
+	function leaveFormula(): void {
+		if (settle()) panel = null;
+	}
+
+	/** Whether a formula's draft stands that is not stored. */
+	export function holding(): boolean {
+		return formula?.holding() === true;
 	}
 
 	function addOption(group?: StatusGroup): void {
@@ -241,13 +275,17 @@
 			panel = null;
 			return;
 		}
+		if (!settle()) {
+			details.cancel();
+			return;
+		}
 		rename();
 		shut();
 	}}
 >
 	<PopoverContent class="db-pop" {anchor} side="bottom" align="start" sideOffset={4} aria-label={m.db_prop_menu({ name: field === undefined ? '' : fieldName(field) })}>
-		{#if field !== undefined}
-			<div class="pm" data-property-menu>
+		{#if field !== undefined && type !== undefined}
+			<div class="pm" class:wide={panel === 'formula'} data-property-menu>
 				{#if panel === 'type'}
 					<div class="top">
 						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={() => (panel = null)}>
@@ -258,16 +296,24 @@
 					<div class="list" role="radiogroup" aria-label={m.db_prop_type()}>
 						{#each MENU_TYPES as type (type)}
 							{@const Icon = typeIcon(type)}
-							<button type="button" class="pb" role="radio" aria-checked={field.type === type} onclick={() => pickType(type)}>
+							<button type="button" class="pb" role="radio" aria-checked={madeAs(field) === type} onclick={() => pickType(type)}>
 								<Icon size={15} aria-hidden="true" /><span class="lb">{typeLabel(type)}</span>
-								{#if field.type === type}<Check size={14} aria-hidden="true" />{/if}
+								{#if madeAs(field) === type}<Check size={14} aria-hidden="true" />{/if}
 							</button>
 						{/each}
 					</div>
+				{:else if panel === 'formula'}
+					<div class="top">
+						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={leaveFormula}>
+							<ArrowLeft size={15} aria-hidden="true" />
+						</button>
+						<span class="hd">{fieldName(field)}</span>
+					</div>
+					<FormulaEditor bind:this={formula} {field} fields={fieldsOf(database)} {edit} {sample} {words} autofocus />
 				{:else if panel !== null && edit !== null}
 					<OptionEdit {field} optionId={panel.option} {edit} ondone={() => (panel = null)} {ondeleted} />
 				{:else}
-					{@const Icon = typeIcon(field.type)}
+					{@const Icon = typeIcon(type)}
 					<div class="top">
 						<span class="ti"><Icon size={15} aria-hidden="true" /></span>
 						{#if edit !== null}
@@ -308,11 +354,17 @@
 							</button>
 						{/if}
 					{/if}
-					{#if edit !== null && !isTitle && field.type !== 'relation'}
-						<button type="button" class="pb" bind:this={typeButton} aria-expanded="false" onclick={() => (panel = 'type')}>
-							<span class="lb">{m.db_prop_type()}</span><span class="val">{typeLabel(field.type)}</span><ChevronRight size={14} aria-hidden="true" />
+					{#if type === 'formula'}
+						<button type="button" class="pb" aria-expanded="false" onclick={() => (panel = 'formula')} data-formula-open>
+							<span class="lb">{edit === null ? m.db_fx_title() : m.db_fx_edit()}</span>
+							<code class="val expr">{toTyped(field.expr ?? '', fieldsOf(database))}</code><ChevronRight size={14} aria-hidden="true" />
 						</button>
-						{#if field.type === 'number'}
+					{/if}
+					{#if edit !== null && !isTitle && type !== 'relation'}
+						<button type="button" class="pb" bind:this={typeButton} aria-expanded="false" onclick={() => (panel = 'type')}>
+							<span class="lb">{m.db_prop_type()}</span><span class="val">{typeLabel(type)}</span><ChevronRight size={14} aria-hidden="true" />
+						</button>
+						{#if type === 'number'}
 							<label class="row">
 								<span class="lb">{m.db_prop_format()}</span>
 								<select
@@ -330,7 +382,7 @@
 							</label>
 						{/if}
 						{#if field.type === 'row_number'}<PrefixField prefix={field.prefix} onset={(prefix) => edit?.setPrefix(given.id, prefix)} />{/if}
-						{#if OPTION_TYPES.has(field.type as PropertyType) && !COMPUTED_TYPES.has(field.type as PropertyType)}
+						{#if OPTION_TYPES.has(type as PropertyType)}
 							<div class="sec" id={`${id}-options`}>{m.db_prop_options()}</div>
 							<div class="opts" role="group" aria-labelledby={`${id}-options`}>
 								{#if field.type === 'status'}
@@ -447,6 +499,19 @@
 		padding: 6px;
 		font-size: 14px;
 		color: var(--fg);
+	}
+
+	.pm.wide {
+		width: min(360px, calc(100vw - 16px));
+	}
+
+	.expr {
+		min-width: 0;
+		max-width: 50%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 12px;
 	}
 
 	.top {

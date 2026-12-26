@@ -4,7 +4,7 @@
 
 import { emptyFor, opKind } from './filter';
 import { formatDate, formatNumber, momentDay, momentOf, rowNumberLabel, rowValue, shown } from './values';
-import { CALCS, fieldOf } from './types';
+import { CALCS, asSeen, fieldOf } from './types';
 import type { Calc, Database, Field, Row, Words } from './types';
 
 const NUMBER_CALCS: ReadonlySet<Calc> = new Set(['sum', 'average', 'median', 'min', 'max', 'range']);
@@ -14,16 +14,18 @@ const CHECK_CALCS: ReadonlySet<Calc> = new Set(['checked', 'unchecked', 'percent
 const ROW_NUMBER_CALCS: ReadonlySet<Calc> = new Set(['min', 'max']);
 
 /** The calculations `field` takes: the counts for every type but a checkbox, which takes its own and the count of
- * rows; the number ones for a number, the smallest and largest of them for a row's number, the date ones for a date
- * or a moment. */
+ * rows; the number ones for a number, the smallest and largest of them for a row's number, the date ones for a date or
+ * a moment. A formula not yet worked out takes what any of its result types takes (`asSeen`). */
 export function calcsFor(field: Field): Calc[] {
-	const kind = opKind(field.type);
-	return CALCS.filter((c) => {
-		if (NUMBER_CALCS.has(c)) return kind === 'number' && (field.type !== 'row_number' || ROW_NUMBER_CALCS.has(c));
-		if (DATE_CALCS.has(c)) return kind === 'date';
-		if (CHECK_CALCS.has(c)) return kind === 'checkbox';
-		return kind !== 'checkbox' || c === 'count_all';
-	});
+	const kinds = asSeen(field).map((f) => opKind(f.type));
+	return CALCS.filter((c) =>
+		kinds.some((kind) => {
+			if (NUMBER_CALCS.has(c)) return kind === 'number' && (field.type !== 'row_number' || ROW_NUMBER_CALCS.has(c));
+			if (DATE_CALCS.has(c)) return kind === 'date';
+			if (CHECK_CALCS.has(c)) return kind === 'checkbox';
+			return kind !== 'checkbox' || c === 'count_all';
+		})
+	);
 }
 
 /** The items of a value that count apart: each option, member or related row, each file by its name, else the cell's

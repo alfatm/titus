@@ -13,7 +13,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { LEAVE_OUT, NEW_PROPERTY, newOptions } from '../csv-merge';
 	import type { CsvChoices, CsvPlan, CsvWay, IntoLine, LineWhy } from '../csv-merge';
-	import { COMPUTED_TYPES, TITLE, fieldOf } from '../types';
+	import { TITLE, fieldOf, isComputed } from '../types';
 	import type { Database, Property } from '../types';
 	import { fieldName, typeLabel } from './labels';
 
@@ -42,8 +42,8 @@
 
 	const titleName = $derived(fieldName({ id: TITLE, name: database.titleName, type: 'title', options: [] }));
 	/** Written by members, then those no member writes (a row's number may still be a key), each column's choice among them. */
-	const writable = $derived(database.properties.filter((p) => !COMPUTED_TYPES.has(p.type) && p.mirror === undefined));
-	const unwritten = $derived(database.properties.filter((p) => COMPUTED_TYPES.has(p.type) || p.mirror !== undefined));
+	const writable = $derived(database.properties.filter((p) => !isComputed(p) && p.mirror === undefined));
+	const unwritten = $derived(database.properties.filter((p) => isComputed(p) || p.mirror !== undefined));
 	const options = $derived(plan === null ? 0 : newOptions(plan));
 	const empty = $derived(plan !== null && plan.rows.length === 0 && plan.updates.length === 0);
 	const blocked = $derived(plan === null || plan.clash || empty);

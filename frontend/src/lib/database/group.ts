@@ -7,7 +7,7 @@
 import { conditionActive, opKind } from './filter';
 import { collator } from './sort';
 import { momentDay, momentOf, rowValue, validPageId } from './values';
-import { TITLE, fieldMap, fieldOf, isFilter } from './types';
+import { TITLE, fieldMap, fieldOf, isComputed, isFilter } from './types';
 import type { Condition, Database, Field, Filter, Option, PropertyType, Row, Value, View, Words } from './types';
 
 /** The types a view may be grouped by. */
@@ -122,10 +122,10 @@ function requiredConditions(filter: Filter): Condition[] {
 }
 
 /** The value a row needs to stand in group `key` of `field`; null for no value; undefined when nothing can be said
- * (a row's own facts). */
+ * (a computed value: a row's own facts, a formula). */
 function groupValue(field: Field, key: string): Value | null | undefined {
 	if (field.type === 'title' || !GROUPED_TYPES.has(field.type)) return undefined;
-	if (field.type === 'created_at' || field.type === 'created_by' || field.type === 'edited_at' || field.type === 'edited_by') return undefined;
+	if (isComputed(field)) return undefined;
 	if (key === '') return null;
 	switch (field.type) {
 		case 'checkbox':
@@ -152,7 +152,8 @@ function joined(into: Map<string, Value>, prop: string, value: Value): void {
  * `is` (a status group's first option), a multi-select, person or relation `has`, a ticked box, a date `is` on a stored
  * day. */
 function conditionValue(field: Field, c: Condition): Value | undefined {
-	if (!conditionActive(c) || field.type === 'title') return undefined;
+	// a worked-out value is nobody's to write: a row made under a filter on a formula starts with nothing of it
+	if (!conditionActive(c) || field.type === 'title' || isComputed(field)) return undefined;
 	const value = c.value;
 	switch (field.type) {
 		case 'text':
@@ -224,11 +225,11 @@ export function presetValues(
  * offidia's `groupValueFor`: a multi-select or a person loses `from` and gains `to`, once; anything else becomes `to`;
  * null clears, and the group of no value clears whole, so the card lands where it was dropped. Undefined: nothing to
  * write (the same group, an option that no longer stands), or it cannot be said: a date by month (which day?), a
- * moment, who made or last edited the row.
+ * computed value (a moment, who made or last edited the row, a formula).
  */
 export function movedValue(field: Field, row: Row, from: string, to: string): Value | null | undefined {
 	if (from === to || field.type === 'title' || !GROUPED_TYPES.has(field.type)) return undefined;
-	if (field.type === 'created_at' || field.type === 'created_by' || field.type === 'edited_at' || field.type === 'edited_by') return undefined;
+	if (isComputed(field)) return undefined;
 	if (to === '') return null;
 	switch (field.type) {
 		case 'checkbox':

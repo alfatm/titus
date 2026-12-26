@@ -22,7 +22,8 @@ export type PropertyType =
 	| 'edited_by'
 	| 'row_number'
 	| 'relation'
-	| 'files';
+	| 'files'
+	| 'formula';
 
 export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'text',
@@ -42,7 +43,8 @@ export const PROPERTY_TYPES: readonly PropertyType[] = [
 	'edited_by',
 	'row_number',
 	'relation',
-	'files'
+	'files',
+	'formula'
 ];
 
 /** The types a menu offers to make or change a property into: every one but a relation, which needs the database it
@@ -51,7 +53,23 @@ export const MENU_TYPES: readonly PropertyType[] = PROPERTY_TYPES.filter((type) 
 
 /** The types whose values are the row page's own facts, never written by a member: when and by whom it was made and
  * last edited, and its number in the database, which the server gives it (D-058). */
-export const COMPUTED_TYPES: ReadonlySet<PropertyType> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by', 'row_number']);
+const OWN_FACTS: ReadonlySet<PropertyType | 'title'> = new Set(['created_at', 'created_by', 'edited_at', 'edited_by', 'row_number']);
+
+/** Whether `field`'s values are worked out rather than written: the row page's own facts, and a formula (D-057), which
+ * its readers see under its result's type with `computed`. Whatever asks whether a value may be written asks this. */
+export function isComputed(field: Pick<Field, 'type' | 'computed'>): boolean {
+	return field.computed === true || field.type === 'formula' || OWN_FACTS.has(field.type);
+}
+
+/** The types a worked-out column's readers may see it under: a formula's results (D-057). */
+export const RESULT_TYPES: readonly PropertyType[] = ['number', 'text', 'checkbox', 'date'];
+
+/** `field` as each type its readers may see it under: a formula, whose result's type is known only once it is worked
+ * out, as each of `RESULT_TYPES`; anything else as itself. What cleans a stored view before the results are known keeps
+ * what fits any of them, so nothing of a formula's is dropped for its word `formula`. */
+export function asSeen(field: Field): Field[] {
+	return field.type === 'formula' ? RESULT_TYPES.map((type) => ({ ...field, type })) : [field];
+}
 
 /** The types that keep options. */
 export const OPTION_TYPES: ReadonlySet<PropertyType> = new Set(['select', 'multi_select', 'status']);
@@ -164,7 +182,9 @@ export interface Option {
 
 /** A live property, its live options in order. A relation names the database it points at (`target`, its page id);
  * with `mirror` it is the other side of that database's relation `mirror`, read backwards from its rows, and holds no
- * value of its own (D-055). A row number may have a `prefix` it is shown after (D-058). */
+ * value of its own (D-055). A row number may have a `prefix` it is shown after (D-058). A formula keeps its text
+ * (`expr`, as stored: `prop("#<id>")`, empty for none), and its readers see it under its result's type with `computed`
+ * (D-057). */
 export interface Property {
 	id: string;
 	name: string;
@@ -174,6 +194,8 @@ export interface Property {
 	options: Option[];
 	target?: string;
 	mirror?: string;
+	expr?: string;
+	computed?: true;
 }
 
 /** The id of the title's column: the row page's title. */
@@ -189,6 +211,8 @@ export interface Field {
 	options: Option[];
 	target?: string;
 	mirror?: string;
+	expr?: string;
+	computed?: true;
 }
 
 /** A column of a view: every live property and the title, in the view's order, the title first unless moved. */
@@ -258,6 +282,8 @@ export interface Words {
 	row(target: string, id: string): { title: string; icon: string | null } | null | undefined;
 	/** What the relation `field` can show now; absent: its rows as `row` knows them. */
 	related?(field: Field): RelatedShow;
+	/** Why the worked-out column `field` shows no values, in words; absent or undefined: it shows them. */
+	fault?(field: Field): string | undefined;
 	now: Date;
 	locale: string;
 	untitled: string;

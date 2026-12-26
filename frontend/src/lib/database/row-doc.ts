@@ -5,7 +5,7 @@
 
 import * as Y from 'yjs';
 
-import { COMPUTED_TYPES, TITLE, VALUES_MAX, validId } from './types';
+import { TITLE, VALUES_MAX, isComputed, validId } from './types';
 import type { Field, Value, Words } from './types';
 import { readValue, sameValue, toStore } from './values';
 
@@ -47,7 +47,7 @@ export function observeRowValues(doc: Y.Doc, cb: () => void): () => void {
  * values; the other side of a relation, which holds none (D-055); a value past a limit of the shape; a value added to a row already holding `VALUES_MAX`.
  */
 export function writeRowValue(doc: Y.Doc, field: Field, value: Value | null, origin: unknown, related: Words['row']): boolean {
-	if (field.type === 'title' || COMPUTED_TYPES.has(field.type) || field.mirror !== undefined) return false;
+	if (field.type === 'title' || isComputed(field) || field.mirror !== undefined) return false;
 	if (!validId(field.id) || field.id === TITLE) return false;
 	const root = doc.getMap<unknown>(VALUES);
 	const raw = root.get(field.id);
