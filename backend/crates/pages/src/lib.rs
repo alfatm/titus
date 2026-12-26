@@ -315,7 +315,7 @@ pub struct Under {
     pub page: Page,
     /// The pages above it, from the top down to its parent.
     pub above: Vec<Page>,
-    /// The first [`UNDER_MAX`] pages under it, parents first and siblings in their order.
+    /// The first [`UNDER_MAX`] pages under it, level by level, siblings in their order.
     pub pages: Vec<Page>,
     /// How many pages stand under it, those past [`UNDER_MAX`] counted.
     pub total: usize,
@@ -323,8 +323,9 @@ pub struct Under {
 
 /// The page `id` with the pages above it from the top, as [`places`] answers them, and every page that stands under it
 /// at any depth: a database's rows and the pages under them too, which the tree leaves out (D-052), and under a
-/// template as under any page. Each page comes after its parent, siblings by position (ties by id), a page's whole
-/// subtree before its next sibling; the first [`UNDER_MAX`] are answered and all are counted. A page in the trash, or
+/// template as under any page. Level by level: the pages right under it, then those under them, and so on; within a
+/// level by their parents' order, siblings by position (ties by id). The first [`UNDER_MAX`] are answered, so a page's
+/// own sub-pages are among them before anything deeper is, and all are counted. A page in the trash, or
 /// under one, is left out with everything under it. A page that does not stand, or never was, is
 /// [`Error::NotFound`]. One snapshot answers it all.
 pub async fn under(pool: &PgPool, id: PageId) -> erris::Result<Under> {
@@ -337,14 +338,14 @@ pub async fn under(pool: &PgPool, id: PageId) -> erris::Result<Under> {
     if !place.standing {
         return Err(Error::NotFound(id).into());
     }
-    // `path` holds the position and the id of every page from the one under `id` down to this one, so ordering by it
-    // puts a parent before its children and a subtree before the next sibling.
+    // `path` holds the position and the id of every page from the one under `id` down to this one, so ordering a level
+    // by it keeps the parents' order and the siblings' among them.
     let down = sqlx::query(
         "WITH RECURSIVE down AS (
-             SELECT p.id, ARRAY[p.position, p.id::text] AS path
+             SELECT p.id, 1 AS depth, ARRAY[p.position, p.id::text] AS path
              FROM pages p WHERE p.parent_id = $1 AND p.trashed_at IS NULL
              UNION ALL
-             SELECT p.id, d.path || ARRAY[p.position, p.id::text]
+             SELECT p.id, d.depth + 1, d.path || ARRAY[p.position, p.id::text]
              FROM pages p JOIN down d ON p.parent_id = d.id
              WHERE p.trashed_at IS NULL
          )
@@ -359,7 +360,7 @@ pub async fn under(pool: &PgPool, id: PageId) -> erris::Result<Under> {
          LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
          JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
-         ORDER BY d.path
+         ORDER BY d.depth, d.path
          LIMIT $2",
     )
     .bind(id.0)

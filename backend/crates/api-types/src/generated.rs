@@ -1213,7 +1213,7 @@ pub struct PagesUnder {
     pub page: Page,
     /// The pages above it, from the top down to its parent; none for a page at the top.
     pub above: Vec<Page>,
-    /// The first 200 pages under it, at any depth: each after its parent, siblings in their order, a page's whole subtree before its next sibling.
+    /// The first 200 pages under it, at any depth, level by level: each level in its parents' order, siblings in theirs.
     pub pages: Vec<Page>,
     /// How many pages stand under it, those past the first 200 counted.
     pub total: i32,

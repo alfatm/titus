@@ -857,7 +857,7 @@ export interface PagesUnder {
   page: Page
   /** The pages above it, from the top down to its parent; none for a page at the top. */
   above: Page[]
-  /** The first 200 pages under it, at any depth: each after its parent, siblings in their order, a page's whole subtree before its next sibling. */
+  /** The first 200 pages under it, at any depth, level by level: each level in its parents' order, siblings in theirs. */
   pages: Page[]
   /** How many pages stand under it, those past the first 200 counted. */
   total: number
@@ -1954,7 +1954,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. A template and the pages under it stand outside the tree and are not here: `templates` answers them. */
     tree: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/tree', {}, options),
-    /** A page with every page that stands under it, at any depth, as an export takes them (D-037): a database's rows and the pages under them too, which `tree` leaves out (D-052), and the pages under a template's page as under any. Each page after its parent, siblings in their order, a page's whole subtree before its next sibling; the first 200 are answered, `total` counts them all. A page in the trash, or under one, is left out with everything under it. The page itself is answered with the pages above it from the top, as `places` answers them. A page that does not stand, or never was, is `not_found`. */
+    /** A page with every page that stands under it, at any depth, as an export takes them (D-037): a database's rows and the pages under them too, which `tree` leaves out (D-052), and the pages under a template's page as under any. Level by level: the pages right under it, then those under them, and so on, each level in its parents' order and siblings in theirs; the first 200 are answered, so the page's own sub-pages come before anything deeper, and `total` counts them all. A page in the trash, or under one, is left out with everything under it. The page itself is answered with the pages above it from the top, as `places` answers them. A page that does not stand, or never was, is `not_found`. */
     under: (input: PageUnderInput, options?: RpcCallOptions): globalThis.Promise<PagesUnder> =>
       client.call<PagesUnder>('/v1/api/pages/under', input, options),
   }

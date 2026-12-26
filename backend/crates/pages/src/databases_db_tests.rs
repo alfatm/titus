@@ -123,13 +123,13 @@ async fn places_answers_where_each_page_stands() -> erris::Result<()> {
 }
 
 /// `under` answers a page, the pages above it, and every page that stands under it: a database's rows and the pages
-/// under them, each after its parent, a subtree before the next sibling, a trashed row and what is under it left out;
-/// a template's page as any; a page that does not stand, or never was, is not found.
+/// under them, level by level, siblings in their order, a trashed row and what is under it left out; a template's page
+/// as any; a page that does not stand, or never was, is not found.
 ///
 /// Mutations: the walk stopping at a database as the tree's does (its rows left out); a trashed page's subtree kept
-/// (the trash checked only on the page itself); the pages ordered by parent and position as the tree's (a sibling
-/// before its elder sibling's children); the page itself or a page above it among those under it; `above` bottom up;
-/// a page under a trashed one, or one never made, answered.
+/// (the trash checked only on the page itself); the pages depth first (a row's page before the database's sibling, so
+/// a page's own sub-pages could fall past the limit), or ordered by parent id as the tree's; the page itself or a page
+/// above it among those under it; `above` bottom up; a page under a trashed one, or one never made, answered.
 #[tokio::test]
 #[ignore = "database"]
 async fn under_answers_every_page_standing_below_rows_included() -> erris::Result<()> {
@@ -152,8 +152,8 @@ async fn under_answers_every_page_standing_below_rows_included() -> erris::Resul
     be::eq!(ids(&read.above), Vec::<PageId>::new(), "nothing above a page at the top")?;
     be::eq!(
         ids(&read.pages),
-        vec![base, first, under_first, last, beside],
-        "the rows and what is under them, each after its parent, the database's whole subtree before its sibling"
+        vec![base, beside, first, last, under_first],
+        "the rows and what is under them, level by level, siblings in their order"
     )?;
     be::eq!(read.total, 5, "and all counted")?;
 
