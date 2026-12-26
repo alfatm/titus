@@ -540,9 +540,10 @@
 	}
 
 	/** An upload into a row's files that landed: added to the value as it stands now, one step of Ctrl+Z; dropped when the
-	 * row left (to the trash) or the property is no row's files any more (D-059). */
+	 * row left (to the trash) or the property is no row's files any more (D-059). Asked of the properties as stored: a
+	 * rollup of files is seen as files and holds none (D-061). */
 	function landFile(row: string, prop: string, file: FileRef): Landed {
-		const field = fieldOf(database, prop);
+		const field = fieldOf(raw, prop);
 		if (readonly || field?.type !== 'files' || !store.rows.some((one) => one.id === row)) return 'gone';
 		const next = withFiles(store.stored(row, prop), [file]);
 		if (next === 'full') return 'full';
@@ -553,7 +554,7 @@
 	// svelte-ignore state_referenced_locally
 	const rowFiles: RowFiles = {
 		uploads: rows.files,
-		takes: (row, prop) => !readonly && fieldOf(database, prop)?.type === 'files' && store.has(row),
+		takes: (row, prop) => !readonly && fieldOf(raw, prop)?.type === 'files' && store.has(row),
 		add: (row, prop, files) => void rows.files.start(row, prop, files, landFile)
 	};
 	setRowFiles(rowFiles);

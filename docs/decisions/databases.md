@@ -528,7 +528,7 @@ from the row's document when the card is drawn; nothing of it is kept in the row
 | What | The contract |
 |---|---|
 | The kind | *Gallery*, among a view's layouts, the slash menu's *Database* rows, and a new database's shapes, which starts as a list: three empty rows |
-| The preview, in the view's settings | *Page cover and content* (the default): the page's own; a files property: its first picture, a link's or an upload's; *None*: cards without a preview. A property deleted or no longer files reads as the default |
+| The preview, in the view's settings | *Page cover and content* (the default): the page's own; a files property, or a rollup showing files (D-061): its first picture, a link's or an upload's; *None*: cards without a preview. A property deleted or no longer files reads as the default |
 | The card size | *Small*, *Medium* (the default), *Large*: offidia's sizes; as many cards a line as fit, one when two do not |
 | The page's own preview | its cover as its page shows it, its position kept; else its first picture block's picture; else its first four texts as small text, at most 300 characters; else an empty box |
 | A picture | an upload or an `http(s)` address; a picture pasted into a page as `data:` is no preview |

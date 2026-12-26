@@ -209,6 +209,40 @@ describe('a rollup in a view', () => {
 		await expect.poll(() => text(cellOf(v.container, r1, t.total))).toBe('13');
 	});
 
+	it("takes no file dropped on it, though it shows the related rows' files", async () => {
+		// Mutation: the drop asked of the properties as seen, a rollup of files among them: an upload that lands nowhere.
+		const t = tasks();
+		const files = t.edit.addProperty({ type: 'files', name: 'Files' }) as string;
+		const all = t.edit.addProperty({ type: 'rollup', name: 'All files' }) as string;
+		t.edit.setRollup(all, { relation: t.parts, of: files });
+		const rows = [t.rows[0], stored(r2, 'Two', { [files]: { files: [{ src: 'https://e.test/plan', name: 'plan' }] } })];
+		const v = mountView(t.doc, rows);
+		await expect.poll(() => text(cellOf(v.container, r1, all))).toContain('plan');
+		const start = vi.spyOn(v.rows.files, 'start').mockResolvedValue(undefined);
+		const drop = (prop: string): void => {
+			const data = new DataTransfer();
+			data.items.add(new File(['x'], 'x.txt', { type: 'text/plain' }));
+			cellOf(v.container, r1, prop)?.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+		};
+		drop(all);
+		expect(start).not.toHaveBeenCalled();
+		drop(files);
+		expect(start).toHaveBeenCalledTimes(1);
+	});
+
+	it('gives up a calculation the title does not take when its relation changes', async () => {
+		// Mutation: a new relation leaving *Sum* over a title, a fault the member did not choose.
+		const t = withTotal();
+		const other = t.edit.addRelation({ target: ID, name: 'Blocks' }) as string;
+		t.edit.setRollup(t.total, { of: 'gone' });
+		const v = mountView(t.doc, t.rows);
+		await expect.poll(() => headOf(v.container, t.total)).toBeTruthy();
+		await userEvent.click(headOf(v.container, t.total) as HTMLElement);
+		await expect.poll(() => select('relation')).toBeTruthy();
+		await userEvent.selectOptions(select('relation') as HTMLSelectElement, other);
+		await expect.poll(() => readDatabase(t.doc).properties.find((p) => p.id === t.total)).toMatchObject({ relation: other, of: 'title', rollup: 'show' });
+	});
+
 	it('marks a fault in its header and its cells, and is whole again on undo', async () => {
 		// Mutation: a rollup over a deleted property showing a stale figure or an empty cell with no mark, its mark said
 		// as a formula's, or the fault kept once the property is back.

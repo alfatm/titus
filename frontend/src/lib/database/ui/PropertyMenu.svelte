@@ -294,7 +294,8 @@
 		return offered.includes(rollupCalc) ? offered : [rollupCalc, ...offered];
 	});
 
-	/** Read relation `relation`: the property kept when it stands in the related database, else its title. */
+	/** Read relation `relation`: the property kept when it stands in the related database, else its title;
+	 * a calculation that does not fit it gives way to *Show original*. */
 	function setRollupRelation(relation: string): void {
 		const f = field;
 		const target = relationsHere.find((p) => p.id === relation)?.target;
@@ -302,7 +303,10 @@
 		const held = relations?.database(target);
 		const read = held === undefined ? undefined : relatedFields(held, words);
 		const keep = f.of !== undefined && read !== undefined && read.fields.has(f.of) && !read.relational.has(f.of);
-		edit.setRollup(f.id, { relation, of: keep ? f.of : TITLE });
+		const of = keep && f.of !== undefined ? f.of : TITLE;
+		const next = read?.fields.get(of);
+		const fits = next !== undefined && rollupCalcs(next).includes(rollupCalc);
+		edit.setRollup(f.id, fits ? { relation, of } : { relation, of, rollup: 'show' });
 	}
 
 	/** Read the related property `of`; a calculation that does not fit its type gives way to *Show original*. */

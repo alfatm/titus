@@ -628,11 +628,11 @@ export class DatabaseEdit {
 		});
 	}
 
-	/** What view `viewId`'s cards preview (D-062): `NO_COVER`, a files property's id, or null for each row's page. Kept
+	/** What view `viewId`'s cards preview (D-062): `NO_COVER`, the id of a property that shows files or may, or null for each row's page. Kept
 	 * whatever kind the view is turned into. */
 	setCover(viewId: string, cover: string | null): boolean {
 		const shown = this.shown(viewId);
-		const fits = cover === null || cover === NO_COVER || shown?.database.properties.some((p) => p.id === cover && p.type === 'files') === true;
+		const fits = cover === null || cover === NO_COVER || shown?.database.properties.some((p) => p.id === cover && asSeen(p).some((f) => f.type === 'files')) === true;
 		if (shown === undefined || !fits || (shown.view.cover ?? null) === cover) return false;
 		return this.write(() => {
 			const view = this.viewEntry(viewId);

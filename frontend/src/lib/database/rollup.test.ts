@@ -12,11 +12,12 @@ import { calculate } from './calc';
 import { toCsv } from './csv';
 import { DatabaseEdit } from './edit';
 import { applyFilter } from './filter';
+import { withResults } from './formula/columns';
 import { groupRows } from './group';
 import { readDatabase } from './read';
 import { writeRowValue } from './row-doc';
 import { RollupMemo, rollupCalcs, withRollups } from './rollup';
-import type { RollupSource } from './rollup';
+import type { RollupColumn, RollupSource } from './rollup';
 import { applySorts } from './sort';
 import { ALICE, BOB, database, prop, row, words } from './test-rows';
 import { TEXT_MAX, isComputed } from './types';
@@ -464,6 +465,18 @@ describe('stored settings', () => {
 		edit.saveFilters(view, { op: 'and', items: [{ prop: id, is: 'has', value: 'x' }] }, []);
 		expect(edit.saveFilters(view, { op: 'and', items: [{ prop: id, is: 'has', value: 'x' }] }, [])).toBe(false);
 		expect(readDatabase(d).views.find((v) => v.id === view)?.filter?.items).toHaveLength(1);
+	});
+
+	// Mutation: a gallery's preview by a rollup of files refused or dropped as it is read, or left acting while the
+	// rollup shows no files.
+	it("previews a gallery's cards by a rollup only while it shows files", () => {
+		const { doc: d, edit, id } = doc();
+		const view = edit.addView('gallery', '') ?? '';
+		expect(edit.setCover(view, id)).toBe(true);
+		const db = readDatabase(d);
+		const coverUnder = (column: RollupColumn): string | undefined => withResults(db, new Map([[id, column]])).views.find((v) => v.id === view)?.cover;
+		expect(coverUnder({ type: 'files' })).toBe(id);
+		expect(coverUnder({ type: 'number' })).toBeUndefined();
 	});
 
 	// Mutation: a value written into a rollup, raw or as its readers see it.

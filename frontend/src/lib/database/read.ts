@@ -187,10 +187,10 @@ function dateOf(stored: unknown, properties: readonly Property[]): string | unde
 	return (own ?? properties.find((p) => p.type === 'date'))?.id;
 }
 
-/** What a gallery's cards preview: `NO_COVER`, or a live files property's id; anything else reads as the page's own. */
+/** What a gallery's cards preview: `NO_COVER`, or the id of a live property that shows files or may; anything else reads as the page's own. */
 function cardCoverOf(stored: unknown, properties: readonly Property[]): string | undefined {
 	if (stored === NO_COVER) return NO_COVER;
-	return properties.find((p) => p.id === stored && p.type === 'files')?.id;
+	return properties.find((p) => p.id === stored && asSeen(p).some((f) => f.type === 'files'))?.id;
 }
 
 /** A gallery's card size: one of `CARD_SIZES`; anything else reads as medium. */

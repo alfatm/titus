@@ -330,7 +330,7 @@ function boardGroup(properties: readonly Property[]): string | undefined {
 }
 
 /** `view` with what it sets on a worked-out column of a type it no longer fits left out of what acts: a condition, a
- * sort, a calculation, the group, a calendar's date. What is stored is not touched, so each acts again once the column
+ * sort, a calculation, the group, a calendar's date, a gallery's preview. What is stored is not touched, so each acts again once the column
  * is of that type again. The very `view` when nothing of it changes. */
 function fitted(view: View, database: Database, fields: ReadonlyMap<string, Field>): View {
 	const worked = (id: string | undefined): boolean => {
@@ -361,6 +361,10 @@ function fitted(view: View, database: Database, fields: ReadonlyMap<string, Fiel
 		const { date: _date, ...rest } = out;
 		const fallback = database.properties.find((p) => p.type === 'date' && !isComputed(p))?.id;
 		out = fallback === undefined ? rest : { ...rest, date: fallback };
+	}
+	if (worked(view.cover) && fields.get(view.cover ?? '')?.type !== 'files') {
+		const { cover: _cover, ...rest } = out;
+		out = rest;
 	}
 	return out;
 }
