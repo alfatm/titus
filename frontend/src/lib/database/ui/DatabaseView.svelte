@@ -1,6 +1,6 @@
 <!--
 	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
-	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
+	view*, the filter, the sort, the search box behind its mark, *Automations*, the view's settings and *New*, what does not fit folded
 	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list,
 	a calendar or a timeline, as the view's kind says. The month a calendar shows and the place a timeline looks at are kept for
 	its view while the page stands; the scale a timeline shows by its buttons is this member's own, kept in this browser.
@@ -26,6 +26,10 @@
 	Rows ticked in a table or a list are this tab's, kept here by id until another view is shown or Escape clears them:
 	`RowsBar` stands over the view and acts on the ticked rows shown alone, one the filter hides counted apart. A value
 	set from it is one step of Ctrl+Z; duplicating and trashing are `PageRows`', each answered once for all the rows.
+
+	Automations (D-069) act in this member's step: what a cell, a paste, *Set a property*, a drag or a date moved writes
+	sets them off, and what they write is part of the same step; a row made by *New*, *New sub-item* or from a template is
+	made with what they set. A CSV, an undo, a peer's edit and the rows a paste lays past the last set none off.
 -->
 <script lang="ts" module>
 	import { FileUploads } from '../file-uploads.svelte';
@@ -191,7 +195,7 @@
 
 <script lang="ts">
 	import { goto, replaceState } from '$app/navigation';
-	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2 } from '@lucide/svelte';
+	import { ArrowUpDown, ArrowUpRight, ChevronDown, Copy, CornerDownRight, Ellipsis, LayoutTemplate, Link, ListFilter, PanelRight, Pencil, Search, Settings2, Star, Table2, Trash2, Zap } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -211,6 +215,8 @@
 	import { download } from '#lib/export/download';
 	import { pickFile } from '#lib/editor/media/pick';
 	import { monthOf, todayOf } from '../calendar';
+	import { addedValues, acting as actingCount, readAutomations, withAutomations } from '../automations';
+	import type { Acting } from '../automations';
 	import { csvFileName, groupedOnce, toCsv } from '../csv';
 	import { readCsvFile, writeInto } from '../csv-into';
 	import { FIRST_CHOICES, planCsv } from '../csv-merge';
@@ -260,6 +266,7 @@
 	import { filterBy } from './filter-edit';
 	import { withFaults } from './formula-words';
 	import { fieldName, kindLabel, relatedTargets, wordsOf } from './labels';
+	import AutomationsMenu from './AutomationsMenu.svelte';
 	import RowsBar from './RowsBar.svelte';
 	import { duplicateRowTemplate, makeRowTemplate, templateName, trashRowTemplate } from './row-template-acts';
 	import RowTemplatesMenu from './RowTemplatesMenu.svelte';
@@ -331,6 +338,17 @@
 	const memberId = member.member?.id ?? '';
 	// svelte-ignore state_referenced_locally
 	const own = new OwnView(memberId, id);
+
+	// ---- Automations (D-069) ------------------------------------------------------------------------------------------
+
+	/** The database's automations, read against its properties as stored. */
+	const automations = $derived(readAutomations(source, raw));
+	/** Who acts here and on which day: what *Whoever acted* and *Today* write. */
+	function acted(): Acting {
+		return { actor: memberId, today: todayOf(new Date()) };
+	}
+	/** Where the list of automations stands open; null while closed. */
+	let automationsAt = $state<HTMLElement | null>(null);
 
 	// ---- Row templates (D-060) ----------------------------------------------------------------------------------------
 
@@ -640,10 +658,12 @@
 	// ---- Writing ------------------------------------------------------------------------------------------------------
 
 	/** One step of cells, recorded for Ctrl+Z: the other side of a relation is written into the rows that hold it, and a
-	 * holder that cannot take one more row is named. */
-	function set(cells: readonly CellSet[]): void {
+	 * holder that cannot take one more row is named; unless `automated` is false, with what the automations write. */
+	function set(cells: readonly CellSet[], automated = true): void {
 		if (readonly) return;
-		const { changes, full } = setCells(store, related, cells);
+		// what the automations set is one with the act (D-069); a CSV's cells set none off
+		const step = automated ? withAutomations(automations, raw, cells, (row, prop) => store.stored(row, prop), acted()) : cells;
+		const { changes, full } = setCells(store, related, step);
 		undo?.record(changes);
 		for (const one of full) toast(m.db_mirror_full({ title: relatedTitle(one.target, one.row) }));
 	}
@@ -707,7 +727,9 @@
 		let after: string | null = null;
 		if (!first) after = under?.after ?? (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
 		const icon = from === null ? null : (templatesQuery.data?.find((one) => one.id === from)?.icon ?? null);
-		const row = from === null ? store.create(after, [{ title: '', icon: null, values }])[0] : store.createFrom(from, after, { title: '', icon, values });
+		// what the automations of a row added set stands over the view's values and the template's (D-069)
+		const given = addedValues(automations, raw, values, acted());
+		const row = from === null ? store.create(after, [{ title: '', icon: null, values: given }])[0] : store.createFrom(from, after, { title: '', icon, values: given });
 		if (row === undefined || row === null) return null;
 		made.add(row);
 		return row;
@@ -918,6 +940,12 @@
 		else searchEl?.blur();
 	}
 
+	/** *Automations*, with how many act. */
+	function automationsLabel(): string {
+		const n = actingCount(automations);
+		return n === 0 ? m.db_auto_title() : m.db_auto_title_n({ n });
+	}
+
 	/** The ⋯: what the bar folded away when it did not fit. */
 	function openMore(anchor: HTMLElement): void {
 		openMenu(anchor, [
@@ -926,6 +954,7 @@
 			view.kind === 'chart'
 				? { label: m.db_chart_show_table(), icon: Table2, action: () => (chartTable = !chartTable) }
 				: { label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
+			...(readonly || edit === null ? [] : [{ label: automationsLabel(), icon: Zap, action: () => (automationsAt = moreEl ?? null) }]),
 			{ label: m.db_view_settings(), icon: Settings2, action: () => openSettings(moreEl ?? null) }
 		]);
 	}
@@ -999,7 +1028,7 @@
 				const field = fields.get(prop);
 				return field === undefined ? [] : [{ row, field, value }];
 			});
-			if (cells.length > 0) set(cells);
+			if (cells.length > 0) set(cells, false);
 		};
 		if (undo === null) step();
 		else undo.together(step);
@@ -1417,6 +1446,20 @@
 				<Search size={14} aria-hidden="true" />
 				<input bind:this={searchEl} class="db-search" type="text" placeholder={m.db_search()} aria-label={m.db_search_label()} bind:value={query} onkeydown={onSearchKey} />
 			</label>
+			{#if !readonly && edit !== null}
+				{@const n = actingCount(automations)}
+				<button
+					type="button"
+					class="db-tool fold db-auto"
+					class:on={n > 0}
+					title={automationsLabel()}
+					aria-label={automationsLabel()}
+					aria-haspopup="dialog"
+					aria-expanded={automationsAt !== null}
+					onclick={(event) => (automationsAt = event.currentTarget)}
+					data-automations-open><Zap size={15} aria-hidden="true" />{#if n > 0}<span>{n}</span>{/if}</button
+				>
+			{/if}
 			<button
 				type="button"
 				class="db-tool fold"
@@ -1722,6 +1765,19 @@
 	/>
 {/if}
 
+{#if automationsAt !== null && edit !== null}
+	<AutomationsMenu
+		database={raw}
+		{automations}
+		{edit}
+		{words}
+		{members}
+		anchor={automationsAt}
+		ondeleted={deleted}
+		onclose={() => (automationsAt = null)}
+	/>
+{/if}
+
 {#if csvFile !== null}
 	<CsvIntoDatabase
 		file={csvFile.name}
@@ -1775,6 +1831,16 @@
 
 	.db-tool:hover {
 		background: var(--hover);
+	}
+
+	/* *Automations* with how many act beside its mark. */
+	.db-tool.db-auto {
+		display: flex;
+		gap: 2px;
+		width: auto;
+		min-width: 29px;
+		padding: 0 6px;
+		font-size: 12.5px;
 	}
 
 	.db-tool.on {
