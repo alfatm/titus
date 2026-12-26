@@ -42,6 +42,7 @@
 	let open = $state(true);
 	let closed = false;
 	let listEl = $state<HTMLDivElement | undefined>(undefined);
+	let bodyEl = $state<HTMLDivElement | null | undefined>(undefined);
 
 	$effect(() => {
 		if (open || closed) return;
@@ -79,10 +80,23 @@
 		edit.placeOnRowPage(id, group, to);
 	}
 
-	/** The grip of property `id` takes the focus once it is drawn where it moved. */
-	function focusGrip(id: string): void {
-		void tick().then(() => listEl?.querySelector<HTMLElement>(`[data-rl-grip="${CSS.escape(id)}"]`)?.focus());
+	/** What last held the focus here: a property's grip by its id, another control (null), nothing yet (undefined). */
+	let held: string | null | undefined;
+
+	function onFocusin(event: FocusEvent): void {
+		held = event.target instanceof HTMLElement ? (event.target.dataset.rlGrip ?? null) : null;
 	}
+
+	// A property drawn anew in another group, or a section gone, takes the focused control with it, and the keys then
+	// go past the dialog: the property's grip takes the focus back where it is now, or else the dialog's body does.
+	$effect(() => {
+		void groups;
+		if (held === undefined || bodyEl === undefined || bodyEl === null) return;
+		if (document.activeElement !== null && document.activeElement !== document.body) return;
+		const grip = held === null ? null : bodyEl.querySelector<HTMLElement>(`[data-rl-grip="${CSS.escape(held)}"]`);
+		if (grip === null) bodyEl.focus({ preventScroll: true });
+		else grip.focus();
+	});
 
 	function gripKeys(event: KeyboardEvent, id: string): void {
 		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
@@ -94,7 +108,6 @@
 			return;
 		}
 		place(id, step.group, step.to);
-		focusGrip(id);
 	}
 
 	/** What the rows of the list are, in the order drawn: a group's head, or a property in its group. */
@@ -193,7 +206,7 @@
 	<DialogBackdrop class="row-layout-back" />
 	<DialogContent class="row-layout" aria-label={m.db_rl_title()} data-row-layout>
 		<!-- svelte-ignore a11y_no_static_element_interactions: the database's undo keys over the dialog; every control keeps its own keys -->
-		<div onkeydown={onKeydown}>
+		<div class="body" tabindex="-1" onkeydown={onKeydown} onfocusin={onFocusin} bind:this={bodyEl}>
 			<h2>{m.db_rl_title()}</h2>
 			<p class="note">{m.db_rl_undo_hint()}</p>
 			<div class="groups" bind:this={listEl}>
@@ -275,6 +288,9 @@
 		box-shadow: var(--shadow);
 		padding: 18px 20px;
 		font-size: 14px;
+	}
+	:global(.row-layout .body) {
+		outline: none;
 	}
 	:global(.row-layout h2) {
 		font-size: 18px;
