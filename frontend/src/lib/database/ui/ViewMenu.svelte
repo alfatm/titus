@@ -1,7 +1,8 @@
 <!--
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
 	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
-	gallery, beside them, what its cards preview and their size), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	gallery, beside them, what its cards preview and their size; for a timeline, its date, its end, its scale and its table at the
+	left, each property there or not beside it), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Its *Sub-items*
 	(D-064) turn them on with a new pair or over a relation standing, say the pair, choose how this view shows them,
 	open or fold all of them in a view that nests, add *Progress*, and turn them off keeping or deleting the pair. Everything here is shared at once
@@ -17,8 +18,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
 	import { GROUPED_TYPES } from '../group';
-	import { CARD_SIZES, NO_COVER, TITLE, VIEW_KINDS, fieldMap } from '../types';
-	import type { CardSize, Database, View } from '../types';
+	import { CARD_SIZES, NO_COVER, TIMELINE_SCALES, TITLE, VIEW_KINDS, fieldMap } from '../types';
+	import type { CardSize, Database, TimelineScale, View } from '../types';
 	import { childrenProperty, parentCandidates, parentProperty, progressOf } from '../sub-items';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
@@ -64,6 +65,16 @@
 	const files = $derived(database.properties.filter((p) => p.type === 'files'));
 	/** A card size picked: one of `CARD_SIZES`, null for medium. */
 	const sizeOf = (value: string): CardSize | null => CARD_SIZES.find((size) => size === value) ?? null;
+	/** A timeline's scales as its settings offer them, month stored as none (D-063). */
+	const SCALE_CHOICES: ReadonlyArray<{ value: string; label: () => string }> = [
+		{ value: 'day', label: m.db_tl_scale_day },
+		{ value: 'week', label: m.db_tl_scale_week },
+		{ value: '', label: m.db_tl_scale_month },
+		{ value: 'quarter', label: m.db_tl_scale_quarter },
+		{ value: 'year', label: m.db_tl_scale_year }
+	];
+	/** A scale picked: one of `TIMELINE_SCALES`, null for month. */
+	const scaleOf = (value: string): TimelineScale | null => TIMELINE_SCALES.find((one) => one === value) ?? null;
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let list = $state<HTMLDivElement | undefined>(undefined);
 	let closed = false;
@@ -233,6 +244,40 @@
 							</select>
 						</label>
 					{/if}
+					{#if view.kind === 'timeline'}
+						<label class="row">
+							<span class="lb">{m.db_view_timeline_by()}</span>
+							<select class="sel" value={view.date ?? ''} disabled={dates.length === 0} onchange={(event) => edit?.setDate(given.id, event.currentTarget.value)} data-timeline-by>
+								{#if dates.length === 0}
+									<option value="">{m.db_view_calendar_none()}</option>
+								{/if}
+								{#each dates as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="row">
+							<span class="lb">{m.db_view_timeline_end()}</span>
+							<select class="sel" value={view.dateEnd ?? ''} onchange={(event) => edit?.setDateEnd(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)} data-timeline-end>
+								<option value="">{m.db_view_timeline_end_none()}</option>
+								{#each dates.filter((p) => p.id !== view.date) as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="row">
+							<span class="lb">{m.db_tl_scale()}</span>
+							<select class="sel" value={view.scale ?? ''} onchange={(event) => edit?.setScale(given.id, scaleOf(event.currentTarget.value))} data-timeline-scale>
+								{#each SCALE_CHOICES as one (one.value)}
+									<option value={one.value}>{one.label()}</option>
+								{/each}
+							</select>
+						</label>
+						<label class="row">
+							<input type="checkbox" checked={view.noSide !== true} onchange={(event) => edit?.setSideShown(given.id, event.currentTarget.checked)} data-timeline-side />
+							<span class="lb">{m.db_view_timeline_side()}</span>
+						</label>
+					{/if}
 					{#if view.kind === 'calendar'}
 						<label class="row">
 							<span class="lb">{m.db_view_calendar_by()}</span>
@@ -288,6 +333,18 @@
 										<Icon size={14} aria-hidden="true" />
 										<span class="lb">{fieldName(field)}</span>
 									</label>
+									{#if view.kind === 'timeline' && view.noSide !== true}
+										<input
+											type="checkbox"
+											class="side-col"
+											checked={column.prop === TITLE || column.side === true}
+											disabled={column.prop === TITLE}
+											aria-label={m.db_view_timeline_side_col({ name: fieldName(field) })}
+											title={m.db_view_timeline_side_col({ name: fieldName(field) })}
+											onchange={(event) => edit?.setSideColumn(given.id, column.prop, event.currentTarget.checked)}
+											data-side-col={column.prop}
+										/>
+									{/if}
 								</div>
 							{/if}
 						{/each}

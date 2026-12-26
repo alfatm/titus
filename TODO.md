@@ -309,3 +309,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatabaseView.svelte:468: *Parent items only* (counts, calculations, CSV, the panel's next and previous) and the nested lines' wiring are pinned by the node tests of `subLines` and the table's test alone; no test mounts the whole view.
 - frontend/src/lib/database/ui/DatabaseList.svelte:320: the list's nesting (toggle, keys, drag, dimmed parents) shares the table's helpers but has no browser test of its own.
 - frontend/src/lib/database/ui/gallery/GalleryCard.svelte:131: a gallery card's sub-items badge is the board card's, tested on the board only.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the edge at which a dragged bar scrolls the view by itself is the scroller's, so at the left it starts under the table there rather than at its edge.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: a row without a date cannot be dated from the keyboard (Enter on its empty track opens the row); a press with the pointer is the only way there.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the side cells begin an edit on Enter, F2 or a press, not on a typed character, and Delete does not clear them, as a table's cells do; nor do they take a range, copy or paste.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: the scale's labels are always drawn near the window only, never measured first to see whether the whole span would cost.
+- frontend/src/lib/database/timeline.ts (`fixedBy`): an end read from a worked-out end property keeps the bar still though a move of its start alone would not write it.
+- frontend/src/lib/database/ui/DatabaseTimeline.svelte: side-cell editing, *Open* on the title, the narrow phone layout, print and ‹ › have no browser test of their own (‹ ›'s arithmetic is tested in `timeline.test.ts`).

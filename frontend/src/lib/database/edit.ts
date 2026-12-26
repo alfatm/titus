@@ -45,7 +45,7 @@ import {
 	newId,
 	validId
 } from './types';
-import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, RollupCalc, Sort, StatusGroup, TimelineScale, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -651,6 +651,46 @@ export class DatabaseEdit {
 			const view = this.viewEntry(viewId);
 			return view !== undefined && put(view, 'card', card ?? undefined);
 		});
+	}
+
+	// ---- a timeline (D-063): kept whatever kind the view is turned into ----
+
+	/** Where view `viewId`'s bars end when a date holds no end of its own: a second date property, not the view's date;
+	 * null: none. */
+	setDateEnd(viewId: string, prop: string | null): boolean {
+		const shown = this.shown(viewId);
+		const dated = prop === null || (prop !== shown?.view.date && shown?.database.properties.some((p) => p.id === prop && asSeen(p).some((f) => f.type === 'date')) === true);
+		if (shown === undefined || !dated || (shown.view.dateEnd ?? null) === prop) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'dateEnd', prop ?? undefined);
+		});
+	}
+
+	/** View `viewId`'s scale for everyone; null: month. */
+	setScale(viewId: string, scale: TimelineScale | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.scale ?? null) === scale) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'scale', scale ?? undefined);
+		});
+	}
+
+	/** Whether view `viewId` shows its table at the left. */
+	setSideShown(viewId: string, shown: boolean): boolean {
+		const now = this.shown(viewId);
+		if (now === undefined || (now.view.noSide !== true) === shown) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'noSide', shown ? undefined : true);
+		});
+	}
+
+	/** Whether property `prop` has a column in view `viewId`'s table at the left; the title always has. */
+	setSideColumn(viewId: string, prop: string, side: boolean): boolean {
+		if (prop === TITLE) return false;
+		return this.column(viewId, prop, (c) => (c.side === true) !== side, (s) => put(s, 'side', side ? true : undefined));
 	}
 
 	setHideEmpty(viewId: string, hideEmpty: boolean): boolean {

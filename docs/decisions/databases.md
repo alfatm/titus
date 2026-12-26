@@ -1,4 +1,4 @@
-# Decisions: databases
+a board, a calendar and a timeline tick nothing |# Decisions: databases
 
 Settled before the code; the owner left these choices to the lead, who took them by offidia's behaviour, the
 principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
@@ -8,7 +8,8 @@ rows made, opened beside the database or as a page, duplicated, dragged and tras
 sidebar, a row's properties under its title on its own page, a view exported as CSV, and a CSV's rows imported into a
 database. The second wave is built too (D-053, D-055 to D-062): a database also shows inside another page, as a block made
 or linked from the slash menu, and as a gallery of cards that preview each row's page; a row can start from one of its
-database's templates, and a rollup shows what a row's related rows come to. Rows can stand as a tree of sub-items (D-064).
+database's templates, and a rollup shows what a row's related rows come to. The third wave is being built, at the
+owner's word of 2026-12-26: a database shows as a timeline (D-063), and rows stand as a tree of sub-items (D-064).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -77,13 +78,13 @@ Filters, sorts, grouping and calculations are worked out in the browser over the
 coming, and the storage of D-052 would be tried only after relations and formulas stood on it.
 
 **Decision:** three waves, the later two taken up when the team misses them. The second was taken up on 2026-12-26 at the
-owner's word, formulas with it.
+owner's word, formulas with it; the third on the same day, at the owner's word again, the timeline first.
 
-| | First | Second | As missed |
+| | First | Second | Third |
 |---|---|---|---|
 | Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID, formula | button |
-| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline, chart, form, feed |
-| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once, sub-items | dependencies, automations, a customised row layout |
+| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline (built, D-063), chart, form, feed |
+| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items (built, D-064), dependencies, automations, a customised row layout |
 | CSV | export; import as rows, or as a new database | merging by a key column | |
 
 A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
@@ -100,7 +101,7 @@ Where the database's page differs from offidia, as a member meets it:
 
 | What | Titus | Why |
 |---|---|---|
-| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar* and *Gallery* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; in the text, the slash menu's *Database*: *Table*, *Board*, *List*, *Calendar*, *Gallery* and *Timeline* make one under the page and show it where it was typed, its name to type; *Linked view of a database* shows a standing one | a database is made where it is wanted, as in offidia |
 | A new database's first shape | the same from the sidebar and the slash menu: a table, a list or a gallery with three empty rows, a board with a *Status* and no row; a table writes no view, the table shown while none stands being it | one database made two ways should not differ |
 | The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
 | Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
@@ -556,6 +557,50 @@ from the row's document when the card is drawn; nothing of it is kept in the row
   would open a thousand pages to show twenty.
 - A preview column in PostgreSQL beside the copy of the values: every edit of every page would write it, for the few
   databases shown as galleries, and it is a second truth beside the document (D-052).
+
+## D-063. A timeline draws each row as a bar over a scale of time, the scale each member's own (2026-12-26)
+
+**Problem:** plans, releases and campaigns are read by when they start and how long they last. A calendar shows a
+month at a time and a range as a bar a week; a team planning a quarter wants every row on one line, side by side, and
+to move or stretch it by hand. offidia has such a view, its timeline.
+
+**Decision:** a view of kind *Timeline* draws each row on a line of its own, as a bar from its date to its end, beside
+a table at the left.
+
+| What | The contract |
+|---|---|
+| The kind | *Timeline*, among a view's layouts, the slash menu's *Database* rows, and a new database's shapes, which starts as a calendar does |
+| In the view's settings | *Timeline by*: a date property, as a calendar's; *End date*: another date property, or none; *Scale*: day, week, month (the default), quarter, year; *Table on the left*, on by default, and in the property list a mark for each property with a column there; the title always has one |
+| A row's days | from its date to the date's own end, else to the end property's day, else that day alone; an end before the start reads as the start alone; times never move a bar's edges |
+| The scale over the view | offidia's five, with its pixels a day; the buttons there change what this member sees, kept in this browser for the view; *Scale* in the settings is what everyone sees who chose none |
+| The span drawn | every row's days and today, with the scale's room on both sides, within offidia's cap; ‹ › move by most of the width and lengthen the span; *Today* centres it. The place looked at stays through a redraw, a change of scale (its middle stays) and a peer's edit |
+| A bar | its icon and title, written right of it when it does not fit; its group's colour; its tooltip the title and the days |
+| A bar moved | its middle dragged moves it, an edge stretches it, the days said on it; Escape, or letting go where it was, writes nothing; Alt+← → moves it a day, Alt+Shift+← → its end. Written as offidia writes it: times kept, a range kept a range, a single day stretched a range, or its end in the end property when there is one; both cells one step of Ctrl+Z |
+| A worked-out date | a formula's, a rollup's, the times of making and editing, or an end read from one: the bar stands still, dashed, and says why |
+| A row without a date | its line is empty, and a press there sets that day; such rows are counted under the view |
+| *+ New* | under the rows or each group: at the left, a row on today; in the track, on the day under the pointer, a ghost showing where |
+| Rows | grouped, folded, filtered, sorted and searched as a list's; nothing is ticked, nor dragged up or down |
+| Many rows | lines of one height, only those near the window drawn; the scale's labels only near the window too |
+| A locked database, one in the trash, a phone, print | as a calendar; on a phone the table at the left is the title alone, narrow |
+
+**Why:**
+- The scale is each member's own: one member zooming out to see the year would zoom the whole team's view under
+  them, as a calendar's month would turn (D-053). The settings still hold a scale, so a view made for a quarter opens
+  at its quarter for whoever has not chosen.
+- The columns at the left are chosen apart from the properties a view shows: a timeline's room is for the time, and a
+  table of every shown property would leave none; a board's or a list's choice of shown properties keeps its meaning
+  when the view changes kind. offidia does the same.
+- A bar moved writes what offidia writes, so a range and its times survive a drag, and a date and its end move
+  together as one undo.
+- The cost: the place looked at and the scale chosen are kept per tab and per browser, so a member on another machine
+  starts again from the view's scale and today; a timeline holding years by day draws a wide track, and only its labels
+  near the window are drawn.
+
+**Rejected:**
+- The scale stored in the view alone, as offidia's buttons store it: one member's zoom is another's surprise.
+- The view's shown properties as the table's columns: a table of every property pushes the bars off the screen.
+- Bars that move between rows to change a group: a press would both move the time and the group, and the group is
+  changed from the row's panel as everywhere else.
 
 ## D-064. Sub-items are a relation of a database to itself that carries the role of parent (2026-12-26)
 

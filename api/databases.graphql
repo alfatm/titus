@@ -400,4 +400,6 @@ enum ViewKind {
     calendar
     "Cards in rows across, each with a picture or a few lines of its page (D-062)."
     gallery
+    "Each row a bar over a scale of time, from its date to its end (D-063)."
+    timeline
 }

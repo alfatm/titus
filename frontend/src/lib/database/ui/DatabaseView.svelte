@@ -1,8 +1,9 @@
 <!--
 	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
 	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
-	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list
-	or a calendar, as the view's kind says. The month a calendar shows is kept for its view while the page stands.
+	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board, a list,
+	a calendar or a timeline, as the view's kind says. The month a calendar shows and the place a timeline looks at are kept for
+	its view while the page stands; the scale a timeline shows by its buttons is this member's own, kept in this browser.
 
 	The rows are the page's (`PageRows`, made by the page, which outlives this view: a lock remakes the editor and this
 	view with it, and what was typed must not go with them). What this member sees is worked out here, each step only
@@ -236,7 +237,9 @@
 	import { formulasOf } from '../formula/columns';
 	import { DatabaseWork } from '../worked';
 	import { cellsRouter, giveUpMirrors, mirrorFaults, mirrorsOf, relationsOf, retryMirrors, setCells, withRows } from '../related.svelte';
-	import { foldedGroups, keepFolded, keepOpen, keepSeenView, openRows, seenView } from '../views-seen';
+	import { readScale, scaleShown } from '../timeline';
+	import type { Place, Scale } from '../timeline';
+	import { foldedGroups, keepFolded, keepOpen, keepScale, keepSeenView, openRows, seenScale, seenView } from '../views-seen';
 	import { NO_TREE, doneField, doneOf, parentProperty, pickRule, subLines, treeOf } from '../sub-items';
 	import type { SubLine } from '../sub-items';
 	import type { SubView } from './sub-rows';
@@ -246,6 +249,7 @@
 	import DatabaseGallery from './DatabaseGallery.svelte';
 	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
+	import DatabaseTimeline from './DatabaseTimeline.svelte';
 	import { Deletions } from './deleted';
 	import { SLOP } from './drag-items';
 	import type { Landed } from '../file-uploads.svelte';
@@ -738,9 +742,10 @@
 	 * focuses its line, a gallery its card, a board opens it, and a calendar opens it on today in its month, else on the first
 	 * day of the month shown. */
 	function newFromBar(from: string | null = defaultTemplate): void {
-		const row = addRow(null, true, view.kind === 'calendar' ? calendar?.dayForNew() : undefined, from);
+		const day = view.kind === 'calendar' ? calendar?.dayForNew() : view.kind === 'timeline' ? todayOf(today) : undefined;
+		const row = addRow(null, true, day, from);
 		if (row === null) return;
-		if (view.kind === 'board' || view.kind === 'calendar') {
+		if (view.kind === 'board' || view.kind === 'calendar' || view.kind === 'timeline') {
 			opening = row;
 			return;
 		}
@@ -833,7 +838,7 @@
 	/** A middle press on a row's *Open* or a card opens it in a new tab. */
 	function onAuxclick(event: MouseEvent): void {
 		if (event.button !== 1 || !(event.target instanceof Element)) return;
-		const opener = event.target.closest('.open, [data-board-card]');
+		const opener = event.target.closest('.open, [data-board-card], [data-timeline-bar]');
 		const row = opener?.closest<HTMLElement>('[data-row]')?.dataset.row;
 		if (row === undefined) return;
 		event.preventDefault();
@@ -1183,14 +1188,38 @@
 	/** The month each calendar shows, by its view: kept while the page stands, never stored or shared. */
 	const months = new SvelteMap<string, string>();
 
+	// ---- A timeline (D-063) ---------------------------------------------------------------------------------------------
+
+	let timelineView = $state<DatabaseTimeline | undefined>(undefined);
+	/** The place each timeline looks at, by its view: written by the timeline as it scrolls, kept while the page stands. */
+	const timelinePlaces = new Map<string, Place>();
+	/** The scale this member chose by a timeline's buttons, by its view; absent: what this browser kept. */
+	const ownScales = new SvelteMap<string, Scale | null>();
+	const timelineScale = $derived(scaleShown(ownScales.has(view.id) ? (ownScales.get(view.id) ?? null) : readScale(seenScale(memberId, id, view.id)), view.scale));
+
+	function placeOf(viewId: string): Place {
+		let place = timelinePlaces.get(viewId);
+		if (place === undefined) {
+			place = {};
+			timelinePlaces.set(viewId, place);
+		}
+		return place;
+	}
+
+	/** A scale's button: this member's own for the view from now on, in this browser; nothing is written. */
+	function chooseScale(scale: Scale): void {
+		ownScales.set(view.id, scale);
+		keepScale(memberId, id, view.id, scale);
+	}
+
 	/** What stands in an open editor is written now; false: it is no value, and the editor stays open on it. */
 	export function settle(): boolean {
-		return table?.settle() !== false;
+		return table?.settle() !== false && timelineView?.settle() !== false;
 	}
 
 	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
 	export function editing(): boolean {
-		return table?.isEditing() === true;
+		return table?.isEditing() === true || timelineView?.isEditing() === true;
 	}
 
 	/** The view's settings at `anchor`, its kind among them: an editor holding what is no value stays instead. */
@@ -1211,6 +1240,7 @@
 	export function focusFirst(): boolean {
 		const first = list[0];
 		if (view.kind === 'calendar') return calendar?.focusFirst() === true;
+		if (view.kind === 'timeline') return timelineView?.focusFirst() === true;
 		if (first === undefined) return false;
 		if (view.kind === 'board') {
 			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
@@ -1225,6 +1255,7 @@
 		if (view.kind === 'list') return listView?.focusRow(row) === true;
 		if (view.kind === 'gallery') return galleryView?.focusRow(row) === true;
 		if (view.kind === 'calendar') return calendar?.focusRow(row) === true;
+		if (view.kind === 'timeline') return timelineView?.focusRow(row) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(row, column) === true;
 	}
@@ -1489,6 +1520,39 @@
 			onretry={retryCell}
 			ongiveup={giveUpCell}
 		/>
+	{:else if view.kind === 'timeline'}
+		{#key view.id}
+			<DatabaseTimeline
+				bind:this={timelineView}
+				{database}
+				{view}
+				rows={list}
+				{groups}
+				total={all.length}
+				{words}
+				{members}
+				{relations}
+				{edit}
+				{readonly}
+				{unstored}
+				{folded}
+				onfold={fold}
+				onset={set}
+				onadd={(group, day) => {
+					const row = addRow(group, false, day);
+					if (row !== null) opening = row;
+				}}
+				{onopen}
+				{rowEntries}
+				onretry={retryCell}
+				ongiveup={giveUpCell}
+				onhold={hold}
+				scale={timelineScale}
+				onscale={chooseScale}
+				place={placeOf(view.id)}
+				ondeleted={deleted}
+			/>
+		{/key}
 	{:else if view.kind === 'gallery'}
 		<DatabaseGallery
 			bind:this={galleryView}

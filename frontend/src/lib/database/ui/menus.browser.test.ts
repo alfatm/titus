@@ -340,6 +340,36 @@ describe("a view's settings", () => {
 		expect(group.value).toBe(base.ids.kind);
 	});
 
+	it('lays a timeline by a date to an end, at a scale, its table at the left and the columns there, the grouping kept', async () => {
+		// Mutation caught: *End date* offering the view's own date or no *None*, the end, the scale or month written as a
+		// key not written, the table at the left not dropped, a property's place there not written or the title's offered,
+		// *Group by* not shown on a timeline.
+		const base = makeDatabase();
+		const due = base.edit.addProperty({ type: 'date', name: 'Due' }) as string;
+		const until = base.edit.addProperty({ type: 'date', name: 'Until' }) as string;
+		base.edit.setGroup(base.db().views[0].id, base.ids.kind);
+		await openView(base);
+		await userEvent.click(button(vm(), 'Timeline'));
+		expect(base.db().views[0]).toMatchObject({ kind: 'timeline', date: due, group: base.ids.kind });
+		expect(vm()?.textContent).toContain('Group by');
+		const end = vm()?.querySelector<HTMLSelectElement>('[data-timeline-end]') as HTMLSelectElement;
+		expect([...end.options].map((o) => o.textContent)).toEqual(["None: one day, or the date's own range", 'Until']);
+		await userEvent.selectOptions(end, 'Until');
+		expect(base.db().views[0].dateEnd).toBe(until);
+		const scale = vm()?.querySelector<HTMLSelectElement>('[data-timeline-scale]') as HTMLSelectElement;
+		expect(scale.value).toBe('');
+		await userEvent.selectOptions(scale, 'Week');
+		expect(base.db().views[0].scale).toBe('week');
+		await userEvent.selectOptions(scale, 'Month');
+		expect(base.db().views[0].scale).toBeUndefined();
+		expect(vm()?.querySelector<HTMLInputElement>('[data-side-col="title"]')?.disabled).toBe(true);
+		await userEvent.click(vm()?.querySelector('[data-side-col="' + base.ids.cost + '"]') as HTMLInputElement);
+		expect(base.db().views[0].columns.find((c) => c.prop === base.ids.cost)?.side).toBe(true);
+		await userEvent.click(vm()?.querySelector('[data-timeline-side]') as HTMLInputElement);
+		expect(base.db().views[0].noSide).toBe(true);
+		expect(vm()?.querySelector('[data-side-col]')).toBeNull();
+	});
+
 	it("turns into a gallery whose cards preview a files property or nothing, at a size, the grouping kept", async () => {
 		// Mutation caught: *Card preview* offering properties that are no files, `none` or the page's own not written, the
 		// card size not written or medium written as a key, *Group by* not shown on a gallery, the settings shown on a table.
