@@ -68,7 +68,7 @@ describe('adding a view', () => {
 		const edit = new DatabaseEdit(doc);
 		const made: string[] = [];
 		const entries = newViewEntries(edit, (id) => made.push(id));
-		expect(entries.map((e) => ('section' in e ? `# ${e.section}` : (e as MenuItemData).label))).toEqual(['# Add a view', 'Table', 'Board', 'List', 'Calendar']);
+		expect(entries.map((e) => ('section' in e ? `# ${e.section}` : (e as MenuItemData).label))).toEqual(['# Add a view', 'Table', 'Board', 'List', 'Calendar', 'Gallery']);
 		(entries[2] as MenuItemData).action?.();
 		const views = readDatabase(doc).views;
 		const board = views.find((v) => v.id === made[0]);

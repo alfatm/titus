@@ -1,5 +1,5 @@
 // A new database's first shape (D-053), the same wherever one is made: the sidebar's *New database* and the slash
-// menu's rows. As offidia starts one: a table or a list with three empty rows, a board with a *Status* to group by and
+// menu's rows. As offidia starts one: a table, a list or a gallery with three empty rows, a board with a *Status* to group by and
 // a calendar with a *Date* to lay its days by, neither with a row: a row with no date shows on no day. A table writes no view: the table shown while no view stands is that table, and a database whose first view
 // was written by its maker would differ from one made in the sidebar for nothing.
 
@@ -32,7 +32,7 @@ const START_ROWS = 3;
 /** The first shape of a database made as `kind`, a status's options named by `names`. */
 export function firstShape(kind: NewDatabaseKind, names: StatusNames): FirstShape {
 	if (kind === 'table') return { properties: [], views: [], rows: START_ROWS };
-	if (kind === 'list') return { properties: [], views: [{ id: newId(), name: '', kind }], rows: START_ROWS };
+	if (kind === 'list' || kind === 'gallery') return { properties: [], views: [{ id: newId(), name: '', kind }], rows: START_ROWS };
 	if (kind === 'calendar') {
 		return {
 			properties: [{ id: newId(), name: m.db_type_date(), type: 'date' }],

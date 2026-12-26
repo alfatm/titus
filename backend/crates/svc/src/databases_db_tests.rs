@@ -1023,3 +1023,108 @@ async fn a_database_copied_moved_or_purged_takes_its_row_templates_along() -> er
     be::eq!(exists(pool, gone).await?, false, "a database purged takes its templates")?;
     Ok(())
 }
+
+const PREVIEWS: &str = "/v1/api/databases/rows/previews";
+const ASSET: &str = "asset:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+/// Writes into `page`'s document what `write` puts there, as one edit by `ann`.
+async fn write_doc(ann: &Signed, page: PageId, write: impl FnOnce(&Doc)) -> erris::Result<()> {
+    let doc = Doc::new();
+    write(&doc);
+    let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    ann.state.rooms.journal().append(page, ann.user, &update, EditMeta::default()).await?;
+    erris::Result::Ok(())
+}
+
+/// A block of `type` at `pos` holding `html`, and `src` when given.
+fn put_block(doc: &Doc, id: &str, pos: &str, kind: &str, html: &str, src: Option<&str>) {
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let block = blocks.insert(&mut txn, id, yrs::MapPrelim::default());
+    block.insert(&mut txn, "pos", pos);
+    block.insert(&mut txn, "type", kind);
+    block.insert(&mut txn, "html", yrs::TextPrelim::new(html));
+    if let Some(src) = src {
+        block.insert(&mut txn, "src", src);
+    }
+}
+
+/// The ids a previews answer names, in order.
+fn preview_ids(read: &Value) -> Vec<Value> {
+    read.as_array().map(|rows| rows.iter().filter_map(|row| row.get("id").cloned()).collect()).unwrap_or_default()
+}
+
+/// A gallery's previews (D-062): a row's cover with its position, its first picture, its first texts in order and cut,
+/// a blank row's empty text; a foreign id, a row in the trash and an id no page has left out; the order asked; a
+/// `data:` picture left out; 0 and 101 ids refused; a page that is no database `not_found`; a database in the trash
+/// still answering its rows.
+///
+/// Mutations: the standing rows not read (a foreign or trashed row answered), the answer out of the order asked, the
+/// cover or its position not read, the first picture not the first by order, a `data:` source answered, the texts not
+/// joined or not cut, the limit of 100 off by one, a database in the trash refused.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_gallerys_previews_are_read_from_the_rows_documents() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-previews").await?;
+    let base = ann.database(None).await?;
+    let rows = ann.rows(base, 4).await?;
+    let (full, blank) = (be::some!(rows.first().copied(), "a row")?, be::some!(rows.get(1).copied(), "a blank one")?);
+    let (pasted, binned) = (be::some!(rows.get(2).copied(), "a third")?, be::some!(rows.get(3).copied(), "a fourth")?);
+    let other = ann.database(None).await?;
+    let foreign = be::some!(ann.rows(other, 1).await?.first().copied(), "another database's row")?;
+
+    write_doc(&ann, full, |doc| {
+        let page = doc.get_or_insert_map("page");
+        page.insert(&mut doc.transact_mut(), "cover", ASSET);
+        page.insert(&mut doc.transact_mut(), "coverPos", 30);
+        put_block(doc, "b2", "a2", "image", "", Some("https://example.com/second.png"));
+        put_block(doc, "b1", "a1", "image", "caption", Some(ASSET));
+        put_block(doc, "b0", "a0", "h1", "Heading", None);
+        put_block(doc, "b3", "a3", "p", "one", None);
+        put_block(doc, "b4", "a4", "p", "two", None);
+        put_block(doc, "b5", "a5", "p", "three", None);
+    })
+    .await?;
+    let long = "x".repeat(400);
+    write_doc(&ann, pasted, |doc| {
+        put_block(doc, "b0", "a0", "image", "", Some("data:image/png;base64,AAAA"));
+        put_block(doc, "b1", "a1", "p", &long, None);
+    })
+    .await?;
+    ann.ok("/v1/api/pages/page/delete", json!({ "id": binned.0 })).await?;
+
+    let asked = [pasted, foreign, full, binned, PageId::generate(), blank, full];
+    let ids: Vec<Value> = asked.iter().map(|id| json!(id.0)).collect();
+    let read = ann.ok(PREVIEWS, json!({ "database_id": base.0, "ids": ids })).await?;
+    let want = vec![json!(pasted.0), json!(full.0), json!(blank.0)];
+    be::eq!(preview_ids(&read), want, "the standing rows of the database, once each, in the order asked: {read}")?;
+    be::eq!(
+        read.get(1),
+        Some(&json!({
+            "id": full.0, "cover": ASSET, "cover_pos": 30.0, "image": ASSET,
+            "text": "Heading\ncaption\none\ntwo",
+        })),
+        "the cover, its position, the first picture and the first four texts: {read}"
+    )?;
+    be::eq!(read.get(0), Some(&json!({ "id": pasted.0, "text": "x".repeat(300) })), "no data: picture, cut: {read}")?;
+    be::eq!(read.get(2), Some(&json!({ "id": blank.0, "text": "" })), "a blank row shows nothing: {read}")?;
+
+    let none: Vec<Value> = Vec::new();
+    let body = json!({ "database_id": base.0, "ids": none });
+    be::eq!(ann.refused(PREVIEWS, body).await?, "limit_out_of_range", "no id is refused")?;
+    let many: Vec<Value> = (0..101).map(|_| json!(PageId::generate().0)).collect();
+    let body = json!({ "database_id": base.0, "ids": many });
+    be::eq!(ann.refused(PREVIEWS, body).await?, "limit_out_of_range", "101 ids are refused")?;
+    let hundred: Vec<Value> = (0..100).map(|_| json!(blank.0)).collect();
+    let body = json!({ "database_id": base.0, "ids": hundred });
+    be::eq!(preview_ids(&ann.ok(PREVIEWS, body).await?), vec![json!(blank.0)], "100 ids are read")?;
+    let body = json!({ "database_id": full.0, "ids": [full.0] });
+    be::eq!(ann.refused(PREVIEWS, body).await?, "not_found", "a page that is no database")?;
+
+    ann.ok("/v1/api/pages/page/delete", json!({ "id": base.0 })).await?;
+    let read = ann.ok(PREVIEWS, json!({ "database_id": base.0, "ids": [blank.0] })).await?;
+    be::eq!(preview_ids(&read), vec![json!(blank.0)], "a database in the trash answers its rows")?;
+    Ok(())
+}

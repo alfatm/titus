@@ -14,6 +14,7 @@ import {
 	FingerprintPattern,
 	ClockArrowUp,
 	Hash,
+	LayoutGrid,
 	Link,
 	List,
 	Paperclip,
@@ -103,11 +104,18 @@ const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
 	table: m.db_kind_table,
 	board: m.db_kind_board,
 	list: m.db_kind_list,
-	calendar: m.db_kind_calendar
+	calendar: m.db_kind_calendar,
+	gallery: m.db_kind_gallery
 };
 
 /** offidia's icons of the views (`VIEW_TYPES`). */
-const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = { table: Table, board: SquareKanban, list: List, calendar: CalendarDays };
+const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = {
+	table: Table,
+	board: SquareKanban,
+	list: List,
+	calendar: CalendarDays,
+	gallery: LayoutGrid
+};
 
 /** The name of a kind of view: what a view with no name of its own shows. */
 export function kindLabel(kind: ViewKind): string {

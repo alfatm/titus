@@ -1,6 +1,7 @@
 <!--
 	A view's settings (offidia's `openViewSettings`): its name, its kind, the property it groups by and whether empty
-	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	groups hide (for a calendar, the date property it lays its days by instead; the grouping stored stays stored; for a
+	gallery, beside them, what its cards preview and their size), every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
 	duplicate, delete (not the last view), and the CSV export and import when the owner offers them. Everything here is shared at once
 	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
 	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
@@ -14,8 +15,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DatabaseEdit } from '../edit';
 	import { GROUPED_TYPES } from '../group';
-	import { TITLE, VIEW_KINDS, fieldMap } from '../types';
-	import type { Database, View } from '../types';
+	import { CARD_SIZES, NO_COVER, TITLE, VIEW_KINDS, fieldMap } from '../types';
+	import type { CardSize, Database, View } from '../types';
 	import { dragRow } from './drag-order';
 	import { fieldName, kindIcon, kindLabel, madeAs, typeIcon } from './labels';
 
@@ -51,6 +52,9 @@
 	const fields = $derived(fieldMap(database));
 	const grouped = $derived(database.properties.filter((p) => GROUPED_TYPES.has(p.type)));
 	const dates = $derived(database.properties.filter((p) => p.type === 'date'));
+	const files = $derived(database.properties.filter((p) => p.type === 'files'));
+	/** A card size picked: one of `CARD_SIZES`, null for medium. */
+	const sizeOf = (value: string): CardSize | null => CARD_SIZES.find((size) => size === value) ?? null;
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
 	let list = $state<HTMLDivElement | undefined>(undefined);
 	let closed = false;
@@ -171,6 +175,26 @@
 							</button>
 						{/each}
 					</div>
+					{#if view.kind === 'gallery'}
+						<label class="row">
+							<span class="lb">{m.db_view_card_preview()}</span>
+							<select class="sel" value={view.cover ?? ''} onchange={(event) => edit?.setCover(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)} data-card-preview>
+								<option value="">{m.db_view_cover_page()}</option>
+								{#each files as p (p.id)}
+									<option value={p.id}>{fieldName(p)}</option>
+								{/each}
+								<option value={NO_COVER}>{m.db_view_cover_none()}</option>
+							</select>
+						</label>
+						<label class="row">
+							<span class="lb">{m.db_view_card_size()}</span>
+							<select class="sel" value={view.card ?? ''} onchange={(event) => edit?.setCard(given.id, sizeOf(event.currentTarget.value))} data-card-size>
+								<option value="small">{m.db_view_card_small()}</option>
+								<option value="">{m.db_view_card_medium()}</option>
+								<option value="large">{m.db_view_card_large()}</option>
+							</select>
+						</label>
+					{/if}
 					{#if view.kind === 'calendar'}
 						<label class="row">
 							<span class="lb">{m.db_view_calendar_by()}</span>

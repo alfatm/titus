@@ -25,6 +25,7 @@ import { ROW_TEMPLATE, ROW_TEMPLATE_KEY } from './row-templates';
 import { cleanPrefix, validPageId } from './values';
 import {
 	NAME_MAX,
+	NO_COVER,
 	OPTIONS_MAX,
 	OPTION_TYPES,
 	PROPERTIES_MAX,
@@ -39,7 +40,7 @@ import {
 	newId,
 	validId
 } from './types';
-import type { Calc, Column, Database, Filter, NumberFormat, PropertyType, Sort, StatusGroup, View, ViewKind } from './types';
+import type { Calc, CardSize, Column, Database, Filter, NumberFormat, PropertyType, Sort, StatusGroup, View, ViewKind } from './types';
 
 type YEntry = Y.Map<unknown>;
 
@@ -600,6 +601,28 @@ export class DatabaseEdit {
 		return this.write(() => {
 			const view = this.viewEntry(viewId);
 			return view !== undefined && put(view, 'date', prop);
+		});
+	}
+
+	/** What view `viewId`'s cards preview (D-062): `NO_COVER`, a files property's id, or null for each row's page. Kept
+	 * whatever kind the view is turned into. */
+	setCover(viewId: string, cover: string | null): boolean {
+		const shown = this.shown(viewId);
+		const fits = cover === null || cover === NO_COVER || shown?.database.properties.some((p) => p.id === cover && p.type === 'files') === true;
+		if (shown === undefined || !fits || (shown.view.cover ?? null) === cover) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'cover', cover ?? undefined);
+		});
+	}
+
+	/** View `viewId`'s card size; null: medium. */
+	setCard(viewId: string, card: CardSize | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || (shown.view.card ?? null) === card) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'card', card ?? undefined);
 		});
 	}
 

@@ -1373,6 +1373,33 @@ pub struct RowFromTemplateCreateInput {
     pub values: Option<Vec<RowValueInput>>,
 }
 
+/// What a gallery's card shows of a row (D-062), each part named as the row's document names it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RowPreview {
+    /// The row's page id.
+    pub id: uuid::Uuid,
+    /// Its page's cover: `asset:` and an upload's 64 lower-case hex digits, an `http(s)` address, or `preset:` and a preset's name; absent when it holds none of these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    /// Where a picture cover stands, 0 at its top to 100 at its bottom, as stored; absent beside a preset, and when none is stored: the middle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_pos: Option<f64>,
+    /// The source of its first picture block in the page's order, among those whose source is an upload's `asset:` or an `http(s)` address; absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// Its first four blocks that show text, as search reads them, joined by line breaks and cut at 300 characters; empty when none shows any.
+    pub text: String,
+}
+
+/// Whose previews to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowPreviewsInput {
+    /// The database.
+    pub database_id: uuid::Uuid,
+    /// Its rows, 1 to 100.
+    pub ids: Vec<uuid::Uuid>,
+}
+
 /// How to make a row template.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct RowTemplateCreateInput {
@@ -1591,6 +1618,9 @@ pub enum ViewKind {
     /// A month of days, each row on its date: the first date property.
     #[serde(rename = "calendar")]
     Calendar,
+    /// Cards in rows across, each with a picture or a few lines of its page (D-062).
+    #[serde(rename = "gallery")]
+    Gallery,
 }
 
 // Each set is one operation's `@throws`, plus the codes the runtime emits
@@ -1713,6 +1743,15 @@ pub enum ViewKind {
         #[code("icon_invalid")] IconInvalid,
         #[code("value_invalid")] ValueInvalid,
         #[code("database_full")] DatabaseFull,
+        #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.rowPreviews` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceRowPreviewsCodes := {
+        #[code("not_found")] NotFound,
         #[code("limit_out_of_range")] LimitOutOfRange,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
@@ -2205,6 +2244,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/databases/rows/create",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_rowpreviews",
+            method: "POST",
+            path: "/v1/api/databases/rows/previews",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

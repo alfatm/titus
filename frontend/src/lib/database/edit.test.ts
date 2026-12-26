@@ -10,7 +10,7 @@ import * as Y from 'yjs';
 import { DatabaseEdit, databaseUndo } from './edit';
 import { FORMULA_MAX } from './formula/parse';
 import { readDatabase, viewsOf } from './read';
-import { VIEWS_ALL_MAX, VIEWS_MAX } from './types';
+import { NO_COVER, VIEWS_ALL_MAX, VIEWS_MAX } from './types';
 
 const NAMES = { todo: 'Not started', doing: 'In progress', done: 'Done' };
 
@@ -287,6 +287,33 @@ describe('views', () => {
 		const [table] = readDatabase(doc).views;
 		expect(edit.setKind(table.id, 'calendar')).toBe(true);
 		expect((doc.getMap('views').get(table.id) as Y.Map<unknown>).has('date')).toBe(false);
+	});
+
+	// Mutation: a cover naming a property that is no files one taken, `none` refused, the page's own not written as no
+	// key, the same choice written again, a card size not cleared by null, or the choice dropped through the view's kinds.
+	it("sets what a gallery's cards preview and their size, kept through its kinds", () => {
+		const { doc, edit, updates } = fresh();
+		const text = edit.addProperty({ type: 'text', name: 'T' }) ?? '';
+		const files = edit.addProperty({ type: 'files', name: 'Photos' }) ?? '';
+		const gallery = edit.addView('gallery', '') ?? '';
+		const stored = (key: string): unknown => (doc.getMap('views').get(gallery) as Y.Map<unknown>).get(key);
+		const shown = (): unknown => readDatabase(doc).views.find((v) => v.id === gallery);
+		expect(edit.setCover(gallery, text)).toBe(false);
+		expect(edit.setCover(gallery, 'elsewhere')).toBe(false);
+		expect(edit.setCover(gallery, files)).toBe(true);
+		const before = updates();
+		expect(edit.setCover(gallery, files)).toBe(false);
+		expect(updates()).toBe(before);
+		expect(edit.setCover(gallery, NO_COVER)).toBe(true);
+		expect(stored('cover')).toBe(NO_COVER);
+		expect(edit.setCard(gallery, 'large')).toBe(true);
+		expect(edit.setKind(gallery, 'table')).toBe(true);
+		expect(edit.setKind(gallery, 'gallery')).toBe(true);
+		expect(shown()).toMatchObject({ kind: 'gallery', cover: NO_COVER, card: 'large' });
+		expect(edit.setCover(gallery, null)).toBe(true);
+		expect(edit.setCard(gallery, null)).toBe(true);
+		expect([stored('cover'), stored('card')]).toEqual([undefined, undefined]);
+		expect(edit.setCard(gallery, null)).toBe(false);
 	});
 });
 

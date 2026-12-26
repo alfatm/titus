@@ -78,7 +78,7 @@ describe('readDatabase', () => {
 		const cols = new Y.Map<unknown>();
 		const doc = docOf(
 			{ a: entry({ name: 'A', type: 'select', pos: 'a1', deleted: true }), b: entry({ name: 'B', type: 'number', pos: 'a2' }) },
-			{ v: entry({ name: 'V', kind: 'gallery', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
+			{ v: entry({ name: 'V', kind: 'timeline', pos: 'a0', group: 'a', cols, filter: { op: 'and', items: [{ prop: 'a', is: 'empty' }] }, sorts: [{ prop: 'a' }, { prop: 'b', desc: true }] }) }
 		);
 		doc.transact(() => cols.set('a', entry({ width: 300 })));
 		const [view] = readDatabase(doc).views;
@@ -150,6 +150,30 @@ describe('readDatabase', () => {
 		]);
 		const none = docOf({ n: entry({ name: 'N', type: 'number', pos: 'a1' }) }, { c: entry({ kind: 'calendar', pos: 'a0', date: 'n' }) });
 		expect(readDatabase(none).views[0].date).toBeUndefined();
+	});
+
+	// Mutation: a gallery read as a table, a cover naming a property of another type or a deleted one kept, `none` lost,
+	// a card size outside small and large kept.
+	it('reads what a gallery previews and its card size, anything else as the default', () => {
+		const doc = docOf(
+			{
+				f: entry({ name: 'F', type: 'files', pos: 'a1' }),
+				t: entry({ name: 'T', type: 'text', pos: 'a2' }),
+				gone: entry({ name: 'G', type: 'files', pos: 'a3', deleted: true })
+			},
+			{
+				files: entry({ kind: 'gallery', pos: 'a0', cover: 'f', card: 'large' }),
+				none: entry({ kind: 'gallery', pos: 'a1', cover: 'none', card: 'small' }),
+				text: entry({ kind: 'gallery', pos: 'a2', cover: 't', card: 'medium' }),
+				dead: entry({ kind: 'gallery', pos: 'a3', cover: 'gone', card: 3 })
+			}
+		);
+		expect(readDatabase(doc).views.map((v) => [v.kind, v.cover, v.card])).toEqual([
+			['gallery', 'f', 'large'],
+			['gallery', 'none', 'small'],
+			['gallery', undefined, undefined],
+			['gallery', undefined, undefined]
+		]);
 	});
 
 	// Mutation: no view shown while none stands, or the table read under an id a first change would not write.

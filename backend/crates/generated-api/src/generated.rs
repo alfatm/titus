@@ -160,6 +160,9 @@ pub trait DatabasesServiceService: Clone + Send + Sync + 'static {
     /// 1 to 200 new rows of the database `databaseId`, standing after its row `afterId`, or first when it is absent, in the order given, each with its title, icon and values written as its first edit by the caller; all in one transaction, or none. Ids are drawn by the caller: a row of the caller's already standing under its id in this database is answered as it is, so a request sent again makes nothing; an id another member's page holds, one of the caller's pages anywhere else, or an id named twice, is `page_exists`, one of the caller's rows in the trash `page_trashed`. Each title and icon is checked as `PagesService.createFilled` checks them, each value as `setValues` checks it. Rows that would bring the database past 10 000 outside the trash are refused whole as `database_full`. A database in the trash is `page_trashed`, a page that is no database `not_found`. Answers the rows asked, in order.
     async fn create_rows(&self, ctx: &Self::Ctx, input: DatabaseRowsCreateInput) -> Result<::treat::ApiResponse<Vec<DatabaseRow>>, ::treat::ApiError<DatabasesServiceCreateRowsCodes>>;
 
+    /// What the cards of a gallery show of the rows `ids` of the database `databaseId` (D-062), 1 to 100 of them: each row's cover, first picture and first texts, read from its document. The rows of a database in the trash are answered too. An id that is no row of the database outside the trash is left out, and so is a row whose document cannot be read now, said on the server's log: a card then shows what it shows for a row with nothing to preview. A page that is no database is `not_found`; no id, or more than 100, `limit_out_of_range`. Answers in the order asked.
+    async fn row_previews(&self, ctx: &Self::Ctx, input: RowPreviewsInput) -> Result<::treat::ApiResponse<Vec<RowPreview>>, ::treat::ApiError<DatabasesServiceRowPreviewsCodes>>;
+
     /// The row templates of the database `databaseId` that stand (D-060), in the order they were made. A row template is a page template that names a database: it stands outside the tree and outside the database, so it has no number and shows in no view, no search and no list of pages; its values live in its own document under the database's property ids, as a row's. While the database is in the trash, none. A page that is no database is `not_found`. Whoever has the database open is not told when a template is made, renamed or trashed: read this again when the list is shown.
     async fn row_templates(&self, ctx: &Self::Ctx, input: RowTemplatesInput) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<DatabasesServiceRowTemplatesCodes>>;
 
@@ -177,6 +180,7 @@ pub fn databases_service_router<S: DatabasesServiceService>(service: S) -> ::axu
         .route("/v1/api/databases/row-template/row/create", ::axum::routing::post(databases_service_create_row_from_template::<S>))
         .route("/v1/api/databases/row-template/create", ::axum::routing::post(databases_service_create_row_template::<S>))
         .route("/v1/api/databases/rows/create", ::axum::routing::post(databases_service_create_rows::<S>))
+        .route("/v1/api/databases/rows/previews", ::axum::routing::post(databases_service_row_previews::<S>))
         .route("/v1/api/databases/row-templates", ::axum::routing::post(databases_service_row_templates::<S>))
         .route("/v1/api/databases/rows", ::axum::routing::post(databases_service_rows::<S>))
         .route("/v1/api/databases/row/values/set", ::axum::routing::post(databases_service_set_values::<S>))
@@ -204,6 +208,12 @@ async fn databases_service_create_row_template<S: DatabasesServiceService>(::axu
 async fn databases_service_create_rows<S: DatabasesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.create_rows(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn databases_service_row_previews<S: DatabasesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.row_previews(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 
