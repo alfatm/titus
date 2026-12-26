@@ -385,18 +385,43 @@ function optionNamed(property: Property, name: string): string | undefined {
 	return property.options.find((o) => o.name.toLocaleLowerCase() === lower)?.id;
 }
 
+/** The rows of the database a relation names that `text` names by title (`ReadWords.rowNamed`): the whole text when
+ * one row bears it, else each of its parts at commas; each found once, in the text's order. `missing`: the parts no
+ * row bears, never made (a row is a page, not an option). */
+export function rowsNamed(property: Field, text: string, words: ReadWords): { rows: string[]; missing: string[] } {
+	const t = text.trim();
+	const target = property.target;
+	if (t === '') return { rows: [], missing: [] };
+	if (target === undefined) return { rows: [], missing: [t] };
+	const whole = words.rowNamed(target, t);
+	if (whole !== undefined) return { rows: [whole], missing: [] };
+	const rows: string[] = [];
+	const missing: string[] = [];
+	for (const part of t.split(/\s*,\s*/).filter((s) => s !== '')) {
+		const id = words.rowNamed(target, part);
+		if (id === undefined) {
+			if (!missing.includes(part)) missing.push(part);
+		} else if (!rows.includes(id)) rows.push(id);
+	}
+	return { rows, missing };
+}
+
 /**
  * Typed or pasted text, or a CSV's cell, as `property`'s value. Blank text clears. Options are found by name; names
- * no option bears come back in `newOptions`, a multi-select's split at commas. People are found by name or id.
+ * no option bears come back in `newOptions`, a multi-select's split at commas. People are found by name or id, related
+ * rows by title (`rowsNamed`), one no row bears making the text unreadable.
  * `'unreadable'` when the text is no value of the type (a word in a number, a day that does not exist, a name of
  * nobody, past a limit) or the type is the row's own fact: nothing is written then, and the caller keeps the text.
  */
 export function parseValue(property: Property, text: string, words: ReadWords): Parsed | 'unreadable' {
 	const t = text.trim();
 	if (t === '') return { value: null, newOptions: [] };
-	// a relation names rows by id, which typed text does not carry yet
-	if (COMPUTED_TYPES.has(property.type) || property.type === 'relation') return 'unreadable';
+	if (COMPUTED_TYPES.has(property.type)) return 'unreadable';
 	switch (property.type) {
+		case 'relation': {
+			const named = rowsNamed(property, t, words);
+			return named.missing.length > 0 || named.rows.length > ROWS_MAX ? 'unreadable' : { value: { rows: named.rows }, newOptions: [] };
+		}
 		case 'text':
 		case 'url':
 		case 'email':

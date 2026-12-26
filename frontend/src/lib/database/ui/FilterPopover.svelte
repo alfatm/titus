@@ -5,8 +5,9 @@
 	*Add filter*, *Add filter group* (three deep, the top counted), duplicate and delete on each, *Delete all filters*. A
 	property chosen anew keeps the operator and the value where they still fit (`retarget`). Every change calls `onchange`
 	with the whole filter, null once nothing is left: the owner keeps it as the member's own (D-054). A text is handed on
-	as it is typed; a number or a day once it reads as one, the field saying what is wrong otherwise. The body alone: the
-	owner places it in its popover.
+	as it is typed; a number or a day once it reads as one, the field saying what is wrong otherwise. A relation's row is
+	picked from the related rows as its picker lists them: found by title, the first 100 with how many more (`related`,
+	read by the owner). The body alone: the owner places it in its popover.
 -->
 <script lang="ts">
 	import { CalendarDays, Copy, Plus, Trash2, X } from '@lucide/svelte';
@@ -31,6 +32,8 @@
 		valueText
 	} from './filter-edit';
 	import type { Path } from './filter-edit';
+	import { relatedFound } from './cell-ask';
+	import type { RelatedPick } from './cell-ask';
 	import { fieldName, operatorLabel, relativeLabel, statusGroupLabel } from './labels';
 	import OptionPill from './OptionPill.svelte';
 
@@ -39,12 +42,15 @@
 		database,
 		words,
 		members,
+		related = null,
 		onchange
 	}: {
 		filter: Filter | null;
 		database: Database;
 		words: ReadWords;
 		members: readonly { id: string; name: string }[];
+		/** A relation's rows to pick from, read by the owner; absent: none. */
+		related?: RelatedPick | null;
 		onchange: (filter: Filter | null) => void;
 	} = $props();
 
@@ -55,6 +61,8 @@
 	/** The condition whose list of values, or calendar, stands open: its path joined. */
 	let listOpen = $state<string | null>(null);
 	let calendarOpen = $state<string | null>(null);
+	/** What finds a related row in the list open. */
+	let relQuery = $state('');
 	/** The conditions whose typed number or day reads as none. */
 	let wrong = $state<ReadonlySet<string>>(new Set());
 
@@ -254,10 +262,37 @@
 						{:else if said !== ''}
 							<span>{said}</span>
 						{:else}
-							<span class="faint">{PEOPLE.has(field.type) ? m.db_filter_choose_person() : m.db_filter_choose_option()}</span>
+							<span class="faint">{PEOPLE.has(field.type) ? m.db_filter_choose_person() : field.type === 'relation' ? m.db_filter_choose_row() : m.db_filter_choose_option()}</span>
 						{/if}
 					</button>
-					{#if listOpen === key}
+					{#if listOpen === key && field.type === 'relation'}
+						{@const rows = related?.rows(field.target ?? '')}
+						{@const found = rows === undefined ? null : relatedFound(rows, relQuery, words)}
+						<div class="choices" id={`${id}-v-${key}`} role="radiogroup" aria-label={fieldName(field)} data-filter-related>
+							<input class="fv" type="text" spellcheck="false" aria-label={m.db_relation_find()} placeholder={m.db_relation_find()} bind:value={relQuery} />
+							{#if found === null}
+								<div class="pad faint">{m.db_relation_reading()}</div>
+							{:else}
+								{#each found.rows as one (one.id)}
+									<button
+										type="button"
+										class="pb"
+										role="radio"
+										aria-checked={c.value === one.id}
+										onclick={() => {
+											listOpen = null;
+											relQuery = '';
+											update(path, withValue(c, one.id));
+										}}
+									>
+										<span class:faint={one.title === ''}>{one.title === '' ? words.untitled : one.title}</span>
+									</button>
+								{/each}
+								{#if found.rows.length === 0}<div class="pad faint">{m.db_relation_none()}</div>{/if}
+								{#if found.more > 0}<div class="pad faint">{m.db_relation_more({ n: found.more })}</div>{/if}
+							{/if}
+						</div>
+					{:else if listOpen === key}
 						<div class="choices" id={`${id}-v-${key}`} role="radiogroup" aria-label={fieldName(field)}>
 							{#each choices(field) as one (one.value)}
 								<button

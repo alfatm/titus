@@ -163,8 +163,8 @@ export function filterBy(filter: Filter | null, field: Field, database: Database
 	return addCondition(filter, [], database, field);
 }
 
-/** What a condition's value says: an option's or a member's name, a status's group, a day in words, the text; empty when
- * it takes none or has none. */
+/** What a condition's value says: an option's or a member's name, a related row's title, a status's group, a day in
+ * words, the text; empty when it takes none or has none. */
 export function valueText(c: Condition, field: Field, words: Words): string {
 	if (NO_VALUE.has(c.is) || c.value === undefined || c.value === '') return '';
 	const v = c.value;
@@ -173,6 +173,11 @@ export function valueText(c: Condition, field: Field, words: Words): string {
 		const s = String(v);
 		if (s.startsWith('g:') && field.type === 'status') return statusGroupLabel(s.slice(2) as StatusGroup);
 		if (PEOPLE_TYPES.has(field.type)) return words.member(s);
+		if (field.type === 'relation') {
+			const row = field.target === undefined ? undefined : words.row(field.target, s);
+			// a row not read yet, or in the trash: the condition still stands, said without a title
+			return row === undefined || row === null ? '…' : row.title === '' ? words.untitled : row.title;
+		}
 		return field.options.find((o) => o.id === s)?.name ?? '';
 	}
 	if (kind === 'date') {

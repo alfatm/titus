@@ -8,7 +8,7 @@ import * as m from '#lib/paraglide/messages.js';
 import type { DatabaseEdit } from '../edit';
 import { COMPUTED_TYPES } from '../types';
 import type { Field, Option, Property, ReadWords, Value } from '../types';
-import { parseValue, sameValue } from '../values';
+import { parseValue, rowsNamed, sameValue } from '../values';
 import { nextOptionColor, typedCell } from './cell-ask';
 import { fieldName, typeLabel } from './labels';
 
@@ -128,7 +128,7 @@ export interface PasteCell {
 }
 
 /** Why a cell was not pasted. */
-export type PasteWhy = 'computed' | 'unreadable' | 'locked' | 'option';
+export type PasteWhy = 'computed' | 'unreadable' | 'locked' | 'option' | 'missing';
 
 export interface PasteRefusal {
 	field: Field;
@@ -170,6 +170,12 @@ export function readPaste(cells: readonly PasteCell[], words: ReadWords, locked:
 			continue;
 		}
 		const parsed = parseValue(field as Property, text, words);
+		// a related row is found by its title, never made: the titles no row bears are named (D-055)
+		const missing = parsed === 'unreadable' && field.type === 'relation' ? rowsNamed(field, text, words).missing : [];
+		if (missing.length > 0) {
+			out.refused.push({ field, why: 'missing', text: missing.join(', ') });
+			continue;
+		}
 		if (parsed === 'unreadable') {
 			out.refused.push({ field, why: 'unreadable', text });
 			continue;
@@ -252,6 +258,8 @@ export function refusedOne(refusal: PasteRefusal): string {
 			return m.db_paste_computed({ name: fieldName(field) });
 		case 'locked':
 			return m.db_paste_locked();
+		case 'missing':
+			return m.db_paste_missing({ names: shortText(text) });
 		default:
 			return m.db_paste_bad({ text: shortText(text), type: typeLabel(field.type) });
 	}
@@ -268,6 +276,7 @@ function reasons(refused: readonly PasteRefusal[], columns: number): string {
 		const name = fieldName(r.field);
 		if (r.why === 'computed') said.push(m.db_paste_why_computed({ name }));
 		else if (r.why === 'locked') said.push(m.db_paste_why_locked({ name }));
+		else if (r.why === 'missing') said.push(m.db_paste_why_missing({ name, names: shortText(r.text) }));
 		else said.push(m.db_paste_why_bad({ name, type: typeLabel(r.field.type).toLocaleLowerCase(), text: shortText(r.text) }));
 	}
 	if (columns > 0) said.push(m.db_paste_why_columns({ n: columns }));

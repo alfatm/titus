@@ -82,7 +82,7 @@ const LEFT_WHY: Readonly<Record<LeftWhy, ImportSkipWhy>> = {
 
 /** The words a table's cells are read with: an import names no member; dates are read in the member's language. */
 function importWords(): ReadWords {
-	return { member: () => '', memberNamed: () => undefined, row: () => undefined, now: new Date(), locale: getLocale(), untitled: '' };
+	return { member: () => '', memberNamed: () => undefined, rowNamed: () => undefined, row: () => undefined, now: new Date(), locale: getLocale(), untitled: '' };
 }
 
 /** A table of the import read as a database, before the pages under it that are no row's join it. */

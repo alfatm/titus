@@ -3,13 +3,17 @@
 // mutation it catches.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import * as Y from 'yjs';
 
 import { RpcError } from '#lib/api/generated';
 import type { ErrorCode } from '#lib/api/generated';
 import { DatabaseEdit } from './edit';
 import { readDatabase } from './read';
-import { RelatedDatabases, cellsRouter, mirrorUnstored, setCells, undoOnce, writeMirror } from './related.svelte';
+import { RelatedDatabases, cellsRouter, giveUpMirrors, mirrorFaults, mirrorUnstored, relationsOf, retryMirrors, setCells, undoOnce, withRows, writeMirror } from './related.svelte';
+import { withRelated } from './related';
+import { searchRows } from './search';
+import { words } from './test-rows';
 import type { RelatedPage, RelatedRows } from './related.svelte';
 import { DatabaseRows } from './rows.svelte';
 import { ROWS_MAX } from './types';
@@ -368,5 +372,112 @@ describe('setCells', () => {
 		await answer(s.take(TASKS, 'read'), [R(t1), stored, R(t3)]);
 		expect(undo.undo()).toBe(true);
 		expect((s.related.store(TASKS) as DatabaseRows).stored(t2, s.proj)).toBeUndefined();
+	});
+	// Mutation: a row's page left saying nothing of a refused holder (the fault not answered for the row and its other
+	// side, or answered at another holder than the refused one); *Try again* not sending the holder's cell again or
+	// sending a cell of another other side; *Give up* leaving the typed list shown, or taking it off another one.
+	it('says a holder\'s refusal at the row, tries it again and gives it up', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p2] } }), R(t2), R(t3)]);
+		const mirrors = [s.back];
+		writeMirror(s.related, p1, s.back, { rows: [t1, t2] });
+		expect(mirrorFaults(s.related, mirrors).get(p1)?.get(s.back.id)).toEqual({ fault: null, target: TASKS, holder: t1 });
+		await fail(s.take(TASKS, 'setValues'), code('page_locked'));
+		await answer(s.take(TASKS, 'setValues'), R(t2, { [s.proj]: { rows: [p1] } }));
+		expect(mirrorFaults(s.related, mirrors).get(p1)?.get(s.back.id)).toEqual({ fault: 'locked', target: TASKS, holder: t1 });
+		expect(mirrorFaults(s.related, mirrors).has(p2)).toBe(false);
+		expect(retryMirrors(s.related, [], p1)).toBe(false);
+		expect(s.calls.filter((c) => !c.done)).toEqual([]);
+		expect(retryMirrors(s.related, mirrors, p1, s.back.id)).toBe(false);
+		expect(mirrorFaults(s.related, mirrors).get(p1)?.get(s.back.id)?.fault).toBeNull();
+		await fail(s.take(TASKS, 'setValues'), code('page_locked'));
+		giveUpMirrors(s.related, mirrors, p1, 'another');
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p2, p1] });
+		giveUpMirrors(s.related, mirrors, p1, s.back.id);
+		expect(mirrorFaults(s.related, mirrors).size).toBe(0);
+		expect(s.tasks.stored(t1, s.proj)).toEqual({ rows: [p2] });
+		expect(s.tasks.stored(t2, s.proj)).toEqual({ rows: [p1] });
+	});
+});
+
+describe('the related rows read and made', () => {
+	// Mutation: a title found only as typed, a title two rows bear taken for one of them, a title found before the
+	// database is read; an other side whose relation is deleted not said as such, or a relation of a database being
+	// read said as ready.
+	it('finds a related row by its title whole, case aside, and says where a relation stands', async () => {
+		const s = await projectsWithTasks(() => [R(t1, {}, 'Write'), R(t2, {}, 'Twin'), R(t3, {}, ' twin ')]);
+		const w = withRows(words(), s.related, new Map([[s.back.id, 'gone' as const]]));
+		expect(w.rowNamed(TASKS, ' WRITE ')).toBe(t1);
+		expect(w.rowNamed(TASKS, 'twin')).toBeUndefined();
+		expect(w.rowNamed(TASKS, 'Read')).toBeUndefined();
+		expect(w.rowNamed(PROJECTS, 'anything')).toBeUndefined();
+		expect(w.related?.(s.back)).toBe('unlinked');
+		expect(withRows(words(), s.related).related?.(s.back)).toBe('ready');
+		expect(w.related?.({ ...s.back, mirror: undefined, target: 'elsewhere' })).toBe('reading');
+	});
+
+	// Mutation: a row not found by the title of a related row it names (search reading ids, or what the store holds
+	// instead of what the other side reads).
+	it('finds a row by the titles of its related rows', async () => {
+		const s = await projectsWithTasks((proj) => [R(t1, { [proj]: { rows: [p2] } }, 'Write the brief')]);
+		const seen = withRelated(s.own.rows, PROJECTS, s.projects, (t) => s.related.source(t), (t, id) => s.related.row(t, id));
+		const found = searchRows(seen.rows, 'brief', s.projects, withRows(words(), s.related));
+		expect(found.map((row) => row.id)).toEqual([p2]);
+	});
+
+	// Mutation: a row made in a related database before its rows are read, not shown at once, or made first instead of
+	// last.
+	it('makes a row last in a related database once its rows are read', async () => {
+		const s = await projectsWithTasks(() => [R(t1)]);
+		expect(s.related.create('not-joined', 'x')).toBeNull();
+		const made = s.related.create(TASKS, 'Fresh') as string;
+		expect(s.tasks.rows.map((row) => [row.id, row.title])).toEqual([
+			[t1, ''],
+			[made, 'Fresh']
+		]);
+		expect(s.take(TASKS, 'create').args[0]).toBe(t1);
+	});
+
+	// Mutation: the other side made twice, made on a locked database, not said refused when the document is gone, or
+	// its deletion not brought back by the function handed for *Undo*.
+	it('shows a relation on the other database, hides it, and brings it back', async () => {
+		const s = await projectsWithTasks(() => [R(t1)]);
+		const rel = new DatabaseEdit(s.projectsDoc).addRelation({ target: TASKS, name: 'Owner' }) as string;
+		const relations = relationsOf(s.related, (row, prop) => s.own.stored(row, prop), () => []);
+		expect(relations.otherSide(TASKS, rel)).toBeNull();
+		expect(relations.otherSide('elsewhere', rel)).toBeUndefined();
+		await expect(relations.showOther(TASKS, rel, 'Projects')).resolves.toBe('made');
+		await expect(relations.showOther(TASKS, rel, 'Again')).resolves.toBe('made');
+		const tasksDoc = (s.pages.get(TASKS) as FakePage).doc;
+		const sides = readDatabase(tasksDoc).properties.filter((p) => p.mirror === rel);
+		expect(sides.map((p) => [p.name, p.target])).toEqual([['Projects', PROJECTS]]);
+		expect(relations.otherSide(TASKS, rel)?.id).toBe(sides[0].id);
+		expect(relations.sideOf(sides[0])).toBeUndefined();
+		const back = relations.hideOther(TASKS, sides[0].id);
+		expect(relations.otherSide(TASKS, rel)).toBeNull();
+		back?.();
+		expect(relations.otherSide(TASKS, rel)?.id).toBe(sides[0].id);
+		const page = s.pages.get(TASKS) as FakePage;
+		page.look = { locked: true };
+		const rel2 = new DatabaseEdit(s.projectsDoc).addRelation({ target: TASKS, name: 'Reviewer' }) as string;
+		await expect(relations.showOther(TASKS, rel2, 'x')).resolves.toBe('locked');
+		expect(relations.hideOther(TASKS, sides[0].id)).toBeNull();
+		page.look = {};
+		page.status = { kind: 'gone' } as FakePage['status'];
+		await expect(relations.showOther(TASKS, rel2, 'x')).resolves.toBe('refused');
+	});
+
+	// Mutation: making the other side given up at once when the related database is not joined yet (a relation just
+	// made, which the page follows a moment later), or waiting for ever when it never comes.
+	it('waits for a related database the page is about to follow', async () => {
+		const s = await projectsWithTasks(() => [R(t1)]);
+		const other = '99999999-9999-4999-8999-999999999999';
+		const waiting = s.related.whenRead(other);
+		const projects = readDatabase(s.projectsDoc);
+		s.related.follow({ ...projects, properties: [...projects.properties, { id: 'z', name: 'Z', type: 'relation', options: [], target: other }] });
+		flushSync();
+		await expect(waiting).resolves.toEqual({ edit: expect.any(DatabaseEdit) });
+		const never = s.related.whenRead('88888888-8888-4888-8888-888888888888', 50);
+		vi.advanceTimersByTime(60);
+		await expect(never).resolves.toEqual({ why: 'refused' });
 	});
 });

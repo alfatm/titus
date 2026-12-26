@@ -8,6 +8,9 @@
 	`onfilter`). Without a view (on a row's page) what is a view's is absent: sort, filter, hide, wrap and width. On a
 	locked database (`edit: null`) nothing that writes is shown. Escape closes the menu, or goes back from a panel. The
 	property follows the database: once it is gone the menu closes.
+
+	A relation (D-055) names the database it points at, as a link, and keeps its type; with `relations` it offers *Show on
+	the other database*, on or off: off deletes the other side there, with *Undo*. An other side says whose it is.
 -->
 <script lang="ts">
 	import {
@@ -22,6 +25,7 @@
 		EyeOff,
 		ListFilter,
 		Plus,
+		Repeat,
 		Trash2,
 		WrapText
 	} from '@lucide/svelte';
@@ -33,6 +37,8 @@
 	import { COMPUTED_TYPES, MENU_TYPES, NUMBER_FORMATS, OPTION_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
 	import type { Database, Field, NumberFormat, Option, PropertyType, Sort, StatusGroup, View } from '../types';
 	import { nextOptionColor } from './cell-ask';
+	import type { Relations } from './cell-ask';
+	import { toast } from '#lib/ui/toast.svelte';
 	import { fieldName, statusGroupLabel, statusNames, typeIcon, typeLabel } from './labels';
 	import OptionEdit from './OptionEdit.svelte';
 	import PrefixField from './PrefixField.svelte';
@@ -48,7 +54,8 @@
 		onfilter,
 		onclose,
 		ondeleted,
-		onopen
+		onopen,
+		relations = null
 	}: {
 		database: Database;
 		/** Null: no view (a row's page): sorting, filtering, hiding, wrapping and the width are absent. */
@@ -66,6 +73,8 @@
 		ondeleted?: (name: string) => void;
 		/** A property was made here (inserted left or right): the owner may open its menu. */
 		onopen?: (propId: string) => void;
+		/** The related databases, read by the owner: a relation's other side is shown or hidden through them. */
+		relations?: Relations | null;
 	} = $props();
 
 	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
@@ -179,6 +188,46 @@
 		if (edit !== null && view !== null && text.trim() !== '' && Number.isFinite(n)) edit.setWidth(view.id, given.id, n);
 	}
 
+	// ---- A relation -------------------------------------------------------------------------------------------------
+
+	/** The title of the database `target`, as the tree has it. */
+	function dbTitle(target: string): string {
+		if (target === relations?.self) return m.db_relation_this();
+		return relations?.databases()?.find((one) => one.id === target)?.title ?? '…';
+	}
+
+	/** The other side of this relation on its database: null none, undefined not read yet. */
+	const other = $derived(field?.type === 'relation' && field.mirror === undefined && field.target !== undefined ? relations?.otherSide(field.target, field.id) : undefined);
+	/** The relation this other side reads. */
+	const sideOf = $derived(field?.type === 'relation' && field.mirror !== undefined ? relations?.sideOf(field) : undefined);
+	let showing = $state(false);
+
+	/** *Show on the other database* turned on: its other side made there, named after this database; or off: deleted there,
+	 * with *Undo*. */
+	function toggleOther(): void {
+		const f = field;
+		const rel = relations;
+		if (f === undefined || rel === null || f.target === undefined || other === undefined || showing) return;
+		const target = f.target;
+		const db = dbTitle(target);
+		if (other === null) {
+			showing = true;
+			const self = rel.databases()?.find((one) => one.id === rel.self)?.title ?? typeLabel('relation');
+			void rel.showOther(target, f.id, self).then((done) => {
+				showing = false;
+				if (done === 'made') return;
+				toast(done === 'locked' ? m.db_relation_other_locked({ db }) : m.db_relation_other_refused({ db }));
+			});
+			return;
+		}
+		const back = rel.hideOther(target, other.id);
+		if (back === null) {
+			toast(m.db_relation_other_unwritable({ db }));
+			return;
+		}
+		toast(m.db_deleted({ name: fieldName(other) }), { action: { label: m.toast_undo(), run: back } });
+	}
+
 	const statusSorted = (options: readonly Option[], group: StatusGroup): Option[] => options.filter((o) => (o.group ?? 'todo') === group);
 </script>
 
@@ -237,7 +286,28 @@
 							<span class="hd">{fieldName(field)}</span>
 						{/if}
 					</div>
-					{#if edit !== null && !isTitle}
+					{#if field.type === 'relation'}
+						<div class="row" data-relation-of>
+							<span class="lb">{field.mirror === undefined ? m.db_relation_names() : m.db_relation_side_of({ name: sideOf === undefined ? '…' : fieldName(sideOf) })}</span>
+							{#if field.target !== undefined}
+								<a class="val link" href={`/p/${encodeURIComponent(field.target)}`} data-relation-db={field.target}>{dbTitle(field.target)}</a>
+							{/if}
+						</div>
+						{#if field.mirror === undefined && relations !== null && edit !== null}
+							<button
+								type="button"
+								class="pb"
+								aria-pressed={other !== null && other !== undefined}
+								disabled={other === undefined || showing}
+								onclick={toggleOther}
+								data-relation-show-other
+							>
+								<Repeat size={14} aria-hidden="true" /><span class="lb">{m.db_relation_show_other()}</span>
+								{#if other !== null && other !== undefined}<Check size={14} aria-hidden="true" />{/if}
+							</button>
+						{/if}
+					{/if}
+					{#if edit !== null && !isTitle && field.type !== 'relation'}
 						<button type="button" class="pb" bind:this={typeButton} aria-expanded="false" onclick={() => (panel = 'type')}>
 							<span class="lb">{m.db_prop_type()}</span><span class="val">{typeLabel(field.type)}</span><ChevronRight size={14} aria-hidden="true" />
 						</button>
@@ -502,6 +572,17 @@
 
 	.val {
 		color: var(--muted);
+	}
+
+	a.link {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--fg);
+		text-decoration: underline;
+		text-decoration-color: var(--line);
+		text-underline-offset: 2px;
 	}
 
 	.ib {

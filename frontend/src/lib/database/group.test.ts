@@ -116,6 +116,24 @@ describe('presetValues', () => {
 		expect(Object.fromEntries(presetValues(null, { prop: 'd', key: '2027-03' }, db))).toEqual({ d: { date: '2027-03-01' } });
 	});
 
+	// Mutation: a relation's `has` not starting the row naming that row, two of them not joined, the other side of a
+	// relation (which holds nothing) given one, or an id that names no page written.
+	it('starts a row naming the related row a filter has', () => {
+		const target = '0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5';
+		const [r1, r2] = ['1', '2'].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
+		const withRel = database([prop('rl', 'relation', { target }), prop('mr', 'relation', { target, mirror: 'x' })]);
+		const filter: Filter = {
+			op: 'and',
+			items: [
+				{ prop: 'rl', is: 'has', value: r1 },
+				{ prop: 'rl', is: 'has', value: r2 },
+				{ prop: 'mr', is: 'has', value: r1 }
+			]
+		};
+		expect(Object.fromEntries(presetValues(filter, null, withRel))).toEqual({ rl: { rows: [r1, r2] } });
+		expect(presetValues({ op: 'and', items: [{ prop: 'rl', is: 'has', value: 'nope' }] }, null, withRel).size).toBe(0);
+	});
+
 	// Mutation: a not-equal or a relative date written as a preset, or the row's own facts preset.
 	it('says nothing a condition does not pin down', () => {
 		const filter: Filter = { op: 'and', items: [{ prop: 'n', is: 'ne', value: 1 }, { prop: 'd', is: 'is', value: 'today' }] };
